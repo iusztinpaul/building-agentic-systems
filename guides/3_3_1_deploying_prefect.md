@@ -233,3 +233,14 @@ make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own Horiz
 make memory-deploy-prefect-setup-up GROUPS=data
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```
+
+## Continuous Deployment
+
+[.github/workflows/cd.yml](../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. It needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
+
+```bash
+gh secret set PREFECT_API_URL --body "https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>"
+gh secret set PREFECT_API_KEY --body "pnu_..."
+```
+
+To apply them manually from your machine, run `make memory-deploy-prefect` on `make env-prod`.

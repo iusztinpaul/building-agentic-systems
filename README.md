@@ -1,6 +1,11 @@
 # Tree: Your Rooted Personal Assistant
 
+[![CI](https://img.shields.io/github/actions/workflow/status/iusztinpaul/building-agentic-systems/ci.yml?branch=main&label=ci)](https://github.com/iusztinpaul/building-agentic-systems/actions)
+[![License](https://img.shields.io/github/license/iusztinpaul/building-agentic-systems)](LICENSE)
+
 Build a personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
+
+[How it works](#how-it-works) · [Guides](#guides) · [Repo layout](#repo-layout) · [Questions](#questions-and-contributing)
 
 ## What Tree is
 
@@ -11,210 +16,56 @@ Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
 
 The goal: a personal assistant whose memory is a graph you own, queryable by any MCP-aware client (the bundled harness, Claude Code, Claude Desktop, Cursor, …).
 
+## How it works
+
+```mermaid
+flowchart LR
+  S[Sources] --> D[Data pipeline] --> DOC[(documents)]
+  DOC --> M[Memory pipeline] --> MEM[(memory)]
+  MEM --> MCP[MCP server] --> H[Harness / any MCP client]
+```
+
+- **Data pipeline** — Prefect flows that normalize every source into the `documents` MongoDB collection.
+- **Memory pipeline** — cleans, chunks, and embeds the documents into the `memory` collection, then builds the text + vector search indexes.
+- **MCP server** — FastMCP tools that search, visualize, and write to the memory.
+- **Harness** — the `tree` agent that drives those tools in natural language.
+
+Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and Prefect Horizon.
+
+## Guides
+
+All the setup and run instructions live in [`guides/`](guides), numbered after the book's sections. Start with Local Setup.
+
+| Guide | Read it when |
+| --- | --- |
+| [Local Setup](guides/0_0_0_local_setup.md) | you just cloned the repo: install, start the local Docker stack, run the first checks and the tests |
+| [Run It First](guides/2_2_1_run_it_first.md) | you want a first run of the data pipeline, with no API keys |
+| [Offline Batch Processing](guides/2_3_2_offline_pipeline.md) | you want to run the backfill or turn on the nightly cron |
+| [Deploying MongoDB](guides/3_2_3_deploying_mongodb.md) | you want to switch between environments or create the MongoDB Atlas cluster |
+| [Deploying Prefect](guides/3_3_1_deploying_prefect.md) | you want to deploy the pipelines to Prefect Cloud and keep them in sync through CD |
+| [Setting Up the Memory Pipeline](guides/5_2_1_setup_memory_pipeline.md) | you want to build, visualize, and query the memory, from the CLI or the harness |
+| [Deploying Embedding Models on Modal](guides/5_2_4_deploying_embedding_models_on_modal.md) | you want to host your own embedding model (coming soon) |
+| [Deploying the Memory Pipeline to Prefect Cloud](guides/5_2_6_deploy_memory_pipeline_to_prefect_cloud.md) | you want to run the memory pipeline in the cloud (coming soon) |
+| [Deploying the MCP Server](guides/5_4_4_deploying_mcp_server.md) | you want to deploy the MCP server to Prefect Horizon |
+
 ## Repo layout
 
 This is a monorepo. Each app owns its own build files; cross-app concerns stay at the root.
 
-- `apps/memory/` — Python app (uv + Prefect + FastMCP). See [`apps/memory/README.md`](apps/memory/README.md).
-- `apps/harness/` — TypeScript agent (Bun + Ink). See [`apps/harness/README.md`](apps/harness/README.md).
+- `apps/memory/` — Python app (uv + Prefect + FastMCP). Reference: [`apps/memory/README.md`](apps/memory/README.md) (configuration, every Prefect deployment, the MCP tool catalogue).
+- `apps/harness/` — TypeScript agent (Bun + Ink). Reference: [`apps/harness/README.md`](apps/harness/README.md) (modes, tools, permissions, sub-agents, hooks, sessions).
+- `guides/` — setup and run instructions.
+- `sources/` — the data-ingestion source files.
 - `docker/` — shared infra (MongoDB replica-set config, `mongot` search config).
 - `docker-compose.yml` — spins up MongoDB + mongot + Prefect server + a Prefect worker.
 - `.mcp.json` — declares the `tree-memory` MCP server so the harness (and any other MCP client) can spawn it.
 - `.env` — shared secrets and infra settings (see `.env.example`).
 - `Makefile` — thin root that delegates per-app (`make memory-<t>` / `make harness-<t>`) and owns infra + aggregate targets.
 
-## Prerequisites
+## Questions and contributing
 
-**Required**
+Open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues) for questions and bugs. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-- [Python 3.14+](https://www.python.org/)
-- [uv](https://docs.astral.sh/uv/) — Python package manager
-- [Bun](https://bun.sh/) ≥ 1.1 — runtime for the harness (`brew install bun` or `curl -fsSL https://bun.sh/install | bash`)
-- [Docker](https://www.docker.com/) and Docker Compose
-- [GNU Make](https://www.gnu.org/software/make/)
-- [mongosh](https://www.mongodb.com/docs/mongodb-shell/install/) — shell for interacting with MongoDB (`brew install mongosh`)
-- A [Google AI API key](https://aistudio.google.com/apikey) (Gemini, used by both apps)
+## License
 
-**Optional**
-
-- [MongoDB Compass](https://www.mongodb.com/products/tools/compass) — GUI for inspecting collections.
-- [`ripgrep`](https://github.com/BurntSushi/ripgrep) — enables the harness's `grep` tool.
-- [Voyage AI](https://www.voyageai.com/) key — only if you want Voyage embeddings.
-- [Modal](https://modal.com/) account + a [Proxy token](https://modal.com/docs/guide/webhook-proxy-auth) — only if you want to serve a model (an embedding model or an LLM) on Modal.
-
-## Installation
-
-```bash
-# Clone
-git clone <repo-url> && cd building-agentic-systems
-
-# Shared .env — fill in GOOGLE_API_KEY at minimum
-cp .env.example .env
-
-# Memory app (Python)
-make memory-build
-
-# Harness (TypeScript)
-make harness-install
-```
-
-## Infrastructure
-
-### Environment loading with direnv
-
-The shared `.env` is the single source of truth for secrets and infra settings. The Makefiles load it on their own, but agent CLIs (Claude Code, the harness) and bare commands (`uv run pytest`) only see it if the shell exports it. We use [direnv](https://direnv.net/) for that: it auto-exports `.env` into any shell that enters the repo (and unloads it on exit), so every tool launched from here — including MCP servers spawned by agents — inherits the full environment.
-
-One-time setup:
-
-```bash
-brew install direnv
-echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc   # adjust for your shell
-direnv allow
-```
-
-`.envrc` is tracked; re-run `direnv allow` whenever it changes.
-
-### MongoDB Atlas (remote) via the MongoDB MCP server
-
-The MongoDB MCP server manages the remote Atlas environment (clusters, DB users, access lists) through the Atlas Admin API. It authenticates with an [Atlas service account](https://www.mongodb.com/docs/mcp-server/prerequisites/): in the Atlas UI, select your organization → **Identity & Access** → **Applications** → **Add new** → **Service Account** (grant Project Owner on the target project), copy the Client ID/Secret, and add your IP to the service account's **API Access List**.
-
-Put the credentials in `.env` as `MDB_MCP_API_CLIENT_ID` / `MDB_MCP_API_CLIENT_SECRET` (see `.env.example`); direnv exposes them to the MCP server. Launch your MCP client from a terminal inside the repo so it inherits them.
-
-### Managing the Atlas cluster as code (IaC)
-
-The same `MDB_MCP_API_CLIENT_ID` / `MDB_MCP_API_CLIENT_SECRET` credentials drive an Infrastructure-as-Code CLI (`apps/memory/deploy/atlas_cluster.py`) that creates, updates, inspects, and tears down the Atlas cluster through code — no console clicking. The desired state defaults to the standard setup (an `M0` free-tier replica set on GCP `WESTERN_EUROPE` in project `Tree`); override per-command with `ATLAS_ARGS`.
-
-```bash
-make memory-atlas-up        # create cluster + seed DB user + IP access list, wait until IDLE (idempotent)
-make memory-atlas-status    # print cluster state + connection string
-make memory-atlas-update    # PATCH the cluster to match the spec, e.g. a tier change
-make memory-atlas-down      # delete the cluster (pass ATLAS_ARGS=--yes to skip the prompt)
-
-# Manage a different cluster / shape by passing flags through ATLAS_ARGS:
-make memory-atlas-up ATLAS_ARGS="--project Tree --cluster tree-staging --tier M10 --provider AWS --region US_EAST_1"
-```
-
-The seed DB user reuses `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`; `atlas-up` also adds any CIDRs in the optional `ATLAS_ACCESS_CIDRS` env var (comma-separated) to the project IP access list. The service account needs Project Owner (or Cluster Manager + Database Access Admin + Network Access Manager) on the target project.
-
-This script is the **reproducible, CI-friendly** path (no extra binary, reuses the service-account creds). For **ad-hoc, interactive** work against the cluster, the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) (`brew install mongodb-atlas-cli`, then `atlas auth login`) is handier — e.g. `atlas clusters list`, `atlas clusters describe tree`, `atlas clusters create … --file cluster.json`, `atlas dbusers list`. Note it authenticates separately (interactive login or an API-key profile, not the service-account `MDB_MCP_*` pair), so prefer the `make memory-atlas-*` targets for anything scripted or run in CI.
-
-> **A note on scope.** This script is a deliberately simple, dependency-free take on IaC — enough to manage one cluster reproducibly from code. For true scale (many clusters/projects/environments, drift detection, state management, plan/apply review, multi-resource dependency graphs) you'd reach for a real IaC tool like [Terraform](https://registry.terraform.io/providers/mongodb/mongodbatlas/latest/docs) (the `mongodbatlas` provider) or [Pulumi](https://www.pulumi.com/registry/packages/mongodbatlas/) instead.
-
-### Continuous deployment of Prefect deployments
-
-`.github/workflows/cd.yml` keeps the Prefect Cloud deployments in sync with `main`: on every push, **after CI passes**, it runs `make memory-deploy-prefect` (which calls `deploy/prefect_pipelines.py`) to register/update the deployment definitions on Prefect Cloud — without serving. The long-running worker runs separately (`make memory-serve-workflows` on an always-on host, or the `prefect-worker` container); CD only syncs the definitions.
-
-One-time setup — add the Prefect Cloud credentials as GitHub repository secrets so the workflow can reach your workspace:
-
-```bash
-gh secret set PREFECT_API_URL --body "https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>"
-gh secret set PREFECT_API_KEY --body "pnu_xxxxxxxxxxxxxxxx"
-```
-
-After that, every merge to `main` that passes CI re-applies the deployments automatically. To apply them manually (e.g. from your machine, with `.env.prod` selected via `make env-prod`):
-
-```bash
-make memory-deploy-prefect
-```
-
-## End-to-end quick start
-
-Run everything from the repo root.
-
-**1. Select the local env target.** Pipelines and tests run against whatever `.env.target` points at; for local dev that must be local infra, not Atlas.
-
-```bash
-make env-status      # show the active target; switch with `make env-local`
-```
-
-**2. Start shared infra.** MongoDB (replica set), mongot (Atlas Search locally), Prefect server + worker.
-
-```bash
-make local-start
-```
-
-**3. Check connectivity.** Confirms the configured MongoDB target is reachable and lists collection counts.
-
-```bash
-make memory-check-db
-```
-
-**4. Create your user.** Every pipeline runs under a `user_id`, and a fresh database has none. `signup` is idempotent and pins the new user as the **current user** — the singleton session pointer (`whoami`) that every pipeline and the harness default to, so you don't pass an id on each command.
-
-```bash
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com NAME="Paul Iusztin"
-make memory-whoami            # prints the current user (id, identifier, name)
-```
-
-> **Use your own email as `USER_IDENTIFIER`.** Every example in this repo uses `pauliusztin@decodingai.com` — replace it with yours. Once the MCP server runs on Prefect Horizon with auth on, it identifies each request by the email of the Horizon account that made it, so the identifier you sign up with must be exactly that email. Good: the email you log into Horizon with. Bad: a handle like `paul`, or a teammate's email — the server answers `configuration_error` for an email with no signed-up user.
-
-Already signed up (or juggling several users)? Skip `signup` and just repoint the current-user pointer at an existing user — by email or id:
-
-```bash
-make memory-set-current-user USER_IDENTIFIER=pauliusztin@decodingai.com    # or: USER_ID=<oid>
-```
-
-**5. Serve the Prefect workers.** The pipelines are Prefect *deployments* — registered definitions that don't run until a worker is serving them, so start one before triggering anything below. The simplest path also reloads your local pipeline code on every (re)serve:
-
-```bash
-make memory-serve-workflows &   # in-process worker; (re)serve to load local code edits
-```
-
-(Step 2's Dockerized `prefect-worker` already serves every deployment from the in-container code, so if you're not iterating on pipeline code you can rely on that instead — just don't run both, or you'll get duplicate workers.)
-
-**6. Ingest → extract → index → query.** These run as the current user by default; override any one with `USER_ID=<oid>` or `USER_IDENTIFIER=<email>`. The data pipeline fills `documents`; the memory pipeline turns those into the `memory` collection — how much of it runs depends on `memory.mode` (see [Memory modes](apps/memory/README.md#memory-modes)).
-
-```bash
-make memory-run-data-pipeline              # ingests the default sources (sources/backfill.yaml + sources/listen.yaml) → documents
-make memory-run-memory-pipeline     # documents → clean → chunk → embed → memory collection (+ LLM nodes + edges in graphrag)
-make memory-run-indexing-pipeline   # embedding backfill, text + vector search indexes
-make memory-run-clustering-pipeline # (optional) cluster child embeddings → embedding map
-make memory-visualize-structure            # interactive HTML (document → chunk tree in rag, knowledge graph in graphrag); MCP: visualize_memory_structure
-make memory-search QUERY="AI agents"       # ranked parent chunks as text (both modes)
-make memory-visualize-embeddings           # the embedding map of the latest clustering run (both modes)
-
-make memory-run-data-pipeline USER_IDENTIFIER=pauliusztin@decodingai.com  # one-off run as a specific user
-
-# Or chain data → extract → index in one shot:
-make memory-run-pipeline                                          # default sources (backfill + listen)
-make memory-run-pipeline MODE=online SOURCE="https://example.com/some-post"    # one source on demand
-```
-
-Pipeline parallelism (`extraction.num_shards` in `default.yaml`, per-source `num_workers`) is covered in [`apps/memory/README.md`](apps/memory/README.md#serving-workflows); source selection (`SOURCE_FILE=` / `URI=`) and the nightly cron in [Data pipelines](apps/memory/README.md#data-pipelines).
-
-**7. Drive memory with the agent.**
-
-```bash
-# Interactive Ink REPL
-make harness-dev
-
-# One-shot
-PROMPT="what do I have on AI agents in memory?" make harness-run
-```
-
-The harness reads `.mcp.json` at the repo root and auto-spawns the `tree-memory` MCP server, so its memory tools (`mcp__tree-memory__*` — see the [tool catalogue](apps/memory/README.md#mcp-server)) are available from the first prompt.
-
-**On-demand web search** — the `search_web` tool searches the live web via Bright Data's SERP API without polluting memory (ingest is opt-in); see the [`search_web` example](apps/memory/README.md#search_web-example).
-
-## App guides
-
-- **Memory app** → [`apps/memory/README.md`](apps/memory/README.md). Configuration (`apps/memory/src/tree/config/default.yaml` + the `sources/` files), every Prefect deployment, the full MCP tool catalogue, Modal embedding deployment, test layout.
-- **Harness app** → [`apps/harness/README.md`](apps/harness/README.md). Modes (CLI vs Ink), native tools, permissions, sub-agents, shell hooks, JSONL sessions.
-
-## Monitoring
-
-**Prefect dashboard** — track pipeline runs, inspect task states, trigger deployments:
-
-```
-http://127.0.0.1:4200/dashboard
-```
-
-**MongoDB Compass** — inspect the `documents` and `memory` collections:
-
-```
-mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
-```
-
-## QA and tests
-
-Aggregate targets at the root run across both apps; per-app variants are available under `make memory-*` and `make harness-*` (e.g. `make memory-tests`). Run `make help` to list all root targets.
+[Apache 2.0](LICENSE)

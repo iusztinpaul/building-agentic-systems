@@ -2,7 +2,7 @@
 
 The memory half of **Tree: Your Rooted Personal Assistant**. A Python app that ingests documents from multiple sources, turns them into memory (vanilla RAG rows, plus an LLM-extracted knowledge graph in `graphrag` mode), indexes it for hybrid search on MongoDB, and exposes the result over a [FastMCP](https://gofastmcp.com/) server.
 
-For the wider system (harness, end-to-end flow, shared infra) see the repo-root [`README.md`](../../README.md). For the harness that drives this memory, see [`../harness/README.md`](../harness/README.md).
+For the wider system see the repo-root [`README.md`](../../README.md); for setup and the end-to-end flow, the [guides](../../guides/0_0_0_local_setup.md). For the harness that drives this memory, see [`../harness/README.md`](../harness/README.md).
 
 ## What this app contains
 

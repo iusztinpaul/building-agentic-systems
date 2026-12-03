@@ -133,4 +133,22 @@ make memory-visualize-structure
 make memory-visualize-structure QUERY="How does memory for AI agents work?"
 ```
 
-For full setup instructions, see the repository's [README](../README.md) and [guides](.).
+## 6. Querying the Memory
+
+To search the memory from the CLI, which prints the ranked parent chunks as text:
+
+```bash
+make memory-search QUERY="AI agents"
+```
+
+To drive it with the agent, use the harness (it needs `GOOGLE_API_KEY` in `.env`):
+
+```bash
+make harness-install                                               # once
+make harness-dev                                                   # interactive REPL
+PROMPT="what do I have on AI agents in memory?" make harness-run   # one-shot
+```
+
+The harness reads [.mcp.json](../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
+
+For the local setup instructions, see [Local Setup](0_0_0_local_setup.md).

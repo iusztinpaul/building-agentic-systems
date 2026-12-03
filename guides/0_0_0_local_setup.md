@@ -15,7 +15,9 @@ The standard local setup for the repository: install the tools, configure the en
 
 - [mongosh CLI](https://www.mongodb.com/try/download/shell), coupled with a coding agent like Claude Code or Codex, or the [MongoDB Compass GUI](https://www.mongodb.com/try/download/compass), to inspect the data manually.
 
-The full list, including what the harness and later chapters need (Bun, API keys, Modal), lives in the repository's [README](../README.md#prerequisites).
+- [Bun](https://bun.sh/) ≥ 1.1 and a [Google AI API key](https://aistudio.google.com/apikey) (`GOOGLE_API_KEY`), to run the harness. [ripgrep](https://github.com/BurntSushi/ripgrep) enables its `grep` tool.
+
+Later guides introduce the other API keys when they need them. `.env.example` documents every variable.
 
 ## Installation
 
@@ -26,7 +28,10 @@ git clone https://github.com/iusztinpaul/building-agentic-systems.git && cd buil
 cp .env.example .env   # the defaults already point at the local Docker stack
 make memory-build      # builds the memory app (Python deps via uv)
 direnv allow           # once, and again whenever .envrc changes
+make harness-install   # optional: builds the harness (TypeScript deps via Bun)
 ```
+
+`direnv` only works after you add its [hook](https://direnv.net/docs/hook.html) to your shell, e.g. `echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc`.
 
 ## Starting the Local Infrastructure
 
@@ -69,6 +74,8 @@ make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # use YOUR OWN e
 make memory-whoami                                              # prints the current user (id, identifier, name)
 ```
 
+Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`).
+
 **4. You can inspect the data.** Connect mongosh or MongoDB Compass with this connection string:
 
 ```
@@ -76,5 +83,15 @@ mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 ```
 
 ![Inspecting the local database in MongoDB Compass](assets/0_0_0_mongodb_compass.png)
+
+## QA and Tests
+
+Run them against the local environment (`make env-local`):
+
+```bash
+make help           # lists all root targets
+make tests          # unit suites of both apps (per app: make memory-tests, make harness-tests)
+make format-check && make lint-check && make pre-commit
+```
 
 With the local stack up, continue with [Run It First](2_2_1_run_it_first.md).

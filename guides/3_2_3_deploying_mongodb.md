@@ -43,7 +43,7 @@ make memory-atlas-down          # Destroys the cluster.
 make memory-atlas-status        # Print the cluster state and connection strings.
 ```
 
-Within the [apps/memory/deploy/atlas_cluster.py](../apps/memory/deploy/atlas_cluster.py) script, to keep it simple, we avoided using infrastructure-as-code tools such as Terraform or Pulumi. Thus, we used Atlas's API via vanilla Python scripting to interface with the cluster.
+Within the [apps/memory/deploy/atlas_cluster.py](../apps/memory/deploy/atlas_cluster.py) script, to keep it simple, we avoided using infrastructure-as-code tools such as Terraform or Pulumi. Thus, we used Atlas's API via vanilla Python scripting to interface with the cluster. For ad-hoc, interactive work, the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) is handier (e.g. `atlas clusters list`), but it authenticates separately through `atlas auth login`.
 
 To make this work, you first have to create an account on Atlas via MongoDB's main page (https://www.mongodb.com/), where they provide their M0 free tier with 512 MB of storage.
 

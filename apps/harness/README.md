@@ -4,7 +4,7 @@ The agent half of **Tree: Your Rooted Personal Assistant**. A minimal TypeScript
 
 ## Prerequisites
 
-- Shared toolchain (Bun, `GOOGLE_API_KEY`, optional `ripgrep`): see the repo-root [`README.md`](../../README.md#prerequisites)
+- Shared toolchain (Bun, `GOOGLE_API_KEY`, optional `ripgrep`): see [Local Setup](../../guides/0_0_0_local_setup.md#prerequisites)
 - Optional (for memory tools): `make local-start` + `make memory-build` at the repo root. Without these, the `mcp__tree-memory__*` tools won't be available, but native tools (bash/read/write/edit/...) still work.
 
 ### Shared environment
@@ -23,7 +23,7 @@ PROMPT="what is 2+2?" make harness-run
 make harness-dev
 ```
 
-For the full memory + harness flow, follow the [end-to-end quick start](../../README.md#end-to-end-quick-start) at the repo root — the harness auto-spawns the `tree-memory` MCP server from `.mcp.json`.
+For the full memory + harness flow, follow the [guides](../../README.md#guides), starting with [Local Setup](../../guides/0_0_0_local_setup.md) — the harness auto-spawns the `tree-memory` MCP server from `.mcp.json`.
 
 ## Modes
 
