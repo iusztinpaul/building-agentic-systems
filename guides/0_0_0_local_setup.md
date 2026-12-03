@@ -94,4 +94,4 @@ make tests          # unit suites of both apps (per app: make memory-tests, make
 make format-check && make lint-check && make pre-commit
 ```
 
-With the local stack up, continue with [Run It First](2_2_1_run_it_first.md).
+To run the data pipeline, continue with [Run It First](2_2_1_run_it_first.md).

@@ -151,4 +151,4 @@ PROMPT="what do I have on AI agents in memory?" make harness-run   # one-shot
 
 The harness reads [.mcp.json](../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
 
-For the local setup instructions, see [Local Setup](0_0_0_local_setup.md).
+To host your own embedding model, continue with [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).

@@ -26,3 +26,5 @@ Still, for future steps, we recommend using either their [mongosh CLI](https://w
 ```
 mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 ```
+
+To run the backfill, continue with [Offline Batch Processing: Backfills and Crons](2_3_2_offline_pipeline.md).

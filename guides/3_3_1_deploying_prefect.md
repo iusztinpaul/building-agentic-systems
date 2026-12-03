@@ -244,3 +244,5 @@ gh secret set PREFECT_API_KEY --body "pnu_..."
 ```
 
 To apply them manually from your machine, run `make memory-deploy-prefect` on `make env-prod`.
+
+To build the memory, continue with [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md).
