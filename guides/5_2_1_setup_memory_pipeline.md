@@ -122,7 +122,7 @@ make memory-visualize-embeddings HULLS=true
 
 This will pop up an interactive visualization in your browser, like the one in Figure 5.8:
 
-![Figure 5.8 The embedding space after the offline run. Every dot is a child chunk; every hull is a cluster of chunks on the same topic.](assets/5_2_1_embedding_space.png)
+![Figure 5.8 The embedding space after the offline run. Every dot is a child chunk. Every color is a cluster, while gray is noise.](assets/5_2_1_embedding_space.png)
 
 Once you run the clustering pipeline, all the clusters are cached within MongoDB. Plus, once you turn on the nightly schedule (`prefect.offline_cron_active: true`), the scheduled offline pipeline recomputes them each night automatically. Note that you can view the embeddings without clustering them, but this makes looking at them so much easier!
 
