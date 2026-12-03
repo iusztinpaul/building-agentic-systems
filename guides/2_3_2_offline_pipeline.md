@@ -32,4 +32,6 @@ After running only the backfill job, the table below shows the distribution of o
 | latent | 217 |
 | **Total in `documents`** | **10,239** |
 
+## Next Steps
+
 To deploy the database, continue with [Deploying MongoDB](3_2_3_deploying_mongodb.md).

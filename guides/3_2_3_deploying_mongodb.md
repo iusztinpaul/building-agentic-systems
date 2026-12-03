@@ -151,4 +151,6 @@ mongosh "$MONGO_CONNECTION_STRING" --quiet --eval 'db.adminCommand({listDatabase
 
 </details>
 
+## Next Steps
+
 To deploy the pipelines, continue with [Deploying Prefect](3_3_1_deploying_prefect.md).
