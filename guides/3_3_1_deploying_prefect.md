@@ -104,7 +104,7 @@ Via the [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/confi
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](2_2_1_local_setup.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](0_0_0_local_setup.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
 ## Prefect Cloud: The Pipelines, Hosted
 
