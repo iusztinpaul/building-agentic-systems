@@ -1,6 +1,6 @@
 # Deploying the MCP Server
 
-A quick note on what it takes to deploy the Tree FastMCP server to Prefect Horizon. It assumes the cloud stack from [Deploying to the Cloud](2_4_2_deploying_to_the_cloud.md) is already up: the Atlas cluster, a signed-up user, and the Prefect Cloud pipelines with at least one indexing run.
+A quick note on what it takes to deploy the Tree FastMCP server to Prefect Horizon. It assumes the cloud stack from [Deploying MongoDB](3_2_3_deploying_mongodb.md) and [Deploying Prefect](3_3_1_deploying_prefect.md) is already up: the Atlas cluster, a signed-up user, and the Prefect Cloud pipelines with at least one indexing run.
 
 ## Order of Operations
 

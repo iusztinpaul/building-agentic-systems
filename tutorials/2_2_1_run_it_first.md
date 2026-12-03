@@ -23,6 +23,18 @@ Within the Prefect dashboard, the Runs tab, accessible at http://127.0.0.1:4200/
 
 ![The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 
+## The Local Stack Behind `make local-start`
+
+The whole local stack is baked into a single [docker-compose.yml](../docker-compose.yml) found at the repository root. Within it we have 5 services powered as different Docker images:
+
+1. **mongodb** is the MongoDB document warehouse, a single-node replica set on port 27017, with a named volume so documents survive restarts.
+2. **mongodb-init** is a one-shot container that after the replica set is online it creates the admin user, and exits.
+3. **mongot** is MongoDB's search engine that provides the vector index, running along with the database. We will use it within the memory layer to index our data.
+4. **prefect-server** is the Prefect control plane. It exposes the dashboard on port 4200 (accessible at http://127.0.0.1:4200/dashboard). It only orchestrates, it never executes the actual pipeline code.
+5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](3_3_1_deploying_prefect.md#serving-the-prefect-deployments)).
+
+You can kick off the entire local infrastructure by running `make local-start`, which will call Docker Compose to do the heavy lifting. Running this will kick off the Prefect deployments within the `prefect-worker` Docker container. In case you want to run it directly locally, to avoid rebuilding the Docker image, you can also start the Prefect worker by running `make memory-serve-workflows`, which will run `uv run python -m tree.orchestrator` directly on the host. When doing so, just make sure to turn off the `prefect-worker` Docker container by commenting it out within the `docker-compose.yml` file or manually shutting it down.
+
 ## Inspecting the Data
 
 On the database side, for a quick check, you can run `make memory-check-db`, which checks your connectivity and lists the number of documents in all your collections, such as `tree.documents: 227 docs`. Having 227 documents, instead of 10, makes sense because of the latent type ingesting references found within the Substack articles.
