@@ -1,8 +1,8 @@
 # Setting Up the Memory Pipeline
 
-Quick start tutorial on running the memory pipeline end-to-end, from Chapter 5, section `5.2.1` of the book.
+Quick start guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2.1` of the book.
 
-The data pipeline from Chapter 2 needed nothing beyond Docker. The memory pipeline is different: it embeds every child chunk, so an embedding model is mandatory. We use Voyage AI's `voyage-4`, which you access through your MongoDB Atlas account. This tutorial walks you through getting the key, a light run on the free tier, and the full run.
+The data pipeline from Chapter 2 needed nothing beyond Docker. The memory pipeline is different: it embeds every child chunk, so an embedding model is mandatory. We use Voyage AI's `voyage-4`, which you access through your MongoDB Atlas account. This guide walks you through getting the key, a light run on the free tier, and the full run.
 
 ## 1. Get a Voyage API Key From MongoDB Atlas
 
@@ -133,4 +133,4 @@ make memory-visualize-structure
 make memory-visualize-structure QUERY="How does memory for AI agents work?"
 ```
 
-For full setup instructions, see the repository's [README](../README.md) and [tutorials](.).
+For full setup instructions, see the repository's [README](../README.md) and [guides](.).

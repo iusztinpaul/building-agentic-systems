@@ -1,6 +1,6 @@
-# Run It First
+# Local Setup
 
-Quick start tutorial on running the whole data pipeline once, end-to-end, from Chapter 2, section `2.2.1 Run It First` of the book.
+Quick start guide on setting up the local infrastructure and running the whole data pipeline once, end-to-end, from Chapter 2, section `2.2 Run it first` of the book.
 
 Before going through the code, let's run the whole data pipeline once to build up the intuition.
 
@@ -47,4 +47,4 @@ mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 
 ![The quick-start run in MongoDB's Compass GUI](assets/2_2_1_mongodb_compass.png)
 
-For full setup instructions, see the repository's [README](../README.md) and [tutorials](.).
+For full setup instructions, see the repository's [README](../README.md) and [guides](.).

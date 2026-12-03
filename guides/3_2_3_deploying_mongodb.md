@@ -1,6 +1,6 @@
 # Deploying MongoDB
 
-This is the tutorial used to deploy the MongoDB database to MongoDB Atlas from Chapter 3, section `3.2 Deploying the database to MongoDB Atlas` of the book.
+This is the guide used to deploy the MongoDB database to MongoDB Atlas from Chapter 3, section `3.2 Deploying the database to MongoDB Atlas` of the book.
 
 ## Managing Environment Variables
 

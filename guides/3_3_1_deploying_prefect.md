@@ -1,6 +1,6 @@
 # Deploying Prefect
 
-This is the tutorial used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) is up and `make env-status` prints `prod`.
+This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
 ## Serving the Prefect Deployments
 
@@ -104,7 +104,7 @@ Via the [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/confi
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Run It First](2_2_1_run_it_first.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](2_2_1_local_setup.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
 ## Prefect Cloud: The Pipelines, Hosted
 
