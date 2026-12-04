@@ -51,4 +51,14 @@ fi
 # Idempotent: a no-op when the containers are already up. One retry covers
 # transient Docker Hub rate limits (429) on the first image pull.
 make local-start-infra || { sleep 15; make local-start-infra; } || echo "make local-start-infra failed"
+
+# A fresh cloud container starts with an empty database, so every memory tool
+# answers "No user with identifier ..." until the user exists. Signup is
+# idempotent (an existing user is only set current). Cloud only: locally the
+# current user is the developer's choice.
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && [ -n "${TREE_USER_IDENTIFIER:-}" ]; then
+  make memory-signup USER_IDENTIFIER="$TREE_USER_IDENTIFIER" \
+    || { sleep 10; make memory-signup USER_IDENTIFIER="$TREE_USER_IDENTIFIER"; } \
+    || echo "make memory-signup failed"
+fi
 exit 0
