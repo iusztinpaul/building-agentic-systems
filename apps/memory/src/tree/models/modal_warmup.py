@@ -96,7 +96,7 @@ _NO_RESPONSE = "no response"
 async def _get_status(url: str, headers: dict[str, str], timeout_s: float) -> int:
     """One authenticated GET; the status, or an ``aiohttp`` / timeout error."""
 
-    async with aiohttp.ClientSession(headers=headers) as session:
+    async with aiohttp.ClientSession(headers=headers, trust_env=True) as session:
         async with session.get(
             url, timeout=aiohttp.ClientTimeout(total=timeout_s)
         ) as response:

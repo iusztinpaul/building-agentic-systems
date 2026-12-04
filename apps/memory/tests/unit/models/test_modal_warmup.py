@@ -566,6 +566,8 @@ class TestPollHealth:
         )
 
         assert recorder["session_kwargs"]["headers"] == _HEADERS
+        # aiohttp ignores ``HTTPS_PROXY`` unless told to trust the environment.
+        assert recorder["session_kwargs"]["trust_env"] is True
         assert recorder["get"]["url"] == _URL
         assert recorder["get"]["timeout"].total == POLL_TIMEOUT_S
 

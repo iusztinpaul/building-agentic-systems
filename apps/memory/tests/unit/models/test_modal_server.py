@@ -577,6 +577,17 @@ class TestSmokeTest:
         # Four sessions in order: health, /v1/models, embeddings, public probe.
         assert "Authorization" not in http.session_kwargs[-1].get("headers", {})
 
+    async def test_every_session_honours_the_proxy_environment(self, http) -> None:
+        """aiohttp ignores ``HTTPS_PROXY`` unless ``trust_env=True``; behind a
+        mandatory outbound proxy a session without it never reaches Modal."""
+
+        http.responses = _smoke_responses(_voyage_vectors())
+
+        await smoke_test(_VOYAGE)
+
+        assert len(http.session_kwargs) == 4
+        assert all(kwargs.get("trust_env") is True for kwargs in http.session_kwargs)
+
     async def test_the_truncated_vector_is_unit_length(self, http) -> None:
         """What the report promises is what ``truncate_embedding`` produced —
         the 1024-d unit vector the mongot index receives."""

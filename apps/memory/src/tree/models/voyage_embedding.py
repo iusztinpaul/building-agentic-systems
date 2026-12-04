@@ -251,7 +251,9 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
                 # placement rationale in ``acquire_voyage_slot``).
                 await acquire_voyage_slot()
                 timeout = aiohttp.ClientTimeout(total=self._timeout)
-                async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with aiohttp.ClientSession(
+                    timeout=timeout, trust_env=True
+                ) as session:
                     async with session.post(
                         _API_URL, json=payload, headers=headers
                     ) as resp:

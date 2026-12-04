@@ -175,7 +175,7 @@ async def served_model_id(url: str, bearer: str, default: str) -> str:
 
     try:
         async with aiohttp.ClientSession(
-            headers={"Authorization": f"Bearer {bearer}"}
+            headers={"Authorization": f"Bearer {bearer}"}, trust_env=True
         ) as session:
             async with session.get(f"{url}/v1/models") as response:
                 if response.status != 200:
@@ -415,7 +415,7 @@ async def _chat(url: str, bearer: str, served: str, entry: ModalLLMModelConfig) 
     timeout_s = app_config.modal.request_timeout_s
     try:
         async with aiohttp.ClientSession(
-            headers={"Authorization": f"Bearer {bearer}"}
+            headers={"Authorization": f"Bearer {bearer}"}, trust_env=True
         ) as session:
             async with session.post(
                 f"{url}/v1/chat/completions",
@@ -543,7 +543,7 @@ async def _embed(
     body = {"model": served, "input": texts, "encoding_format": "float"}
     try:
         async with aiohttp.ClientSession(
-            headers={"Authorization": f"Bearer {bearer}"}
+            headers={"Authorization": f"Bearer {bearer}"}, trust_env=True
         ) as session:
             async with session.post(f"{url}/v1/embeddings", json=body) as response:
                 status = response.status
@@ -574,7 +574,7 @@ async def _unauthenticated_health_status(url: str) -> int:
     """
 
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(trust_env=True) as session:
             async with session.get(f"{url}/health") as response:
                 return response.status
     except Exception as exc:  # noqa: BLE001 — a transport failure is retryable
