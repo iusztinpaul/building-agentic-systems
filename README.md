@@ -45,7 +45,7 @@ All the setup and run instructions live in [`guides/`](guides), numbered after t
 | [Deploying Prefect](guides/3_3_1_deploying_prefect.md) | you want to deploy the pipelines to Prefect Cloud and keep them in sync through CD |
 | [Setting Up the Memory Pipeline](guides/5_2_1_setup_memory_pipeline.md) | you want to build, visualize, and query the memory, from the CLI or the harness |
 | [Deploying Embedding Models on Modal](guides/5_2_4_deploying_embedding_models_on_modal.md) | you want to host your own embedding model (coming soon) |
-| [Deploying the Memory Pipeline to Prefect Cloud](guides/5_2_6_deploy_memory_pipeline_to_prefect_cloud.md) | you want to run the memory pipeline in the cloud (coming soon) |
+| [Deploying the Memory Pipeline to Prefect Cloud](guides/5_2_6_deploy_memory_pipeline_to_prefect_cloud.md) | you want to run the memory pipeline in the cloud |
 | [Deploying the MCP Server](guides/5_4_4_deploying_mcp_server.md) | you want to deploy the MCP server to Prefect Horizon |
 
 ## Repo layout
