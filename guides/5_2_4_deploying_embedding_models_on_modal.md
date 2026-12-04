@@ -13,7 +13,7 @@ Every model is one entry under `modal.embedding_models` in [apps/memory/src/tree
 | `Qwen/Qwen3-Embedding-0.6B` | 1024 |
 | `voyageai/voyage-4-nano` | 2048 |
 
-Any other Hugging Face model, such as `Qwen/Qwen3-Embedding-8B`, works by [adding one entry](#adding-another-model).
+Any other Hugging Face model works by [adding one entry](#adding-another-model), as we show for `Qwen/Qwen3-Embedding-8B`.
 
 ## 1. Set Up Modal
 
@@ -90,12 +90,12 @@ Add an entry under `modal.embedding_models`, for example for `Qwen/Qwen3-Embeddi
 - repo_id: Qwen/Qwen3-Embedding-8B
   revision: <commit sha>   # from the model's Hugging Face page, Files → History
   native_dimensions: 4096
-  matryoshka_dimensions: []
+  matryoshka_dimensions: [1024]   # lets the client truncate to the 1024-d index
   query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
   document_prompt: ""
 ```
 
-Then deploy and test it with the same commands from step 2. If `native_dimensions` is wrong, the smoke test fails and prints the right value.
+Then deploy and test it with the same commands from step 2. Modal has the 8B model in its own endpoint catalog, so it picks the GPU and the serving recipe for you. If `native_dimensions` is wrong, the smoke test fails and prints the right value.
 
 ## Next Steps
 
