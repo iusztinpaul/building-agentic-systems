@@ -1,139 +1,91 @@
 # Tree — Coding-Agent Harness
 
-The agent half of **Tree: Your Rooted Personal Assistant**. A minimal TypeScript coding agent (`tree` CLI) that pairs with the `tree-memory` MCP server in `apps/memory/`.
+The agent half of **Tree: Your Rooted Personal Assistant**. A minimal TypeScript coding agent (`tree` CLI, Bun + Ink) that pairs with the `tree-memory` MCP server in `apps/memory/`.
 
-## Prerequisites
+Setup and step-by-step instructions live in the [guides](../../README.md#guides). This file is the reference for the harness's commands, entry points, and gotchas. The code is the source of truth for everything else.
 
-- Shared toolchain (Bun, `GOOGLE_API_KEY`, optional `ripgrep`): see [Local Setup](../../guides/0_0_0_local_setup.md#prerequisites)
-- Optional (for memory tools): `make local-start` + `make memory-build` at the repo root. Without these, the `mcp__tree-memory__*` tools won't be available, but native tools (bash/read/write/edit/...) still work.
+## Requirements
 
-### Shared environment
-
-The harness reads the repo-root `.env` (only `GOOGLE_API_KEY` is required) and loads MCP servers from the repo-root `.mcp.json`. The default config ships one server, `tree-memory`, spawned on demand via `uv --directory apps/memory run python scripts/serve_mcp.py`. Add more servers to `.mcp.json` and the harness will pick them up on the next run.
+- Bun, a `GOOGLE_API_KEY` in the repo-root `.env`, and optionally `ripgrep` for the `grep` tool. See [Local Setup](../../guides/0_0_0_local_setup.md#prerequisites).
+- For the memory tools: `make local-start` and `make memory-build`. Without them, the native tools still work.
 
 ## Quick start
 
 ```bash
 make harness-install
-
-# one-shot CLI (answer comes from the model alone)
-PROMPT="what is 2+2?" make harness-run
-
-# interactive Ink REPL (requires a TTY)
-make harness-dev
+PROMPT="what is 2+2?" make harness-run   # one-shot
+make harness-dev                         # interactive REPL, requires a TTY
 ```
 
-For the full memory + harness flow, follow the [guides](../../README.md#guides), starting with [Local Setup](../../guides/0_0_0_local_setup.md) — the harness auto-spawns the `tree-memory` MCP server from `.mcp.json`.
+`make harness-help` lists every target.
 
 ## Modes
 
 | Invocation | What it does |
 |---|---|
-| `PROMPT="..." make harness-run` | CLI mode — streams the response to stdout, exits. |
-| `make harness-run` (no PROMPT, TTY) | Interactive Ink REPL. |
-| `ARGS="--resume" make harness-run` | Lists recent sessions for this cwd and exits. |
-| `ARGS="--resume <id-prefix>" PROMPT="..." make harness-run` | Resumes that session, appends a new turn. |
-| `ARGS="--continue" PROMPT="..." make harness-run` | Resumes the most-recent session for this cwd. |
-| `ARGS="--no-mcp" make harness-run` | Skip the MCP bootstrap (useful when infra is down). |
+| `PROMPT="..." make harness-run` | Streams the response to stdout and exits. |
+| `make harness-run` | Interactive REPL. |
+| `ARGS="--resume" make harness-run` | Lists the recent sessions of this directory. |
+| `ARGS="--resume <id-prefix>" PROMPT="..." make harness-run` | Resumes that session. |
+| `ARGS="--continue" PROMPT="..." make harness-run` | Resumes the most recent session. |
+| `ARGS="--no-mcp" make harness-run` | Skips the MCP servers, useful when the infra is down. |
 
-`ARGS=` passes flags through; `PROMPT=` is the one-shot prompt. They compose.
-
-## Slash commands (interactive REPL)
-
-| Command | Effect |
-|---|---|
-| `/help` | List all slash commands |
-| `/clear` | Reset the in-memory conversation. The session JSONL file is kept; new turns append to it. |
-| `/resume` | Print recent sessions with prompt hint (restart with `ARGS="--resume <id>"`) |
+In the REPL, `/help` lists the slash commands, `/clear` resets the conversation, and `/resume` prints the recent sessions.
 
 ## Tools
 
-Native tools (always available): `bash`, `read`, `write`, `edit`, `glob`, `grep`, `todo`, `task`.
+- **Native:** `bash`, `read`, `write`, `edit`, `glob`, `grep`, `todo`, `task`.
+- **MCP:** loaded at startup from the repo-root [`.mcp.json`](../../.mcp.json) and named `mcp__<server>__<name>`. The default config ships the `tree-memory` server ([tools](../memory/README.md#mcp-server)).
 
-MCP tools (on startup) are discovered from the root `.mcp.json`. Each shows up as `mcp__<server>__<name>`; for the default config that means the `tree-memory` tools ([catalogue](../memory/README.md#mcp-server)).
-
-### Destructive-tool gating
-
-Destructive tools (anything that writes, or that matches the ingest/write/create/delete/… heuristic for MCP tools) go through a permission check. In the Ink REPL a yellow-bordered dialog asks `[y]` once, `[a]` allow this pattern (e.g. `bash:git ` ), `[n]` deny. Patterns last the session. In `--print` mode destructive tools are auto-allowed with `source: "cli-auto"` logged.
-
-## Sessions — JSONL transcripts
-
-Every session writes to `~/.tree/projects/<cwd-hash>/<session-id>.jsonl`. Each line is one of:
-- `{ kind: "meta", ts, cwd, sessionId }`
-- `{ kind: "message", ts, role, content }` — verbatim from the loop
-- `{ kind: "event", ts, name, data }` — permissions, hooks, resumed markers, subagent lifecycle
-
-Sub-agents get nested files at `~/.tree/projects/<cwd-hash>/<parent-id>/<subagent-id>.jsonl`. The `subagent_start` / `subagent_end` events bracket each run with type, description, depth, and final stats.
+> **Gotcha.** Tools that write go through a permission prompt in the REPL: `[y]` once, `[a]` allow the pattern for the session, `[n]` deny. In one-shot mode they are allowed automatically.
 
 ## Sub-agents
 
-The `task` tool spawns a sub-agent — a recursive call into the same loop with a narrowed tool set and fresh conversation. Three types:
+The `task` tool spawns a sub-agent with a fresh conversation and a narrowed tool set:
 
 | Type | Tools | Can spawn? |
 |---|---|---|
-| `general` | all | yes (depth ≤ 2) |
+| `general` | all | yes |
 | `explore` | read, glob, grep, todo + read-only MCP tools | no |
 | `plan` | read, glob, grep | no |
 
-Limits per sub-agent: **depth ≤ 2**, **5-minute wall-clock**, **30 tool calls**, plus any parent `AbortSignal` propagates down.
+Each sub-agent is limited to depth 2, 5 minutes, and 30 tool calls.
 
-## Hooks — shell extensibility
+## Sessions
 
-Tree runs shell-exec hooks at four points, configured via `settings.json`:
+Every session is saved as a JSONL transcript at `~/.tree/projects/<cwd-hash>/<session-id>.jsonl`, with sub-agents nested under their parent's id.
+
+## Hooks
+
+Shell hooks run at four points, configured in `./.tree/settings.json` (project, runs first) and `~/.tree/settings.json` (user):
 
 ```json
 {
   "hooks": {
-    "PreToolUse":       [ { "matcher": "bash:rm ",      "command": "./scripts/deny-rm.sh" } ],
-    "PostToolUse":      [ { "matcher": "edit:./src/",   "command": "./scripts/audit-edit.sh" } ],
+    "PreToolUse":       [ { "matcher": "bash:rm ",    "command": "./scripts/deny-rm.sh" } ],
+    "PostToolUse":      [ { "matcher": "edit:./src/", "command": "./scripts/audit-edit.sh" } ],
     "UserPromptSubmit": [ { "command": "./scripts/rewrite-prompt.sh" } ],
     "Stop":             [ { "command": "echo 'session ended' >> ~/tree-activity.log" } ]
   }
 }
 ```
 
-### Protocol
+A hook receives a JSON context on stdin. It blocks the call by exiting non-zero or printing `{ "decision": "block", "reason": "..." }`, and a `UserPromptSubmit` hook rewrites the prompt by printing `{ "prompt": "..." }`.
 
-- Hook stdin receives a JSON context. For `PreToolUse`: `{ event, tool, input }`. For `PostToolUse`: adds `result`. For `UserPromptSubmit`: `{ event, prompt }`. For `Stop`: `{ event, reason }`.
-- Hook stdout is optionally JSON: `{ "decision": "block", "reason": "..." }` blocks the call; `{ "prompt": "..." }` on `UserPromptSubmit` rewrites the prompt.
-- Non-zero exit = block (same as `"decision": "block"`).
-- Matcher syntax matches the permission-rule DSL: `"toolName"` or `"toolName:prefix"`. Omit the matcher on `UserPromptSubmit` / `Stop`.
-- Each fire is logged as a `{ kind: "event", name: "hook", data: { event, tool, command, exitCode, decision } }` line in the session JSONL.
-
-### Settings merge order
-
-Project (`./.tree/settings.json`) runs first, then user (`~/.tree/settings.json`). Within an event the arrays concatenate, preserving order. No inheritance magic — keep it simple.
-
-### Hook timeout
-
-Each hook has a 5-second wall-clock. Kill signal on timeout; a timed-out hook is treated as a block.
+> **Gotcha.** A hook has 5 seconds. A timed-out hook counts as a block.
 
 ## Layout
 
 ```
-apps/harness/
-  src/
-    index.tsx         # bin entry — argv, modes, Ink vs CLI
-    app.tsx           # top-level Ink component
-    agent/
-      loop.ts         # the async-generator agent loop
-      subagents.ts    # task registry + spawner factory
-    tools/
-      types.ts        # Tool + ToolContext + subagent types
-      registry.ts     # built-in tools + Gemini tool-schema bridge
-      bash/read/write/edit/glob/grep/todo/task.ts
-    mcp/
-      config.ts       # load root .mcp.json
-      client.ts       # stdio transport + tool discovery
-      adapter.ts      # wrap MCP tools as harness Tools
-    session/          # paths.ts + store.ts + resume.ts
-    permissions/      # policy.ts + prompt.tsx
-    hooks/            # config.ts + runner.ts
-    ui/               # Message/ToolCall/Input/Spinner/Markdown/AgentProgress + slash.ts
-    messages.ts       # neutral type vocabulary (Role/ContentBlock/Message/StreamEvent)
-    client.ts         # Gemini SDK wrapper (streamText generator)
+apps/harness/src/
+  index.tsx      # bin entry: argv, modes, Ink vs CLI
+  app.tsx        # top-level Ink component
+  agent/         # the agent loop + sub-agents
+  tools/         # the native tools + registry
+  mcp/           # .mcp.json loading, client, tool adapter
+  session/       # JSONL transcripts + resume
+  permissions/   # the permission policy + prompt
+  hooks/         # hook config + runner
+  ui/            # Ink components + slash commands
+  client.ts      # Gemini SDK wrapper
 ```
-
-## Make targets
-
-Run `make harness-help` from the repo root.
