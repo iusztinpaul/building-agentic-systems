@@ -97,6 +97,23 @@ Add an entry under `modal.embedding_models`, for example for `Qwen/Qwen3-Embeddi
 
 Then deploy and test it with the same commands from step 2. Modal has the 8B model in its own endpoint catalog, so it picks the GPU and the serving recipe for you. If `native_dimensions` is wrong, the smoke test fails and prints the right value.
 
+<details>
+<summary><strong>Modal gotchas</strong></summary>
+
+**Every name we create starts with `tree-`.** The endpoint is `tree-<model>` and its app `ep-tree-<model>`. The stop command only touches these names, so anything else in your Modal workspace is safe. The deploy also refuses to overwrite a live endpoint with the same name, unless you pass `FORCE=yes`.
+
+**Preview a deploy with `DRY_RUN=yes`.** `make memory-deploy-model MODEL=<repo_id> DRY_RUN=yes` prints the `modal` command it would run and exits without deploying anything.
+
+**A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 2m15s in our run. The test command waits for it, for up to 30 minutes.
+
+**A cold model has `modal.warmup_deadline_s` to boot.** That is 600 seconds by default. A first deploy that downloads tens of GB of weights can take longer, so raise it for one command with `make memory-deploy-model-test MODEL=<repo_id> TREE_MODAL__WARMUP_DEADLINE_S=1200`.
+
+**A warm model has `modal.request_timeout_s` to answer.** That is 300 seconds by default, with no retries. A timeout here is never a cold start.
+
+**`401`, `403`, or `GatedRepoError` from `huggingface.co` means a gated model.** You find it in `modal app logs ep-tree-<model>`. Accept the license on the model's Hugging Face page, set `HF_TOKEN` in `.env`, and deploy again.
+
+</details>
+
 ## How the Deployment Script Works
 
 The `make memory-deploy-model` command calls [apps/memory/scripts/modal_model.py](../apps/memory/scripts/modal_model.py), which reads the model's entry from the YAML and first tries to deploy it through Modal's dedicated endpoints. If Modal supports the model, as it does for the Qwen3 embedding models, Modal picks the GPU, the inference engine, and its flags, and we write no serving code.
