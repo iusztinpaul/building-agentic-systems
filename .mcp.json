@@ -5,8 +5,10 @@
       "url": "https://tree-memory.fastmcp.app/mcp"
     },
     "tree-memory-local": {
-      "command": "uv",
+      "command": "bash",
       "args": [
+        "scripts/mcp_wait_for_mongo.sh",
+        "uv",
         "--directory",
         "apps/memory",
         "run",
