@@ -97,6 +97,14 @@ Add an entry under `modal.embedding_models`, for example for `Qwen/Qwen3-Embeddi
 
 Then deploy and test it with the same commands from step 2. Modal has the 8B model in its own endpoint catalog, so it picks the GPU and the serving recipe for you. If `native_dimensions` is wrong, the smoke test fails and prints the right value.
 
+## How the Deployment Script Works
+
+The `make memory-deploy-model` command calls [apps/memory/scripts/modal_model.py](../apps/memory/scripts/modal_model.py), which reads the model's entry from the YAML and first tries to deploy it through Modal's dedicated endpoints. If Modal supports the model, as it does for the Qwen3 embedding models, Modal picks the GPU, the inference engine, and its flags, and we write no serving code.
+
+If Modal doesn't support the model, the script falls back to our own Modal app from [apps/memory/deploy/modal_vllm_embedding.py](../apps/memory/deploy/modal_vllm_embedding.py), which serves any Hugging Face embedding model with vLLM. This is the path taken by `voyage-4-nano`. The script logs one `Routing ...` line that tells you which path it took and why.
+
+The trade-off is control versus effort. The endpoints need only the model's name, but you get Modal's recipe as it is. The custom app works with any model, but you own the configuration: the GPU, the memory, the context length, and the vLLM flags the model needs, all set within its YAML entry. Either way, the memory talks to the model through the same interface, so nothing else changes. We cover open-weight models in depth later in the book.
+
 ## Next Steps
 
 To run the memory pipeline in the cloud, continue with [Deploying the Memory Pipeline to Prefect Cloud](5_2_6_deploy_memory_pipeline_to_prefect_cloud.md).
