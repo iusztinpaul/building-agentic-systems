@@ -27,6 +27,9 @@ fi
 # Locally, Docker Desktop / the system daemon is the user's to start.
 if ! docker info >/dev/null 2>&1; then
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
+    # A restarted container keeps the previous boot's pidfiles; when their PID
+    # is reused, dockerd exits at once ("process with PID 174 is still running").
+    pgrep -x dockerd >/dev/null || rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid
     nohup dockerd >"${TMPDIR:-/tmp}/dockerd.log" 2>&1 &
     # 120 s: after a container restart dockerd can take over 30 s to answer.
     for _ in $(seq 1 120); do docker info >/dev/null 2>&1 && break; sleep 1; done
