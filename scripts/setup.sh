@@ -10,8 +10,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # mongosh: the MongoDB shell AGENTS.md expects on the system.
 command -v mongosh >/dev/null || npm install -g mongosh
 
-# The Makefiles refuse to run without .env; the placeholders are enough for unit tests.
-[ -f .env ] || cp .env.example .env
+# The Makefiles refuse to run without .env. Locally, the placeholders are enough
+# for unit tests. In cloud sessions the environment's variables are the only
+# source, so .env stays empty (as in CI): a copied placeholder would win over
+# them under `make` (e.g. BRIGHTDATA_UNLOCKER_ZONE=your-brightdata-unlocker-zone).
+if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
+  [ -f .env ] || touch .env
+else
+  [ -f .env ] || cp .env.example .env
+fi
 
 # Python 3.14 + memory deps (incl. sentence-transformers / modal, as in CI).
 (cd apps/memory && uv sync --extra local-models)
