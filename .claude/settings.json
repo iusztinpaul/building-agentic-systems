@@ -1,4 +1,7 @@
 {
+  "env": {
+    "MCP_TIMEOUT": "240000"
+  },
   "enabledMcpjsonServers": [
     "tree-memory",
     "tree-memory-local"
