@@ -7,7 +7,7 @@
     "tree-memory-local": {
       "command": "bash",
       "args": [
-        "scripts/mcp_wait_for_mongo.sh",
+        "scripts/mcp_wait_for_session_start.sh",
         "uv",
         "--directory",
         "apps/memory",
