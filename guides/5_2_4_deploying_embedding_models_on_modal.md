@@ -1,8 +1,101 @@
 # Deploying Embedding Models on Modal
 
-Guide on serving an open-source embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.4` of the book.
+Guide on serving an open-weight embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.4` of the book.
 
-> **Coming soon.** This guide is a stub. Until it lands, use Voyage AI as described in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md).
+For your first run, we still recommend Voyage AI, as described in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
+
+## Supported Models
+
+Every model is one entry under `modal.embedding_models` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml). The repository ships with two:
+
+| Model | Native dimensions |
+| :-- | --: |
+| `Qwen/Qwen3-Embedding-0.6B` | 1024 |
+| `voyageai/voyage-4-nano` | 2048 |
+
+Any other Hugging Face model, such as `Qwen/Qwen3-Embedding-8B`, works by [adding one entry](#adding-another-model).
+
+## 1. Set Up Modal
+
+Create an account at [Modal](https://modal.com/) and log in the CLI, once:
+
+```bash
+uv --directory apps/memory run modal setup
+```
+
+Next, within Modal's dashboard, go to **Settings → Proxy Auth Tokens**, create a token, and add both halves to your `.env`:
+
+```bash
+MODAL_PROXY_TOKEN_ID=wk-...
+MODAL_PROXY_TOKEN_SECRET=ws-...
+```
+
+The CLI login authorizes the deployment, while the proxy token authenticates every request to the model. For a gated or private Hugging Face model, also set `HF_TOKEN`.
+
+## 2. Deploy the Model
+
+```bash
+make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B
+make memory-deploy-model-test MODEL=Qwen/Qwen3-Embedding-0.6B
+```
+
+The first command serves the model on Modal. The second one waits for it to boot, then checks its health, dimensions, ranking, and that it rejects requests without the token. It must end with `Smoke test passed`.
+
+The model scales to zero when idle, so the first request after a pause waits a few minutes for the GPU to boot. To stop it, and stop paying for it:
+
+```bash
+make memory-deploy-model-stop MODEL=Qwen/Qwen3-Embedding-0.6B
+```
+
+## 3. Switch the Memory From Voyage to Modal
+
+Point the memory at the deployed model in `default.yaml`:
+
+```yaml
+models:
+  search_embedding:
+    provider: modal
+    model: Qwen/Qwen3-Embedding-0.6B
+    dimensions: 1024
+```
+
+Keep `dimensions` at `1024`. A wider model, such as `voyage-4-nano`, is truncated to it, so the vector index stays the same.
+
+The Prefect worker has to load the new config and reach Modal through your CLI login. Thus, stop the Docker worker and serve the deployments from your machine:
+
+```bash
+docker compose stop prefect-worker
+make memory-serve-workflows
+```
+
+Vectors from different models are not comparable. If you already embedded your memory with Voyage, reset the vectors before indexing again:
+
+```bash
+make memory-reset-embeddings               # dry run: only counts
+make memory-reset-embeddings CONFIRM=yes   # removes the vectors
+```
+
+Now run the pipeline as usual, as described in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md):
+
+```bash
+make memory-run-pipeline SOURCE_FILE="sources/light.yaml"   # fresh memory
+make memory-run-indexing-pipeline                           # after a reset
+```
+
+## Adding Another Model
+
+Add an entry under `modal.embedding_models`, for example for `Qwen/Qwen3-Embedding-8B`:
+
+```yaml
+- repo_id: Qwen/Qwen3-Embedding-8B
+  revision: <commit sha>   # from the model's Hugging Face page, Files → History
+  native_dimensions: 4096
+  matryoshka_dimensions: []
+  query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+  document_prompt: ""
+```
+
+Then deploy and test it with the same commands from step 2. If `native_dimensions` is wrong, the smoke test fails and prints the right value.
 
 ## Next Steps
 
