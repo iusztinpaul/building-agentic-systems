@@ -41,11 +41,7 @@ Run the dry run first and read its `env target:` line: `CONFIRM=yes` drops on ev
 
 ## Setup
 
-All `make memory-*` targets are invoked from the repo root.
-
-```bash
-make memory-build    # runs uv sync into apps/memory/.venv
-```
+Follow [Local Setup](../../guides/0_0_0_local_setup.md). All `make memory-*` targets are invoked from the repo root.
 
 ## Configuration
 
@@ -102,31 +98,9 @@ Each file is a flat top-level YAML list of entries; an entry is a dict with a `u
 
 ## Running the components
 
-### Infrastructure
-
-Start MongoDB (replica set), mongot, Prefect server, and the Prefect worker from the repo root:
-
-```bash
-make local-start
-make local-stop
-make local-restart
-```
-
-Check the configured MongoDB target is reachable (pings, lists collection counts):
-
-```bash
-make memory-check-db
-```
-
 ### Serving workflows
 
-The Dockerized `prefect-worker` container (started by `make local-start`) runs `python -m tree.orchestrator`, which serves all deployments. If you're iterating on pipeline code and want live reloads without rebuilding the container, run the orchestrator locally instead:
-
-```bash
-make memory-serve-workflows
-```
-
-**Pick one — don't run both.** Running both serves duplicate workers that race for the same deployments.
+Starting the local infrastructure and choosing between the Dockerized worker and `make memory-serve-workflows` are covered in [Local Setup](../../guides/0_0_0_local_setup.md#the-local-stack-behind-make-local-start).
 
 The deployments registered by `src/tree/orchestrator.py` (the always-on core 5, exactly filling the Prefect free-tier cap; the data worker dispatches each platform to one unified pipeline in-process — those are NOT separate deployments):
 
@@ -610,7 +584,9 @@ model = one entry in the **Modal catalog** (`modal.embedding_models` or
 `modal.llm_models` in `src/tree/config/default.yaml`) + one command; both the deploy
 driver and the clients read it, so app name, width and prompts cannot drift.
 
-**1. The YAML names the model, never the path.** An entry is a Hugging Face
+To serve an **embedding model**, follow [Deploying Embedding Models on Modal](../../guides/5_2_4_deploying_embedding_models_on_modal.md): the Modal setup, the deploy / test / stop commands, the switch from Voyage, and the gotchas. This section keeps what that guide leaves out: the routing details and serving your own LLM.
+
+**The YAML names the model, never the path.** An entry is a Hugging Face
 `repo_id`, its `revision`, and the facts about the model itself (for an
 embedding model its `native_dimensions`, `matryoshka_dimensions` and the two
 role prompts; for an LLM its `n_gpus` and its two optional request knobs) plus
@@ -645,26 +621,7 @@ Routing voyageai/voyage-4-nano: not in Modal's endpoint catalog, no catalog base
 version yourself. It is never written down: the clients resolve the same app
 name either way, and `-stop` tries both.
 
-**Your own embedding model is that one entry**, placeholders and all — the two
-seeds in `src/tree/config/default.yaml` show the App fields (`gpu`, `cpu`, `memory_mb`,
-`max_model_len`, `extra_server_args`):
-
-```yaml
-embedding_models:
-  - repo_id: <org>/<embedding-model>
-    revision: <commit sha> # the sha on the model's Hub page (Files → History)
-    native_dimensions: 1024 # the width the SERVER returns, NOT config.json's hidden_size
-    matryoshka_dimensions: [] # truncations the card allows; [] is fine
-    query_prompt: "" # the card's query prefix, byte-exact ("" when it has none)
-    document_prompt: "" # the card's document prefix
-```
-
-`native_dimensions` is the one value no model card states: deploy, then `make
-memory-deploy-model-test MODEL=<repo_id>` — a wrong one fails with `expected
-1024 dims, got 2048 — the Modal catalog's native_dimensions is wrong for this
-Serving path …`. Write the second number.
-
-**1a. Serving your own LLM.** Any Hugging Face LLM Modal will not host goes to
+**Serving your own LLM.** Any Hugging Face LLM Modal will not host goes to
 the SGLang App — `make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M` is the
 whole command, and the entry mirrors the committed seed:
 
@@ -705,37 +662,6 @@ accept the licence on the model's Hub page, set `HF_TOKEN`, deploy again. The
 driver prints that hint only for gated-looking failures — never under a
 cold-start `503` or an architecture mismatch, which no token fixes.
 
-**1b. Nothing these targets touch is yours by accident.** Every name we create
-starts with `tree-` (endpoint `tree-<model>`, app `ep-tree-<model>`) and `-stop`
-only stops `tree-` names, so an `ep-<model>` you made by hand is out of reach:
-
-- `deploy` looks before it writes: it refuses (exit 3) when the name is already
-  live as something this command would not merely update — a Dedicated Endpoint
-  before either route. A live App of yours is redeployed in place (stop it first
-  to re-route it). `FORCE=yes` overrides that refusal (never the `tree-` check).
-- `DRY_RUN=yes` (e.g. `make memory-deploy-model MODEL=voyageai/voyage-4-nano
-  DRY_RUN=yes`) prints the (redacted) `modal` command and exits 0 without
-  starting `modal` or reading the Hub — the ONLY way to try these targets
-  without deploying, and it says which command each verdict leads to. A fake
-  `modal` on `PATH` does NOT work: `make` and `uv run` put `.venv/bin` first, so
-  the real CLI wins; the unit suite closes both doors too (see "Testing").
-
-**2. Mint a Proxy token** in Modal → Settings → Proxy Auth Tokens and put both
-halves in `.env` as `MODAL_PROXY_TOKEN_ID` / `MODAL_PROXY_TOKEN_SECRET`. It is
-the only auth in front of every model, on both paths: Modal's edge rejects
-unauthenticated traffic *before* a GPU container wakes. The Modal CLI needs its
-own one-time login (`uv --directory apps/memory run modal setup`) before any
-`make memory-deploy-model*` — that authorises the deploy, the **Proxy token**
-authenticates requests, and `HF_TOKEN` (a third thing) downloads weights.
-
-**3. Deploy, smoke-test, stop** — always with `MODEL=<repo_id>`:
-
-```bash
-make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B        # serve it
-make memory-deploy-model-test MODEL=Qwen/Qwen3-Embedding-0.6B   # health, dims, ranking, 401-without-token
-make memory-deploy-model-stop MODEL=Qwen/Qwen3-Embedding-0.6B   # stop paying for it, whichever way it was served
-```
-
 `-stop` needs no `SERVING=`: the Dedicated Endpoint if the model is one, the App
 otherwise. `-test` covers both kinds — the entry's kind picks the test, so
 `make memory-deploy-model-test MODEL=LiquidAI/LFM2.5-350M` asks for a JSON-mode
@@ -749,41 +675,7 @@ unauthenticated health -> 401
 Smoke test passed
 ```
 
-The smoke test polls `/health` through the same **Warm gate** the clients use —
-a scaled-to-zero Modal server answers HTTP 503 in about a second and boots
-*because* it is polled — for up to `modal.warmup_deadline_s` (600 s, ~3x the
-slowest boot measured). A first deploy that downloads tens of GB of weights can
-outlast that: raise the budget for one command with `make
-memory-deploy-model-test MODEL=<repo_id> TREE_MODAL__WARMUP_DEADLINE_S=1200` —
-this target runs the code IN this process, so the prefix reaches it. A 401/403
-(wrong **Proxy token**) or a 404 is never waited out; it fails after one poll.
-That budget waits for a COLD server; `modal.request_timeout_s` (300 s;
-`TREE_MODAL__REQUEST_TIMEOUT_S`) bounds ONE answer from a living one, sent once
-with no SDK retries — a timeout is never a cold start, it fails with the knob.
-
-A **Dedicated endpoint** is `provisioning` before it is `live`: `modal endpoint
-create` returns in seconds and the endpoint serves minutes later (measured:
-2m15s for `Qwen/Qwen3-Embedding-0.6B`, 9m25s for `Qwen/Qwen3.5-0.8B`). `-test`
-waits that out by itself — one read-only `modal endpoint list --json` on the
-same poll schedule, for up to 30 minutes (`Provisioning: tree-qwen3-5-0-8b is
-not live yet — 120s/1800s` … `Live: … after 548s`) — then polls `/health`; its
-min/max containers are dashboard-only settings, so stop it and deploy again to
-change them. An App has no such row, so nothing is waited for there.
-
-**4. Point the memory at it.** Set `models.search_embedding` (and, if you want,
-`models.resolution_embedding`) in `src/tree/config/default.yaml` to
-`{provider: modal, model: Qwen/Qwen3-Embedding-0.6B, dimensions: 1024}`. The
-client asks the server for the model's native width, then truncates +
-L2-renormalises client-side to `dimensions` — so a wider model (e.g.
-`voyageai/voyage-4-nano` at 2048) still fits the 1024-d vector index, and a
-catalog-vs-server mismatch fails loudly instead of writing a wrong-width vector.
-A new `models.search_embedding` leaves every STORED vector in a space the new
-ones do not share — no error, meaningless scores — so the switch is half done
-until the **Embedding reset**: [Changing the embedding
-model](#changing-the-embedding-model). `models.resolution_embedding` is transient
-and needs no reset.
-
-For an **LLM** it is the same switch one block up: `models.llm: {provider: modal,
+**Point the memory at an LLM.** `models.llm: {provider: modal,
 model: LiquidAI/LFM2.5-350M}` (any id from `modal.llm_models`) sends every
 `generate_json` call to your own server, in JSON mode, instead of to Gemini —
 which stays the default. The client guarantees the plumbing, not the quality:
@@ -806,13 +698,11 @@ first `search_memory` after ~5 idle minutes waits out the boot instead.
 
 ## Testing
 
-```bash
-make memory-tests              # unit suite (needs the local MongoDB from make local-start)
-```
+Run the suite with `make memory-tests`, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). It needs the local MongoDB from `make local-start`.
 
 Layout mirrors the source tree: `tests/unit/<area>/` — unit tests with mocks (`pytest-mock`). The mirroring is enforced for the memory layers by `tests/unit/memory/test_package_layout.py`, which also asserts that no module under `rag/` imports `graph/`. There is no integration suite (see `AGENTS.md`); e2e verification happens by running the real pipelines (see "Running pipelines").
 
-*Safety:* the unit suite closes TWO doors to Modal, both as autouse fixtures in `tests/unit/conftest.py` — the CLI door (`TREE_MODAL_DRY_RUN=1`, so the deploy driver starts no `modal` process; a fake `modal` on `PATH` does not work, see above) and the SDK door (`modal.Server.from_name` and its neighbours raise `live Modal SDK lookup from a unit test`, so a test that flips a provider to `modal` without patching the factory fails instead of waking a GPU; request the `modal_sdk_allowed` fixture to opt one test out).
+*Safety:* the unit suite closes TWO doors to Modal, both as autouse fixtures in `tests/unit/conftest.py` — the CLI door (`TREE_MODAL_DRY_RUN=1`, so the deploy driver starts no `modal` process; a fake `modal` on `PATH` does not work) and the SDK door (`modal.Server.from_name` and its neighbours raise `live Modal SDK lookup from a unit test`, so a test that flips a provider to `modal` without patching the factory fails instead of waking a GPU; request the `modal_sdk_allowed` fixture to opt one test out).
 
 Auto-format + lint before committing:
 
