@@ -23,6 +23,7 @@ from fastmcp.server.lifespan import lifespan
 from tree.config.app_config import app_config
 from tree.config.settings import settings
 from tree.db import init_mongodb
+from tree.mcp.log_filters import install_unknown_request_method_filter
 from tree.memory.rag.indexing import (
     assert_settings_match_live_vector_index,
     ensure_indexes,
@@ -31,6 +32,9 @@ from tree.models.get_model import get_embedding_model, get_llm
 from tree.observability import configure_opik, flush_opik
 
 logger = logging.getLogger(__name__)
+
+# Claude Code's ``server/discover`` probe made the SDK dump ~125 lines per connect.
+install_unknown_request_method_filter()
 
 
 # The ONE read of the **Memory mode** on the server side (ADR-006 decision 5),
