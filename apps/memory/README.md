@@ -586,7 +586,9 @@ driver and the clients read it, so app name, width and prompts cannot drift.
 
 To serve an **embedding model**, follow [Deploying Embedding Models on Modal](../../guides/5_2_4_deploying_embedding_models_on_modal.md): the Modal setup, the deploy / test / stop commands, the switch from Voyage, and the gotchas. This section keeps what that guide leaves out: the routing details and serving your own LLM.
 
-**The YAML names the model, never the path.** An entry is a Hugging Face
+### How a model is routed
+
+The YAML names the model, never the path. An entry is a Hugging Face
 `repo_id`, its `revision`, and the facts about the model itself (for an
 embedding model its `native_dimensions`, `matryoshka_dimensions` and the two
 role prompts; for an LLM its `n_gpus` and its two optional request knobs) plus
@@ -621,7 +623,9 @@ Routing voyageai/voyage-4-nano: not in Modal's endpoint catalog, no catalog base
 version yourself. It is never written down: the clients resolve the same app
 name either way, and `-stop` tries both.
 
-**Serving your own LLM.** Any Hugging Face LLM Modal will not host goes to
+### Serving your own LLM
+
+Any Hugging Face LLM Modal will not host goes to
 the SGLang App — `make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M` is the
 whole command, and the entry mirrors the committed seed:
 
@@ -653,6 +657,8 @@ JSON schema — **a server that cannot do constrained JSON never reports
 healthy**. Its flags are the generic-safe subset: anything model-specific
 (`--reasoning-parser`, a lower memory fraction) goes in `extra_server_args`.
 
+### Gated models
+
 `HF_TOKEN` in `.env` is optional and only for private or **gated** repos: a
 custom-weights endpoint create receives it as `--custom-hf-token` (logged as
 `***`), an App as a Modal Secret — so a gated *base* model is served with
@@ -661,6 +667,8 @@ custom-weights endpoint create receives it as `--custom-hf-token` (logged as
 accept the licence on the model's Hub page, set `HF_TOKEN`, deploy again. The
 driver prints that hint only for gated-looking failures — never under a
 cold-start `503` or an architecture mismatch, which no token fixes.
+
+### Testing and stopping
 
 `-stop` needs no `SERVING=`: the Dedicated Endpoint if the model is one, the App
 otherwise. `-test` covers both kinds — the entry's kind picks the test, so
@@ -675,11 +683,15 @@ unauthenticated health -> 401
 Smoke test passed
 ```
 
-**Point the memory at an LLM.** `models.llm: {provider: modal,
+### Pointing the memory at an LLM
+
+`models.llm: {provider: modal,
 model: LiquidAI/LFM2.5-350M}` (any id from `modal.llm_models`) sends every
 `generate_json` call to your own server, in JSON mode, instead of to Gemini —
 which stays the default. The client guarantees the plumbing, not the quality:
 whether a small model extracts well enough is yours to judge.
+
+### Overrides
 
 Set a `TREE_MODELS__…` / `TREE_MODAL__…` override where the FLOW runs, not where
 you type `make`: a `make memory-run-*` command only dispatches and forwards no
@@ -687,6 +699,8 @@ environment, so `TREE_MODELS__LLM__PROVIDER=modal make memory-run-memory-pipelin
 is a silent no-op that bills Gemini (the command warns when it sees one).
 Locally, export it in the shell running `make memory-serve-workflows` and
 restart that; on Prefect Managed, put it in the deployment's environment.
+
+### Pre-warming
 
 A run whose `models.*` is `provider: modal` **Pre-warm**s every distinct Modal
 server concurrently before document 1 — extraction worker and dream
