@@ -88,6 +88,8 @@ make memory-run-memory-pipeline    # ingestion
 make memory-run-indexing-pipeline  # indexing
 ```
 
+To process only specific documents, pass their ids: `make memory-run-memory-pipeline DOC_IDS="<id>[,<id2>]"`.
+
 Or run the whole offline pipeline end-to-end over the backfill sources:
 
 ```bash
@@ -125,6 +127,8 @@ This will pop up an interactive visualization in your browser, like the one in F
 ![Figure 5.8 The embedding space after the offline run. Every dot is a child chunk. Every color is a cluster, while gray is noise.](assets/5_2_1_embedding_space.png)
 
 Once you run the clustering pipeline, all the clusters are cached within MongoDB. Plus, once you turn on the nightly schedule (`prefect.offline_cron_active: true`), the scheduled offline pipeline recomputes them each night automatically. Note that you can view the embeddings without clustering them, but this makes looking at them so much easier!
+
+The map only reads the latest clustering run, so chunks ingested after it are left off until the next one. Also, clustering is skipped when you have fewer than 15 embedded chunks (`memory.clustering.hdbscan.min_cluster_size`).
 
 To see how the memory is organized instead (each document, its parent chunks, and their child chunks), render the structure view. Add `QUERY` to narrow it to the results of a search:
 

@@ -16,6 +16,14 @@ make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 
 Note that the run executes on Prefect's workers (even when running locally). Thus, you can even close the terminal, and the ingestion won't stop. Open the local Prefect dashboard to see the flow runs in action. You can easily point to a new source just by changing the `SOURCE_FILE`.
 
+You can also ingest ad-hoc URLs without touching the YAML files, either as a batch or one source on demand:
+
+```bash
+make memory-run-data-pipeline URI="https://news.site/post"                           # combinable with SOURCE_FILE
+make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"     # one URL
+make memory-run-data-pipeline MODE=online SOURCE="/path/to/notes.md" TITLE="My notes" # one local file
+```
+
 ![The backfill in the Prefect UI. One `data-etl-coordinator` run dispatches five `data-etl-worker` runs](assets/2_3_2_prefect_backfill.png)
 
 ## The Ingested Data

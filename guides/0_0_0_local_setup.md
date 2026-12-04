@@ -55,6 +55,8 @@ The whole local stack is baked into a single [docker-compose.yml](../docker-comp
 
 You can kick off the entire local infrastructure by running `make local-start`, which will call Docker Compose to do the heavy lifting. Running this will kick off the Prefect deployments within the `prefect-worker` Docker container. In case you want to run it directly locally, to avoid rebuilding the Docker image, you can also start the Prefect worker by running `make memory-serve-workflows`, which will run `uv run python -m tree.orchestrator` directly on the host. When doing so, just make sure to turn off the `prefect-worker` Docker container by commenting it out within the `docker-compose.yml` file or manually shutting it down.
 
+Any key from [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) can be overridden through a `TREE_<SECTION>__<KEY>` environment variable, such as `TREE_MEMORY__MODE=graphrag`. Set it where the worker runs, not where you type `make`: a `make memory-run-*` command only dispatches the run. Thus, export it in the shell running `make memory-serve-workflows` and restart it.
+
 To stop everything, run `make local-stop`.
 
 ## First Checks

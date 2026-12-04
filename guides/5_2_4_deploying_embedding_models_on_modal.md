@@ -80,6 +80,7 @@ Now run the pipeline as usual, as described in [Setting Up the Memory Pipeline](
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"   # fresh memory
 make memory-run-indexing-pipeline                           # after a reset
+make memory-run-clustering-pipeline                         # after a reset, if you use the embedding map
 ```
 
 ## Adding Another Model

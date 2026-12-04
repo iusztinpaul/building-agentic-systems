@@ -24,9 +24,7 @@ Follow [Local Setup](../../guides/0_0_0_local_setup.md). All `make memory-*` tar
 | Repo-root [`sources/`](../../sources) | Data-ingestion sources: `backfill.yaml` (one-shot), `listen.yaml` (polled RSS, the only file the nightly cron loads), and `light.yaml` (a small first run). |
 | Repo-root `.env` | Secrets and infra endpoints. See [`.env.example`](../../.env.example). |
 
-Any YAML key can be overridden with a `TREE_<SECTION>__<KEY>` env var, such as `TREE_MEMORY__MODE=graphrag`.
-
-> **Gotcha.** Set a `TREE_…` override where the flow runs, not where you type `make`. A `make memory-run-*` command only dispatches the run and forwards no environment. Locally, export it in the shell running `make memory-serve-workflows` and restart it. On Prefect Cloud, put it in the deployment's environment.
+Any YAML key can be overridden with a `TREE_<SECTION>__<KEY>` env var, set where the worker runs (see [Local Setup](../../guides/0_0_0_local_setup.md#the-local-stack-behind-make-local-start)).
 
 ## Memory modes
 
@@ -63,46 +61,11 @@ The pipelines are Prefect deployments registered in [`src/tree/orchestrator.py`]
 | Indexing: missing embeddings + search indexes | `make memory-run-indexing-pipeline` |
 | Clustering: the data behind the embedding map | `make memory-run-clustering-pipeline` |
 
-Selecting what to ingest:
-
-```bash
-make memory-run-pipeline                                          # default: backfill.yaml + listen.yaml
-make memory-run-pipeline SOURCE_FILE="sources/light.yaml"         # a chosen file
-make memory-run-data-pipeline URI="https://news.site/post"        # ad-hoc URLs, combinable with SOURCE_FILE
-make memory-run-pipeline MODE=online SOURCE="https://example.com/some-post"   # one source on demand
-make memory-run-pipeline MODE=online SOURCE="/path/to/notes.md" TITLE="My notes"
-make memory-run-memory-pipeline DOC_IDS="<id>[,<id2>]"            # only these documents
-```
+Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_IDS=`) is covered in [Offline Batch Processing](../../guides/2_3_2_offline_pipeline.md#running-the-backfill) and [Setting Up the Memory Pipeline](../../guides/5_2_1_setup_memory_pipeline.md).
 
 The nightly cron (`prefect.offline_cron`, 3 AM UTC) ships paused. Set `prefect.offline_cron_active: true` and deploy again to turn it on.
 
-### Changing the embedding model
-
-Vectors from different models are not comparable, and `memory` rows carry no model stamp. After changing `models.search_embedding`, reset and re-embed:
-
-```bash
-make memory-reset-embeddings                # dry run
-make memory-reset-embeddings CONFIRM=yes    # removes the vectors, for one user
-make memory-run-indexing-pipeline
-make memory-run-clustering-pipeline         # only if you use the embedding map
-```
-
-Until the indexing run finishes, search works on the text leg only.
-
-## Inspecting the memory
-
-```bash
-make memory-search QUERY="AI agents" TOP_K=5          # ranked parent chunks as text
-make memory-visualize-structure                       # document → chunk tree, or the knowledge graph in graphrag
-make memory-visualize-structure QUERY="AI agents"     # narrowed to the search results
-make memory-visualize-embeddings HULLS=true           # the embedding map of the latest clustering run
-```
-
-Both views write an interactive HTML file under `.tree/graphs/` and open it.
-
-> **Gotcha.** The embedding map only reads the latest clustering run. With no run, it prints "N/N chunks don’t have a 2D embedding" and exits. Chunks ingested since the last run are left off the map until the next one.
-
-> **Gotcha.** Clustering is skipped below `memory.clustering.hdbscan.min_cluster_size` (default 15) embedded chunks. The first run on a machine also takes about 40 seconds to compile.
+Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../guides/5_2_4_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../guides/5_2_1_setup_memory_pipeline.md#5-visualizing-the-memory).
 
 ## MCP server
 
@@ -154,15 +117,7 @@ The driver is [`scripts/modal_model.py`](scripts/modal_model.py). It tries a Mod
 
 ## Testing
 
-```bash
-make memory-tests                                   # unit suite, needs the local MongoDB
-make memory-format-fix && make memory-lint-fix
-make pre-commit
-```
-
-Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite: end-to-end verification means running the real pipelines.
-
-> **Gotcha.** Run the tests on the local environment (`make env-local`), never against Atlas.
+Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite: end-to-end verification means running the real pipelines.
 
 ## Layout
 
