@@ -16,7 +16,7 @@ endif
 include $(ENV_FILE)
 export
 
-.PHONY: help env-prod env-local env-status env-reload-infra generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-stop local-restart
+.PHONY: help env-prod env-local env-status env-reload-infra generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
 
 # --- Utilities ---
 
@@ -54,6 +54,9 @@ harness-%: # Run <target> inside apps/harness. Example: make harness-tests, make
 
 local-start: # Start shared infra (MongoDB + mongot) via Docker Compose.
 	docker compose --env-file $(ENV_FILE) up -d
+
+local-start-infra: # Start shared infra WITHOUT the prefect-worker image build (MongoDB + mongot + Prefect server); serve workflows from your checkout with make memory-serve-workflows. Used by the SessionStart hook.
+	docker compose --env-file $(ENV_FILE) up -d mongodb mongodb-init mongot $(if $(filter local,$(COMPOSE_PROFILES)),prefect-server,)
 
 local-stop: # Stop shared infra.
 	docker compose --env-file $(ENV_FILE) down
