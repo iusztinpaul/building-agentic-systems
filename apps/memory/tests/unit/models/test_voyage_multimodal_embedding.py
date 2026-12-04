@@ -78,6 +78,22 @@ class TestVoyageMultimodalEmbed:
 
         assert result == expected
 
+    async def test_embed_session_honours_the_proxy_environment(self, model) -> None:
+        """aiohttp ignores ``HTTPS_PROXY`` unless ``trust_env=True``; behind a
+        mandatory outbound proxy a session without it never reaches Voyage.
+        """
+
+        mock_resp = _mock_aiohttp_response(
+            status=200, json_data={"data": [{"embedding": [0.1]}]}
+        )
+        mock_session, _ = _mock_aiohttp_session(mock_resp)
+
+        with patch("aiohttp.ClientSession") as mock_cls:
+            mock_cls.return_value = mock_session
+            await model.embed(["hello"])
+
+        assert mock_cls.call_args.kwargs["trust_env"] is True
+
     async def test_embed_sends_correct_payload(self, model):
         response_data = {"data": [{"embedding": [0.1]}]}
         mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
