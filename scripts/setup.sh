@@ -11,11 +11,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 command -v mongosh >/dev/null || npm install -g mongosh
 
 # The Makefiles refuse to run without .env. Locally, the placeholders are enough
-# for unit tests. In cloud sessions the environment's variables are the only
-# source, so .env stays empty (as in CI): a copied placeholder would win over
-# them under `make` (e.g. BRIGHTDATA_UNLOCKER_ZONE=your-brightdata-unlocker-zone).
+# for unit tests. In cloud sessions the environment's variables are the source:
+# .env.injected holds only stand-ins for proxy-injected API keys, because a
+# copied placeholder would win over the environment under `make`
+# (e.g. BRIGHTDATA_UNLOCKER_ZONE=your-brightdata-unlocker-zone).
 if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
-  [ -f .env ] || touch .env
+  [ -f .env ] || cp .env.injected .env
 else
   [ -f .env ] || cp .env.example .env
 fi
