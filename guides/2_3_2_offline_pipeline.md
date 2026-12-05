@@ -8,6 +8,8 @@ In our data layer, we will need both offline modes: backfill and cron jobs. The 
 
 ## Running the Backfill
 
+Web links go through Bright Data, so first set `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, and `BRIGHTDATA_SERP_ZONE` in `.env` (create a Web Unlocker and a SERP zone under **Web Access → Create API**), then recreate the worker so it picks them up with `make local-restart`.
+
 To manually trigger the backfill for the sources defined in `sources/backfill.yaml`, we must run the command below, which spins up the Prefect flow runs, the coordinator, the workers, and the ETLs. That will ingest Substack articles, YouTube videos, arXiv papers, and custom web links from all the hardcoded URLs defined in the YAML file.
 
 ```bash

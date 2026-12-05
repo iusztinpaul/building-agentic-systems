@@ -137,6 +137,8 @@ make memory-visualize-structure
 make memory-visualize-structure QUERY="How does memory for AI agents work?"
 ```
 
+![The structure view narrowed to the query "How does memory for AI agents work?": the matching documents, their parent chunks, and the child chunks that hit.](assets/5_2_1_memory_structure.png)
+
 ## 6. Querying the Memory
 
 To search the memory from the CLI, which prints the ranked parent chunks as text:

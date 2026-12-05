@@ -23,12 +23,16 @@ Create an account at [Modal](https://modal.com/) and log in the CLI, once:
 uv --directory apps/memory run modal setup
 ```
 
-Next, within Modal's dashboard, go to **Settings → Proxy Auth Tokens**, create a token, and add both halves to your `.env`:
+Next, within Modal's dashboard, go to **Settings → Proxy tokens**, create a token, and add both halves to your `.env`:
 
 ```bash
 MODAL_PROXY_TOKEN_ID=wk-...
 MODAL_PROXY_TOKEN_SECRET=ws-...
 ```
+
+A new token accepts no environment, so open it, go to **Environments**, and turn on `main` (or the environment you deploy to). Otherwise the deploy fails with *"The token must have access to this environment"*.
+
+![Turning on the main environment for a new proxy token](assets/5_2_4_modal_proxy_token_environments.png)
 
 The CLI login authorizes the deployment, while the proxy token authenticates every request to the model. For a gated or private Hugging Face model, also set `HF_TOKEN`.
 
