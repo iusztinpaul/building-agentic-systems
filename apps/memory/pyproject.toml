@@ -53,9 +53,6 @@ dependencies = [
 # `uv sync --extra local-models` when you need SentenceTransformer/Modal models.
 local-models = [
     "sentence-transformers>=4.0",
-    # `api-proxy-support` adds python-socks so the Modal client can reach
-    # api.modal.com through an HTTPS_PROXY (e.g. Claude Code cloud sessions);
-    # without it, `modal` fails with "Could not connect to the Modal server".
     "modal[api-proxy-support]>=1.5.5",
 ]
 
