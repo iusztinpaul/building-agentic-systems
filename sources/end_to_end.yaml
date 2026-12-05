@@ -1,0 +1,31 @@
+# End-to-end verification corpus — the PINNED data `make memory-verify` ingests.
+#
+# Small on purpose: 6 sources across 4 source types, so a full run costs
+# cents and minutes, not dollars and hours. Every URI is a fixed article, video
+# or file — never a feed — so two runs see the same corpus. No Reddit (thread
+# content and comments drift), no RSS (new posts every day), no Hugging Face
+# dataset (10K rows is an ingest benchmark, not a verification).
+#
+# Changing this file changes what the verifier expects: update the golden
+# retrieval queries in apps/memory/src/tree/config/verify.yaml in
+# the same commit.
+
+# Substack — two articles from sources/light.yaml (plain GET, no API key).
+- uri: https://www.decodingai.com/p/context-engineering-2025s-1-skill
+  type: substack_article
+- uri: https://www.decodingai.com/p/how-does-memory-for-ai-agents-work
+  type: substack_article
+
+# YouTube — one video from sources/backfill.yaml (transcript via Bright Data).
+- uri: https://www.youtube.com/watch?v=Sntj4HmuykI
+  type: youtube_video
+
+# Miscellaneous web — one blog post from sources/backfill.yaml (type inferred to `web`).
+- uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+
+# Local files — two notes from data/notes/ (paths relative to the repo root).
+# Needs the `local_file` source type tasks/202 adds; until then load_sources rejects this file.
+- uri: data/notes/rdf-vs-labeled-property-graphs.md
+  type: local_file
+- uri: data/notes/agent-reasoning-memory-neo4j.md
+  type: local_file
