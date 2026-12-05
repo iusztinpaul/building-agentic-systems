@@ -37,9 +37,6 @@
   },
   "enabledPlugins": {
     "squid@iusztinpaul": true,
-    "context7@claude-plugins-official": true,
-    "code-review@claude-plugins-official": true,
-    "commit-commands@claude-plugins-official": true,
     "mongodb@claude-plugins-official": true,
     "mongodb-atlas@claude-plugins-official": true
   },

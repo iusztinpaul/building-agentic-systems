@@ -28,11 +28,27 @@ A personal assistant rooted in a knowledge-graph memory, powered by ontologies, 
   - Infrastructure we don't plan to change (MongoDB, Prefect, Opik) is imported directly — not made modular.
   - Flat structure and naming based on actionability rather than dogmatic clean architecture.
 
-# Documentation
+# Finding documentation
 
-Before writing code against any dependency or external service, use the `tech-docs` skill (`.agents/skills/tech-docs/SKILL.md`): context7 first, then the `llms.txt` indexes it lists.
+Before writing code against any dependency or external service, use the `tech-docs` skill.
 
-# Running Commands
+# Writing documentation
+
+Never explain the code in the documentation. The scope of the documentation is to explain the scope of the code and book, how to set up and run the code. Not to explain what the code does. We have the code for that. So keep it short and sweet.
+
+## In code
+
+Don't write any comments in code. Only function/classes docs.
+
+## READMEs and guides
+
+Scope:
+  - README.md: repository landing page + pointers
+  - guides/: book scoped documentation; every file reflects a step from the book
+  - apps/memory/README.md: memory module entry page. It makes sense on its on, going through all the necessary steps to setup and run the code. With pointers to the guides to avoid duplicates and fill in the gaps where necessary.
+  - apps/harness/README.md: same rules as for the memory module, but scoped to the harness
+
+# Running commands
 
 We manage all core commands through GNU Make (see [`Makefile`](Makefile)); run everything with `make ...`. `uv` manages the `apps/memory` Python project (`uv run <command>`); `bun` manages the `apps/harness` TypeScript project (`bun run <command>`).
 
