@@ -4,8 +4,10 @@ Runs LAST, so it sees the offline run, any re-index and the MCP-dispatched onlin
 run. On the private server every flow run belongs to this verify run.
 """
 
+import re
+
 from tree.verify.context import VerifyContext
-from tree.verify.runs import flow_runs_since
+from tree.verify.runs import FlowRunRecord, flow_runs_since
 from tree.verify.types import PHASE_FLOW_NAMES, REUSED_STATE, Checks, ModuleSpec, Phase
 
 _ATTRIBUTED_TO_DATA = {
@@ -18,6 +20,25 @@ _ATTRIBUTED_TO_DATA = {
 The ``data`` module already reports it per source, so here it warns instead of
 failing twice.
 """
+
+
+_OTHER_PHASE_FAILURE = re.compile(
+    r"(?:failures: |; )(?:extraction|indexing|clustering) "
+)
+"""A phase other than data named in ``offline-pipeline``'s PartialIngestError."""
+
+
+def _attributed_to_data(record: FlowRunRecord) -> bool:
+    """A data worker, or an ``offline-pipeline`` whose only failed phase is data."""
+
+    if record.flow_name in _ATTRIBUTED_TO_DATA:
+        return True
+    message = record.message or ""
+    return (
+        record.flow_name == "offline-pipeline"
+        and "finished with failures: data " in message
+        and not _OTHER_PHASE_FAILURE.search(message)
+    )
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:
@@ -37,8 +58,8 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
         ", ".join(f"{r.flow_name}={r.state}" for r in unfinished[:5]),
     )
     bad = [r for r in records if r.state in {"Failed", "Crashed", "Cancelled"}]
-    hard = [r for r in bad if r.flow_name not in _ATTRIBUTED_TO_DATA]
-    soft = [r for r in bad if r.flow_name in _ATTRIBUTED_TO_DATA]
+    hard = [r for r in bad if not _attributed_to_data(r)]
+    soft = [r for r in bad if _attributed_to_data(r)]
     checks.expect(
         "no failed runs",
         not hard,

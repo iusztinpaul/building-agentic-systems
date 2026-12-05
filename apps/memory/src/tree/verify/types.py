@@ -125,6 +125,10 @@ class Checks:
     def skip(self, name: str, reason: str) -> None:
         self.add(name, Status.SKIP, reason)
 
+    @property
+    def failed(self) -> bool:
+        return any(r.status == Status.FAIL for r in self.results)
+
 
 class ModuleSpec(BaseModel):
     """A verification silo: which phases it needs and how it checks.

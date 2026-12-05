@@ -236,3 +236,54 @@ class TestStoredSourceUri:
         assert stored_source_type(SubstackArticleSource(uri="https://a/p/b")) == (
             "substack"
         )
+
+
+class TestOrchestrationAttribution:
+    @pytest.mark.parametrize(
+        ("flow", "message", "expected"),
+        [
+            ("data-etl-worker", "PartialIngestError: items_failed=2; first: x", True),
+            (
+                "offline-pipeline",
+                "PartialIngestError: offline-pipeline finished with failures: "
+                "data 3 items failed (shard=0: items_failed=2; first: ProxyError)",
+                True,
+            ),
+            (
+                "offline-pipeline",
+                "PartialIngestError: offline-pipeline finished with failures: "
+                "data 1 items failed (x); extraction user=u failed (boom)",
+                False,
+            ),
+            (
+                "offline-pipeline",
+                "PartialIngestError: offline-pipeline finished with failures: "
+                "indexing user=u failed (boom)",
+                False,
+            ),
+            ("memory-indexing-etl", "data 1 items failed", False),
+        ],
+    )
+    def test_only_pure_data_failures_are_softened(
+        self, flow: str, message: str, expected: bool
+    ) -> None:
+        from tree.verify.modules.orchestration import _attributed_to_data
+
+        record = _record(flow, "Failed").model_copy(update={"message": message})
+
+        assert _attributed_to_data(record) is expected
+
+
+class TestPreflight:
+    async def test_prod_target_aborts_before_touching_mongo(self) -> None:
+        from unittest.mock import MagicMock
+
+        from tree.verify.modules.preflight import run_preflight
+
+        client = MagicMock()
+        checks = Checks()
+
+        await run_preflight(checks, client, env_target="prod", corpus=[])
+
+        assert checks.failed
+        assert client.mock_calls == []

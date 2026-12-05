@@ -8,6 +8,10 @@ runner, so a verify run always tests the code you changed.
 
 Each child gets an EXPLICIT env (the isolation variables + the private
 ``PREFECT_API_URL``), never ``make``'s, and writes its log to the run directory.
+Every child shares the run's own ``PREFECT_HOME`` and result storage too:
+Prefect persists cached task results (``embed-children``) there, and the shared
+``~/.prefect/storage`` would let a rerun skip embedding — no Voyage call, no
+cost, the embedding path never exercised.
 """
 
 import asyncio
@@ -56,7 +60,13 @@ class Stack:
 
     def __init__(self, run_dir: Path, env: dict[str, str]) -> None:
         self.run_dir = run_dir
-        self.env = dict(env)
+        home = run_dir / "prefect-home"
+        home.mkdir(parents=True, exist_ok=True)
+        self.env = {
+            **env,
+            "PREFECT_HOME": str(home),
+            "PREFECT_RESULTS_LOCAL_STORAGE_PATH": str(home / "storage"),
+        }
         self.prefect_api_url: str | None = None
         self.mcp_url: str | None = None
         self._children: list[_Child] = []
@@ -117,11 +127,8 @@ class Stack:
         """A throwaway Prefect server: free port, its own ``PREFECT_HOME``."""
 
         port = free_port()
-        home = self.run_dir / "prefect-home"
-        home.mkdir(exist_ok=True)
         env = {
             **self.env,
-            "PREFECT_HOME": str(home),
             "PREFECT_SERVER_ANALYTICS_ENABLED": "false",
             "PREFECT_UI_ENABLED": "false",
         }

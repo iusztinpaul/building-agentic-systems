@@ -6,6 +6,7 @@ from tree.entities.memory import STORED_VECTOR_QUERY
 from tree.memory.rag.indexing import (
     TEXT_SEARCH_INDEX_NAME,
     VECTOR_INDEX_NAME,
+    _backfill_filter,
     _embeddable_row_clause,
 )
 from tree.verify.context import VerifyContext
@@ -101,9 +102,15 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
 
 
 async def mutate(ctx: VerifyContext, checks: Checks) -> None:
-    """Re-run indexing alone: it must embed nothing new and leave the counts as they were."""
+    """Re-run indexing alone: it must find nothing to embed and leave the counts as they were."""
 
     memory = ctx.db["memory"]
+    pending = await memory.count_documents(_backfill_filter(ctx.user_id))
+    checks.expect(
+        "nothing left to embed",
+        pending == 0,
+        f"{pending} row(s) match the indexer's backfill filter after indexing",
+    )
     query = {"user_id": ctx.user_id, "embedding": STORED_VECTOR_QUERY}
     before = await memory.count_documents(query)
     state, _since, records = await run_offline(ctx.user_id, "", {Phase.INDEXING})

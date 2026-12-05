@@ -8,7 +8,7 @@ quality beyond that is the evals' job.
 import time
 
 from tree.config.app_config import app_config
-from tree.entities.documents import Document
+from tree.entities.documents import Document, SourceType
 from tree.memory.graph.retrieval import query_memory, ranked_rows
 from tree.memory.rag.retrieval import retrieve_parents
 from tree.memory.rag.types import RetrievalResult
@@ -29,7 +29,9 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
     cfg = app_config.verify
     stored = {
         doc.source_uri
-        for doc in await Document.find({"user_id": ctx.user_id}).to_list()
+        for doc in await Document.find(
+            {"user_id": ctx.user_id, "source_type": {"$ne": SourceType.LATENT}}
+        ).to_list()
     }
     last: RetrievalResult | None = None
 

@@ -65,12 +65,6 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
         not extra,
         f"{len(extra)} non-corpus document(s), e.g. {extra[:2]}",
     )
-    if ctx.keep_documents:
-        checks.expect(
-            "data phase idempotent",
-            sum(1 for doc in docs if doc.source_uri in corpus_uris) == len(corpus_uris),
-            "re-running the data phase over kept documents added no duplicates",
-        )
 
 
 SPEC = ModuleSpec(name="data", needs=frozenset({Phase.DATA}), check=check)

@@ -7,7 +7,6 @@ that runs the whole online pipeline to COMPLETED.
 """
 
 import json
-import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,7 +17,7 @@ from tree.config.app_config import app_config
 from tree.config.sources import LocalFileSource, resolve_local_file
 from tree.mcp.request_user import ACTOR_EMAIL_HEADER
 from tree.verify.context import VerifyContext
-from tree.verify.runs import wait_for_final
+from tree.verify.runs import run_duration_s, wait_for_final
 from tree.verify.types import Checks, ModuleSpec, Phase
 
 _CONVERSATION = (
@@ -145,9 +144,10 @@ async def mutate(ctx: VerifyContext, checks: Checks) -> None:
         dispatched = first.get("duplicate") is False and bool(first.get("flow_run_id"))
         checks.expect("ingest_conversation dispatches", dispatched, str(first)[:160])
         if dispatched:
-            started = time.perf_counter()
             state = await wait_for_final(str(first["flow_run_id"]), timeout_s=1800)
-            ctx.metrics.online_ingest_s = time.perf_counter() - started
+            ctx.metrics.online_ingest_s = await run_duration_s(
+                str(first["flow_run_id"])
+            )
             checks.expect("online pipeline completed", state == "Completed", state)
         second = _json(await client.call_tool("ingest_conversation", args)) or {}
         checks.expect(

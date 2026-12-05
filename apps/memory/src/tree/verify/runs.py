@@ -12,7 +12,10 @@ from datetime import UTC, datetime
 
 from beanie import PydanticObjectId
 from prefect.client.orchestration import get_client
-from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterStartTime
+from prefect.client.schemas.filters import (
+    FlowRunFilter,
+    FlowRunFilterExpectedStartTime,
+)
 from pydantic import BaseModel
 
 from tree.offline import dispatch_offline_pipeline
@@ -56,13 +59,27 @@ async def wait_for_final(flow_run_id: str, timeout_s: int = _RUN_TIMEOUT_S) -> s
     raise TimeoutError(f"flow run {flow_run_id} not final after {timeout_s}s")
 
 
+async def run_duration_s(flow_run_id: str) -> float | None:
+    """The run's own start→end time as Prefect recorded it (no polling lag)."""
+
+    async with get_client() as client:
+        run = await client.read_flow_run(flow_run_id)
+    if run.start_time and run.end_time:
+        return (run.end_time - run.start_time).total_seconds()
+    return None
+
+
 async def flow_runs_since(since: datetime) -> list[FlowRunRecord]:
-    """Every flow run that STARTED at or after ``since``, oldest first."""
+    """Every flow run EXPECTED to start at or after ``since``, oldest first.
+
+    Filtering on the expected start (not the actual one) keeps runs that were
+    created but never started — stuck Scheduled or Pending — in view.
+    """
 
     async with get_client() as client:
         runs = await client.read_flow_runs(
             flow_run_filter=FlowRunFilter(
-                start_time=FlowRunFilterStartTime(after_=since)
+                expected_start_time=FlowRunFilterExpectedStartTime(after_=since)
             ),
             limit=200,
         )

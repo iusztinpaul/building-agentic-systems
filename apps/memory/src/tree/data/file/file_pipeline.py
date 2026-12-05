@@ -85,8 +85,6 @@ async def _ingest_local_file_one(
     return await load_file_document(str(path), content, user_id)
 
 
-# Tier F — free replay: local reads + idempotent Mongo writes (deduped on
-# ``(user_id, source_uri)``), so the flow retries as a whole and holds no tasks.
 @flow(
     name="ingest-local-file-batch-etl",
     log_prints=True,
@@ -102,6 +100,9 @@ async def ingest_local_file_batch(
     file because the flow may run elsewhere), the offline worker reads the file
     itself: a ``local_file`` source names a path on the machine that serves the
     workflows. A missing or unreadable file fails that one item, never the batch.
+
+    Tier F — free replay: local reads + idempotent Mongo writes (deduped on
+    ``(user_id, source_uri)``), so the flow retries as a whole and holds no tasks.
     """
 
     await init_mongodb(

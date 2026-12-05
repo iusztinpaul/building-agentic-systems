@@ -119,7 +119,7 @@ async def verify(
     pre = Checks()
     await run_preflight(pre, client, env_target=env_target, corpus=corpus)
     report.modules.append(ModuleReport(module="preflight", results=pre.results))
-    if any(r.status == Status.FAIL for r in pre.results):
+    if pre.failed:
         report.finished_at = datetime.now(tz=UTC)
         write(report, run_dir)
         return report
@@ -183,6 +183,20 @@ async def verify(
             for spec in last:
                 await _run_step(spec, "check", ctx, reports[spec.name])
             report.modules.extend(reports[spec.name] for spec in modules)
+    except Exception as exc:  # noqa: BLE001 — a crashed stack is a failed run, still reported
+        logger.error("verify stack crashed:\n%s", traceback.format_exc())
+        report.modules.append(
+            ModuleReport(
+                module="stack",
+                results=[
+                    CheckResult(
+                        name="stack crashed",
+                        status=Status.FAIL,
+                        detail=f"{type(exc).__name__}: {exc}",
+                    )
+                ],
+            )
+        )
     finally:
         stack.stop()
 

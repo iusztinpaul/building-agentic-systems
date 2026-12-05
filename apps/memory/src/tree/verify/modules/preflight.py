@@ -29,6 +29,8 @@ async def run_preflight(
         f"settings database {settings.mongo.mongo_initdb_database!r}, "
         f"expected {cfg.database!r}",
     )
+    if checks.failed:
+        return
 
     try:
         hello = await client.admin.command("hello")
