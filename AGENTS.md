@@ -2,6 +2,8 @@
 
 A personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
 
+Code used to support the "Building a Personal Assistant From Scratch" book written by Paul Iusztin and Maxime Labonne published by Manning.
+
 # Key Principles You Will Respect All Over Your Work
 
 - Always prioritize removing instructions over adding more.
