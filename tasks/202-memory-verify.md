@@ -11,6 +11,11 @@ Depends on: —
 Blocks: —
 Implements: amends ADR-003 (a `local_file` source variant — Status-line note, body untouched)
 Scope: `apps/memory` only. The harness (`apps/harness`) and its session-end hook boundary are out of scope.
+Config scope: the **default config only** (`tree/config/default.yaml`: `voyage-4` at 1024 dims for search
+and resolution embeddings, `gemini-3.5-flash-lite` as the LLM), verified across every module below and
+both memory modes. No model or embedding-dimension matrix: Modal-served models and other Matryoshka sizes
+are out of scope for now. Good: "`MEMORY_MODE=both` on the default config". Bad: "re-run every module for
+256 / 512 / 2048 dims".
 
 ## Problem
 
