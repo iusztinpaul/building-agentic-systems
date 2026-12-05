@@ -24,8 +24,8 @@
 - uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
 
 # Local files — two notes from data/notes/ (paths relative to the repo root).
-# Needs the `file` source type the verification plan adds (tasks/202).
+# Needs the `local_file` source type tasks/202 adds; until then load_sources rejects this file.
 - uri: data/notes/rdf-vs-labeled-property-graphs.md
-  type: file
+  type: local_file
 - uri: data/notes/agent-reasoning-memory-neo4j.md
-  type: file
+  type: local_file
