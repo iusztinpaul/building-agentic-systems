@@ -79,7 +79,7 @@ async def read_cost(metrics: Metrics, since: datetime) -> None:
             await asyncio.sleep(_SETTLE_INTERVAL_S)
         else:
             metrics.cost_note = "span count still growing — cost may be incomplete"
-    except Exception as exc:  # noqa: BLE001 — telemetry read-back must not crash a run
+    except Exception as exc:  # noqa: BLE001
         metrics.cost_note = f"Opik read-back failed: {exc}"
         return
     metrics.cost_lines = aggregate_costs(spans)

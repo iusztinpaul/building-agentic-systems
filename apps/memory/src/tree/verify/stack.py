@@ -73,7 +73,7 @@ class Stack:
 
     def _spawn(self, name: str, cmd: list[str], env: dict[str, str]) -> _Child:
         log = (self.run_dir / f"{name}.log").open("wb")
-        popen = subprocess.Popen(  # noqa: S603 — fixed argv, no shell
+        popen = subprocess.Popen(  # noqa: S603
             cmd, cwd=APP_DIR, env=env, stdout=log, stderr=subprocess.STDOUT
         )
         child = _Child(name, popen, log)
@@ -180,7 +180,7 @@ class Stack:
                 async with get_client() as client:
                     await client.read_deployment_by_name(OFFLINE_DEPLOYMENT)
                 return True
-            except Exception:  # noqa: BLE001 — not registered yet
+            except Exception:  # noqa: BLE001
                 return False
 
         await self._wait(child, ready, _SERVE_BOOT_TIMEOUT_S, "deployments registered")

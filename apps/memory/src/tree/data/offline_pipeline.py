@@ -96,9 +96,6 @@ class PlatformPipeline:
     label: str
 
 
-# One unified pipeline per platform. Order is load-bearing — it fixes the ingestion
-# order Substack → YouTube → Local file → Web (last/catch-all) and the order their log
-# lines are emitted. Each pipeline flattens its platform's single + RSS sources into one batch.
 _PLATFORM_PIPELINES: list[PlatformPipeline] = [
     PlatformPipeline(
         (SubstackRssSource, SubstackArticleSource),

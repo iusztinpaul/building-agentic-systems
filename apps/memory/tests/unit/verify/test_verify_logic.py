@@ -215,7 +215,7 @@ class TestBootstrap:
         assert env["TREE_PREFECT__OFFLINE_CRON_ACTIVE"] == "false"
 
     def test_refuses_once_settings_is_imported(self) -> None:
-        import tree.config.settings  # noqa: F401 — the condition under test
+        import tree.config.settings  # noqa: F401
 
         with pytest.raises(RuntimeError, match="imported before"):
             bootstrap.isolate_process_env("rag")

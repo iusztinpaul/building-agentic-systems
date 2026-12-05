@@ -23,7 +23,7 @@ from tree.verify.bootstrap import isolate_process_env
 
 isolate_process_env(app_config.memory.mode)
 
-from tree.logging import init_logger  # noqa: E402 — after the env isolation
+from tree.logging import init_logger  # noqa: E402
 
 init_logger()
 

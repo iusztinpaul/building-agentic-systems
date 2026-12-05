@@ -34,7 +34,7 @@ async def run_preflight(
 
     try:
         hello = await client.admin.command("hello")
-    except Exception as exc:  # noqa: BLE001 — reported, then the run aborts
+    except Exception as exc:  # noqa: BLE001
         checks.expect("mongodb reachable", False, f"{type(exc).__name__}: {exc}")
         return
     checks.expect("mongodb reachable", True, settings.mongo.redacted_target())
@@ -49,7 +49,7 @@ async def run_preflight(
             await db.create_collection("memory")
         await (await db["memory"].list_search_indexes()).to_list()
         checks.expect("mongot reachable", True)
-    except Exception as exc:  # noqa: BLE001 — reported, then the run aborts
+    except Exception as exc:  # noqa: BLE001
         checks.expect("mongot reachable", False, f"{type(exc).__name__}: {exc}")
 
     types = {entry.type for entry in corpus}

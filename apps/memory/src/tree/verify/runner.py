@@ -88,7 +88,7 @@ async def _run_step(
     assert fn is not None
     try:
         await fn(ctx, checks)
-    except Exception as exc:  # noqa: BLE001 — a crashed module is a failed module
+    except Exception as exc:  # noqa: BLE001
         logger.error("%s %s crashed:\n%s", spec.name, step, traceback.format_exc())
         checks.add(f"{step} crashed", Status.FAIL, f"{type(exc).__name__}: {exc}")
     report.results.extend(checks.results)
@@ -183,7 +183,7 @@ async def verify(
             for spec in last:
                 await _run_step(spec, "check", ctx, reports[spec.name])
             report.modules.extend(reports[spec.name] for spec in modules)
-    except Exception as exc:  # noqa: BLE001 — a crashed stack is a failed run, still reported
+    except Exception as exc:  # noqa: BLE001
         logger.error("verify stack crashed:\n%s", traceback.format_exc())
         report.modules.append(
             ModuleReport(
