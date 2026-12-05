@@ -53,7 +53,7 @@ dependencies = [
 # `uv sync --extra local-models` when you need SentenceTransformer/Modal models.
 local-models = [
     "sentence-transformers>=4.0",
-    "modal>=1.5.5",
+    "modal[api-proxy-support]>=1.5.5",
 ]
 
 [tool.hatch.build.targets.wheel]
