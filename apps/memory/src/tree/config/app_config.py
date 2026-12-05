@@ -1098,6 +1098,54 @@ class ModalConfig(BaseModel):
         return self
 
 
+class GoldenQuery(BaseModel):
+    """One light value check for ``make memory-verify``'s retrieval module.
+
+    ``expect_uri`` is a corpus entry's ``uri`` exactly as written in the corpus
+    file (a URL, or a ``local_file`` path), so the check survives the machine-
+    specific absolute path a local file is keyed on. Good: ``query: "RDF
+    triples versus labeled property graphs"`` → the RDF note's path. Bad: a
+    query that only matches by title — local-file titles are the filename.
+    """
+
+    query: str = Field(min_length=1)
+    expect_uri: str = Field(min_length=1)
+
+
+class VerifyConfig(BaseModel):
+    """``make memory-verify`` — the end-to-end property verifier (task 202).
+
+    * ``corpus`` — the pinned source file it ingests.
+    * ``database`` / ``user_identifier`` / ``opik_project`` — its isolation:
+      its own MongoDB database, tenant and Opik project, so a run never reads
+      or writes the operator's memory or mixes into real cost dashboards.
+    * ``cost_ceiling_usd`` — the ONE metric that fails a run (a runaway loop or
+      a wrong model is a bug). ``None`` reports cost without gating it.
+    * ``latency_budgets_s`` / ``query_p50_budget_ms`` — soft budgets: over
+      budget is a ``warn``, never a ``fail``. ``None`` = report only.
+    * ``query_repeats`` — runs per golden query; the median is reported.
+    * ``top_k_hit`` — a golden query passes when its document is in the top N.
+    * ``golden_queries`` — the few value checks; keep them to one per source type.
+    * ``nonsense_query`` — must answer ``nothing_found``.
+    * ``min_document_chars`` — a document shorter than this did not really ingest.
+    * ``mcp_tools`` — the exact tool NAMES each memory mode registers.
+    """
+
+    corpus: str = "sources/end_to_end.yaml"
+    database: str = "tree_verify"
+    user_identifier: str = "verify@tree.local"
+    opik_project: str = "tree-memory-verify"
+    cost_ceiling_usd: float | None = Field(default=None, gt=0)
+    latency_budgets_s: dict[str, float] = Field(default_factory=dict)
+    query_p50_budget_ms: float | None = Field(default=None, gt=0)
+    query_repeats: int = Field(default=3, ge=1)
+    top_k_hit: int = Field(default=3, ge=1)
+    golden_queries: list[GoldenQuery] = Field(default_factory=list)
+    nonsense_query: str = "zzzq wamble frobnitz"
+    min_document_chars: int = Field(default=200, ge=1)
+    mcp_tools: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class AppConfig(BaseModel):
     memory: MemoryConfig = MemoryConfig()
     models: ModelsConfig = ModelsConfig()
@@ -1110,6 +1158,7 @@ class AppConfig(BaseModel):
     observability: ObservabilityConfig = ObservabilityConfig()
     youtube: YouTubeConfig = YouTubeConfig()
     modal: ModalConfig = ModalConfig()
+    verify: VerifyConfig = VerifyConfig()
 
 
 _BOOL_TRUE = {"1", "true", "yes", "on"}

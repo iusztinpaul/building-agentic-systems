@@ -324,3 +324,67 @@ observability:
     voyage-law-2: 0.12
     voyage-multimodal-3: 0.12
     voyage-multimodal-3.5: 0.12
+
+# `make memory-verify` — the end-to-end property verifier (tasks/202). It checks
+# shape, flow, interfaces, indexes and retrieval over a PINNED corpus; it is not an
+# eval (no extraction-value or ranking-quality checks).
+verify:
+  corpus: sources/end_to_end.yaml
+  # Isolation: its own database, tenant and Opik project — never the operator's.
+  database: tree_verify
+  user_identifier: verify@tree.local
+  opik_project: tree-memory-verify
+  # The only metric that FAILS a run: ~5x the 2026-12-05 graphrag pass ($0.041,
+  # Gemini extraction; rag cost $0.0008). Per mode pass, not per `both` run.
+  cost_ceiling_usd: 0.25
+  # Soft budgets (over = warn, never fail): ~3x the same runs (data 52s,
+  # extraction 33s, indexing 1s, online ingest 15s, query p50 <=485ms).
+  latency_budgets_s:
+    data: 180
+    extraction: 120
+    indexing: 60
+    clustering: 180
+    online_ingest: 60
+  query_p50_budget_ms: 1500
+  query_repeats: 3
+  top_k_hit: 3
+  # Light value checks: one per source type. `expect_uri` is the corpus entry's
+  # uri as written in `corpus`. Change these in the same commit as the corpus.
+  golden_queries:
+    - query: what is context engineering for LLM agents
+      expect_uri: https://www.decodingai.com/p/context-engineering-2025s-1-skill
+    - query: how does memory for AI agents work, semantic episodic procedural
+      expect_uri: https://www.decodingai.com/p/how-does-memory-for-ai-agents-work
+    - query: harness design for long-running agent applications
+      expect_uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+    - query: RDF triples versus labeled property graphs
+      expect_uri: data/notes/rdf-vs-labeled-property-graphs.md
+    - query: SQLite embedded database being rewritten in Rust
+      expect_uri: https://www.youtube.com/watch?v=Sntj4HmuykI
+  nonsense_query: zzzq wamble frobnitz
+  min_document_chars: 200
+  # Exact tool NAMES per memory mode (rag 8, graphrag 13 — tests/unit/mcp/test_tool_gating.py).
+  mcp_tools:
+    rag:
+      - ingest_conversation
+      - ingest_file
+      - ingest_url
+      - scrape_web
+      - search_memory
+      - search_web
+      - visualize_memory_embeddings
+      - visualize_memory_structure
+    graphrag:
+      - deep_search_memory
+      - ingest_conversation
+      - ingest_file
+      - ingest_url
+      - query_memory
+      - review_confirm
+      - review_list_pending
+      - review_reject
+      - scrape_web
+      - search_memory
+      - search_web
+      - visualize_memory_embeddings
+      - visualize_memory_structure

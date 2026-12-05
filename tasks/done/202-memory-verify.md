@@ -1,6 +1,6 @@
 ---
 id: 202-memory-verify
-status: pending
+status: done
 feature: memory-verify
 ---
 
@@ -320,3 +320,14 @@ Facts corrected: graphrag registers 13 tools; `Document` has no extraction statu
 cost sits on model spans. Cut: `hook` module, `DEGRADED=yes`, provenance check, per-tool MCP latency,
 report deltas, the break-test matrix; `memory_rag` + `memory_graphrag` merged into `memory`; the classic
 index check (vacuous); 10 → 3 latency repeats; invented cost/time numbers.
+
+### 2026-12-05 — Implemented; first real runs
+
+`make memory-verify MEMORY_MODE=both` passes in this sandbox: rag 153 s / $0.0008 (voyage-4 only),
+graphrag 169 s / $0.041 (gemini-3.5-flash-lite $0.0407 + voyage-4). Phase latency: data 42–52 s,
+extraction 18–33 s, indexing 1 s, online ingest 15 s, query p50 100–485 ms. Ceiling pinned at $0.25 and
+soft budgets at ~3x these numbers. The YouTube golden query was added from the transcript after the first
+ingest; `REUSE=yes MODULES=retrieval` confirms all five hit within the top 3.
+The first run failed only on sandbox network (`www.decodingai.com`, `www.youtube.com` refused by the agent
+proxy; allowed in the dev environment since) and on one verifier bug (pymongo async `list_indexes()` is a
+coroutine), fixed before the passing runs.

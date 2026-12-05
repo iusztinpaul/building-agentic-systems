@@ -7,8 +7,8 @@
 # dataset (10K rows is an ingest benchmark, not a verification).
 #
 # Changing this file changes what the verifier expects: update the golden
-# retrieval queries in apps/memory/src/tree/config/verify.yaml in
-# the same commit.
+# retrieval queries (`verify.golden_queries` in
+# apps/memory/src/tree/config/default.yaml) in the same commit.
 
 # Substack — two articles from sources/light.yaml (plain GET, no API key).
 - uri: https://www.decodingai.com/p/context-engineering-2025s-1-skill

@@ -221,6 +221,18 @@ scrape-web: # On-demand scrape of one or more URLs via Bright Data Web Unlocker 
 		$(if $(MAX_CHARS),--max-chars $(MAX_CHARS),) \
 		$(if $(TIMEOUT),--timeout $(TIMEOUT),)
 
+# MEMORY_MODE=both runs rag, then graphrag (two processes: the mode is fixed at
+# import); the second pass keeps `documents`, so nothing is scraped twice.
+verify: # END-TO-END VERIFIER over the pinned corpus (sources/end_to_end.yaml) in an isolated stack: its own Prefect server, the tree_verify DB, the verify@tree.local user, the tree-memory-verify Opik project. Logs a pass/warn/fail table per module + cost + latency; exit 1 on any fail. MODULES=data,memory,storage,retrieval,mcp,orchestration[,clustering] (default: all but clustering). MEMORY_MODE=rag|graphrag|both (default: memory.mode in YAML). REUSE=yes re-checks tree_verify without dispatching.
+	@modes="$(if $(filter both,$(MEMORY_MODE)),rag graphrag,$(MEMORY_MODE))"; \
+	keep=""; status=0; \
+	for m in $${modes:-default}; do \
+		if [ "$$m" = default ]; then mode_env=""; else mode_env="TREE_MEMORY__MODE=$$m"; fi; \
+		env $$mode_env uv run python scripts/verify.py --env-target "$(if $(filter prod,$(ENV_TARGET)),prod,local)" $(if $(MODULES),--modules "$(MODULES)",) $(if $(filter yes,$(REUSE)),--reuse,) $$keep || status=1; \
+		keep="--keep-documents"; \
+	done; \
+	exit $$status
+
 # stdio reads TREE_USER_IDENTIFIER from .env (exported by this Makefile); over
 # HTTP the gateway (Horizon) or the client (local) sends horizon-actor-email.
 serve-mcp: # Serve the MCP server. Optional TRANSPORT=stdio|http|sse|streamable-http.

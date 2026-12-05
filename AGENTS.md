@@ -86,9 +86,9 @@ After every commit to git:
 
 When a feature is done and ready for PR, ALWAYS run:
 
-4. Run and verify the code end-to-end with the `run-pipelines-e2e` skill (`.agents/skills/run-pipelines-e2e/SKILL.md`), adapted to the changes you made.
+4. `make memory-verify MODULES=<the modules you touched>` until `RESULT: PASS` — it runs the real pipelines over a pinned corpus in an isolated database. The `run-pipelines-e2e` skill maps code paths to modules and lists what stays manual. Good: `MODULES=retrieval` after a rerank change, `MEMORY_MODE=both` after an extraction change. Bad: skipping it because the unit tests pass, or ticking the box on a FAIL you called flaky.
 
-NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite, and e2e verification happens by running the real pipelines instead.
+NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite.
 
 # Developing New Features & Bug Fixes
 

@@ -21,7 +21,7 @@ Follow [Local Setup](../../guides/0_0_0_local_setup.md). All `make memory-*` tar
 | Where | What |
 |---|---|
 | [`src/tree/config/default.yaml`](src/tree/config/default.yaml) | App config: models, chunking, query tuning, concurrency, Prefect, MCP, and the Modal catalog. Point `APP_CONFIG_PATH` at another YAML to replace it. |
-| Repo-root [`sources/`](../../sources) | Data-ingestion sources: `backfill.yaml` (one-shot), `listen.yaml` (polled RSS, the only file the nightly cron loads), and `light.yaml` (a small first run). |
+| Repo-root [`sources/`](../../sources) | Data-ingestion sources: `backfill.yaml` (one-shot), `listen.yaml` (polled RSS, the only file the nightly cron loads), `light.yaml` (a small first run), and `end_to_end.yaml` (the pinned `make memory-verify` corpus). |
 | Repo-root `.env` | Secrets and infra endpoints. See [`.env.example`](../../.env.example). |
 
 Any YAML key can be overridden with a `TREE_<SECTION>__<KEY>` env var, set where the worker runs (see [Local Setup](../../guides/0_0_0_local_setup.md#the-local-stack-behind-make-local-start)).
@@ -117,7 +117,7 @@ The driver is [`scripts/modal_model.py`](scripts/modal_model.py). It tries a Mod
 
 ## Testing
 
-Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite: end-to-end verification means running the real pipelines.
+Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite. `make memory-verify` runs the real pipelines, retrieval and MCP server end to end over the pinned corpus [`sources/end_to_end.yaml`](../../sources/end_to_end.yaml) in an isolated `tree_verify` database, and prints a pass/fail table with latency and cost (`MEMORY_MODE=both`, `MODULES=data,storage`, `REUSE=yes`).
 
 ## Layout
 

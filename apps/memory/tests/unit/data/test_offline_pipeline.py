@@ -77,7 +77,12 @@ class TestDataWorker:
 
         # Both registries hold direct flow refs, so swap the registry entries: each
         # _PLATFORM_PIPELINES entry's batch_fn, and the arxiv HF handler.
-        labels = {"Substack": "substack", "YouTube": "youtube", "Web": "web"}
+        labels = {
+            "Substack": "substack",
+            "YouTube": "youtube",
+            "Local file": "local_file",
+            "Web": "web",
+        }
         mocks = {key: AsyncMock(return_value=[]) for key in labels.values()}
         mocker.patch(
             "tree.data.offline_pipeline._PLATFORM_PIPELINES",
