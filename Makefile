@@ -16,7 +16,7 @@ endif
 include $(ENV_FILE)
 export
 
-.PHONY: help env-prod env-local env-status env-reload-infra generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
+.PHONY: help docker-secret-perms env-prod env-local env-status generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
 
 # --- Utilities ---
 
@@ -52,16 +52,19 @@ harness-%: # Run <target> inside apps/harness. Example: make harness-tests, make
 
 # --- Shared infrastructure (MongoDB + mongot) ---
 
-local-start: # Start shared infra (MongoDB + mongot) via Docker Compose.
+docker-secret-perms: # Make the MongoDB keyfile and mongot password file owner-only; git checks them out as 644 and both daemons refuse that.
+	chmod 600 docker/mongodb/keyfile docker/mongot/passwordFile
+
+local-start: docker-secret-perms # Start shared infra (MongoDB + mongot) via Docker Compose.
 	docker compose --env-file $(ENV_FILE) up -d
 
-local-start-infra: # Start shared infra WITHOUT the prefect-worker image build (MongoDB + mongot + Prefect server); serve workflows from your checkout with make memory-serve-workflows. Used by the SessionStart hook.
+local-start-infra: docker-secret-perms # Start shared infra WITHOUT the prefect-worker image build (MongoDB + mongot + Prefect server); serve workflows from your checkout with make memory-serve-workflows. Used by the SessionStart hook.
 	docker compose --env-file $(ENV_FILE) up -d mongodb mongodb-init mongot $(if $(filter local,$(COMPOSE_PROFILES)),prefect-server,)
 
 local-stop: # Stop shared infra.
 	docker compose --env-file $(ENV_FILE) down
 
-local-restart: # Restart shared infra.
+local-restart: docker-secret-perms # Restart shared infra.
 	docker compose --env-file $(ENV_FILE) down && docker compose --env-file $(ENV_FILE) up -d
 
 # --- Convenience aggregates ---

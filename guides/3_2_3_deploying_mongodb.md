@@ -50,8 +50,17 @@ To make this work, you first have to create an account on Atlas via MongoDB's ma
 Next, the only manual steps you need to perform are to get the right credentials. To do so, you need to go to MongoDB's Atlas dashboard, create a project, then a service account, and ultimately add your IP to the allowed list. Each of these steps is documented officially by MongoDB:
 
 - [Manage projects](https://www.mongodb.com/docs/atlas/tutorial/manage-projects/) — create a project named `Tree` (or whatever you pass through `--project`). The script looks the project up by name and never creates one, so `make memory-atlas-up` fails without it.
-- [Service accounts overview](https://www.mongodb.com/docs/atlas/api/service-accounts-overview/) — Organization → **Identity & Access** → **Applications** → **Add new** → **Service Account**. Copy the client ID and secret; the secret is shown exactly once. Grant it Project Owner, or the three narrower roles the script actually uses: Cluster Manager, Database Access Admin, and Network Access Manager.
-- [Configure IP access list entries](https://www.mongodb.com/docs/atlas/security/ip-access-list/) — add your IP to the **service account's API access list**. This is not the same list as the project IP access list that `atlas-up` manages. Instead it's used by the Admin API to manipulate the resources.
+- [Service accounts overview](https://www.mongodb.com/docs/atlas/api/service-accounts-overview/) — Organization → **Identity & Access** → **Applications** → **Add new** → **Service Account**. Name it `tree-atlas` and copy the client ID and secret; the secret is shown exactly once. This form only grants organization roles, so grant the project role next.
+- Project → **Project Identity & Access** → **Invite to Project**: search for the service account by its client ID (its name doesn't match) and give it Project Owner, or the three narrower roles the script actually uses: Cluster Manager, Database Access Admin, and Network Access Manager. Without it, `atlas-up` fails with `401 NOT_IN_GROUP`.
+- [Configure IP access list entries](https://www.mongodb.com/docs/atlas/security/ip-access-list/) — add your IP to the **service account's API access list**. This is not the same list as the project IP access list that `atlas-up` manages. Instead it's used by the Admin API to manipulate the resources. Add the IP your terminal exits from, `curl -s https://checkip.amazonaws.com`; the console's "Use current IP" picks your browser's, which differs behind a VPN or proxy and ends in `403 IP_ADDRESS_NOT_ON_ACCESS_LIST`.
+
+![Creating the `Tree` project](assets/3_2_3_atlas_project.png)
+
+![Creating the `tree-atlas` service account](assets/3_2_3_atlas_service_account.png)
+
+![Granting `tree-atlas` Project Owner from the project's Invite to Project dialog](assets/3_2_3_atlas_service_account_project_owner.png)
+
+![Adding your terminal's IP to the service account's API access list](assets/3_2_3_atlas_api_access_list.png)
 
 Next, you need to put the client ID and secret into `.env.prod` as the `MDB_MCP_API_CLIENT_ID` and `MDB_MCP_API_CLIENT_SECRET` env vars, which will be used by the script to create everything else. Note that even though we have `_MCP_` in the name, we don't use any MCP here. It's a constraint that comes from MongoDB, as they also provide an MCP server to interact with the cluster that requires these names, which we initially used as inspiration to create the script. So, even though you don't need their MCP server, if you install it, it will work.
 
@@ -67,11 +76,10 @@ Altogether, this is what `.env.prod` needs before the first run (start from `cp 
 | `MONGO_INITDB_ROOT_PASSWORD` | Its password — generate with `make generate-password` |
 | `MONGO_SCHEME=mongodb+srv` | Required to reach Atlas (TLS implied) |
 | `MONGO_HOST` | The cluster hostname — unknown until the cluster is up, so leave it empty for now |
-| `ATLAS_ACCESS_CIDRS` | *Optional*, comma-separated extra CIDRs for the project access list |
+| `MONGO_CONNECTION_STRING` | Comment out the local line and uncomment the `mongodb+srv` one below it |
+| `ATLAS_ACCESS_CIDRS` | Your terminal's IP as `<ip>/32` (`curl -s https://checkip.amazonaws.com`), so `make memory-*` commands reach the cluster from your machine |
 
 If `.envrc` has never been approved, run `direnv allow` once.
-
-![The cluster in the Atlas console](assets/3_2_3_atlas_cluster.png)
 
 Now, let's run the script that will create the M0 cluster, seed the database user (the same `MONGO_INITDB_ROOT_USERNAME` / `MONGO_INITDB_ROOT_PASSWORD`), and open network access to Prefect Cloud:
 
@@ -83,10 +91,15 @@ make memory-atlas-up
 Outputs:
 
 ```
+Creating cluster tree (Free/GCP/WESTERN_EUROPE)...
 Cluster tree state=CREATING
 Cluster tree state=IDLE
-mongodb+srv://tree.….mongodb.net
+mongodb+srv://tree.bxu1mim.mongodb.net
 ```
+
+![The `tree` cluster in the Atlas console](assets/3_2_3_atlas_cluster.png)
+
+![The project IP access list after `atlas-up`: the six Prefect egress IPs plus your `ATLAS_ACCESS_CIDRS` entry (blurred)](assets/3_2_3_atlas_ip_access_list.png)
 
 You can also customize your cluster via `ATLAS_ARGS`:
 
@@ -94,21 +107,13 @@ You can also customize your cluster via `ATLAS_ARGS`:
 make memory-atlas-up ATLAS_ARGS="--cluster tree-staging --tier M10 --provider AWS --region US_EAST_1"
 ```
 
-Ultimately, after the cluster is up, you need to take the MongoDB host name from the up command and add it as the `MONGO_HOST` environment variable in `.env.prod`. Atlas assigns that hostname at creation time — `tree.w5kc0am.mongodb.net`, where `tree` is the cluster name and `w5kc0am` is a random identifier you don't choose — which is why it can't be filled in ahead of time. Nothing writes it back to `.env.prod`; this step is manual by design, so the script never mutates your secrets file.
-
-```bash
-make env-prod
-make memory-atlas-up  # prints mongodb+srv://tree.xxxxxxx.mongodb.net
-# → take the host part (no scheme) into MONGO_HOST in .env.prod
-# → ensure MONGO_SCHEME=mongodb+srv
-make memory-check-db  # verifies the connection actually works
-```
+Ultimately, after the cluster is up, you need to take the MongoDB host name from the up command and add it as the `MONGO_HOST` environment variable in `.env.prod`. Atlas assigns that hostname at creation time — `tree.bxu1mim.mongodb.net`, where `tree` is the cluster name and `bxu1mim` is a random identifier you don't choose — which is why it can't be filled in ahead of time. Nothing writes it back to `.env.prod`; this step is manual by design, so the script never mutates your secrets file.
 
 Strip the scheme before pasting. The Atlas API returns the connection string with the `mongodb+srv://` prefix, but the app prepends the scheme itself, so `MONGO_HOST` takes the bare host:
 
 ```bash
 MONGO_SCHEME=mongodb+srv
-MONGO_HOST=tree.w5kc0am.mongodb.net      # NOT mongodb+srv://tree.w5kc0am.mongodb.net
+MONGO_HOST=tree.bxu1mim.mongodb.net      # NOT mongodb+srv://tree.bxu1mim.mongodb.net
 ```
 
 **Check:** verify the cluster is up and reachable before moving on:
@@ -120,23 +125,18 @@ make memory-check-db      # connects with your .env.prod credentials; exits non-
 
 `state=IDLE` means the cluster is provisioned and healthy (`CREATING` means Atlas is still working). A passing `check-db` proves the `MONGO_HOST` and credentials in `.env.prod` are correct by actually connecting.
 
-As with the local setup, you can use MongoDB Compass GUI or mongosh CLI to look around the database by using the connection string from the `make memory-atlas-status` command.
+As with the local setup, you can use MongoDB Compass GUI or mongosh CLI to look around the database by using the connection string from the `make memory-atlas-status` command. The Atlas console's **Data Explorer** (**Browse Collections** on the cluster) needs no connection string at all.
 
-![The database visualized in MongoDB Compass](assets/3_2_3_mongodb_compass.png)
+![The `tree` database in the Atlas Data Explorer, here after the backfill from Deploying Prefect](assets/3_2_3_atlas_data_explorer.png)
 
-**Final step: drop the `sample_mflix` database.** A new Atlas cluster can come preloaded with MongoDB's `sample_mflix` sample dataset, which takes about 128 MB on disk — a quarter of M0's 512 MB cap. Left in place, it is what pushes a full backfill over the cap. Drop it once, right after the cluster is up:
+**Final step: check for the `sample_mflix` database.** The Atlas console offers to load MongoDB's sample datasets (the **Load sample dataset** banner above). Skip it: `sample_mflix` alone takes about 128 MB on disk, a quarter of M0's 512 MB cap, and pushes a full backfill over the cap. List the databases:
 
 ```bash
 set -a && . ./.env.prod && set +a
-mongosh "$MONGO_CONNECTION_STRING" --quiet --eval 'printjson(db.getSiblingDB("sample_mflix").dropDatabase())'
-# → { ok: 1, dropped: 'sample_mflix' }
-```
-
-Then confirm only Tree's database (plus `admin` / `local`) remains:
-
-```bash
 mongosh "$MONGO_CONNECTION_STRING" --quiet --eval 'db.adminCommand({listDatabases: 1, nameOnly: true}).databases.map(d => d.name)'
 ```
+
+If `sample_mflix` shows up, drop it from the Atlas console (**Data Explorer** → `sample_mflix` → **Drop Database**). The seeded user only has `readWriteAnyDatabase`, so `dropDatabase` from mongosh is refused.
 
 <details>
 <summary><strong>MongoDB Atlas gotchas</strong></summary>
@@ -145,7 +145,7 @@ mongosh "$MONGO_CONNECTION_STRING" --quiet --eval 'db.adminCommand({listDatabase
 
 **Rotating the database password is not idempotent.** The user-creation call treats HTTP 409 as success, so changing `MONGO_INITDB_ROOT_PASSWORD` and re-running `atlas-up` leaves the Atlas user on the old password, silently. Rotate in the Atlas UI, then update `.env.prod`. Locally, `MONGO_INITDB_ROOT_*` only apply on the first init of an empty data directory.
 
-**`0.0.0.0/0` is always on the project access list.** It's hardcoded because Prefect's managed runner has an unpinnable egress IP. Anything in `ATLAS_ACCESS_CIDRS` is added on top; it never narrows this. The database stays protected by SCRAM auth and TLS only.
+**The project access list holds Prefect's managed egress IPs plus `ATLAS_ACCESS_CIDRS`.** Prefect [publishes six static IPs](https://www.prefect.io/docs/v3/how-to-guides/deployment_infra/managed) for its managed work pools, so the script always adds them. Changing networks (new Wi-Fi, VPN) changes your IP: update `ATLAS_ACCESS_CIDRS` and re-run `make memory-atlas-up`, or `make memory-check-db` times out.
 
 **Don't point the test suite at Atlas.** M0 caps the number of Atlas Search (FTS) indexes, so index-creating tests fail with *"The maximum number of FTS indexes has been reached for this instance size"*. Run tests on `make env-local`.
 

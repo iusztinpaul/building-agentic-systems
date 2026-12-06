@@ -28,11 +28,17 @@ def cli_module():
 
 @pytest.mark.parametrize(
     "argv,expected",
-    [([], {}), (["--transport", "streamable-http"], {"transport": "streamable-http"})],
+    [
+        ([], {"show_banner": False}),
+        (
+            ["--transport", "streamable-http"],
+            {"transport": "streamable-http", "show_banner": False},
+        ),
+    ],
     ids=["default-stdio", "streamable-http"],
 )
 def test_main_runs_the_server_on_the_requested_transport(
-    mocker, cli_module, argv: list[str], expected: dict[str, str]
+    mocker, cli_module, argv: list[str], expected: dict[str, str | bool]
 ) -> None:
     run = mocker.patch.object(mcp, "run")
 

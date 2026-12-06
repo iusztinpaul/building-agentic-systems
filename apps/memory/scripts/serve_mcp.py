@@ -12,6 +12,8 @@ Usage:
 
 from __future__ import annotations
 
+import logging
+
 import click
 
 from tree.logging import init_logger
@@ -33,10 +35,11 @@ def main(transport: str | None) -> None:
     # in the configured handlers.
     from tree.mcp.server import mcp
 
+    logging.getLogger("mcp.server.lowlevel.server").setLevel(logging.WARNING)
     if transport:
-        mcp.run(transport=transport)
+        mcp.run(transport=transport, show_banner=False)
     else:
-        mcp.run()
+        mcp.run(show_banner=False)
 
 
 if __name__ == "__main__":

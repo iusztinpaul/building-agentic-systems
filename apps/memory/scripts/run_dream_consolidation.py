@@ -26,6 +26,7 @@ import sys
 import click
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import LogFilter, LogFilterFlowRunId
+from prefect.utilities.urls import url_for
 
 from tree.cli import warn_ignored_config_overrides
 from tree.logging import init_logger
@@ -48,8 +49,7 @@ async def _run() -> None:
             deployment_id=deployment.id,
         )
         logger.info("Flow run created: %s", flow_run.id)
-        base_url = str(client.api_url).rstrip("/").removesuffix("/api")
-        logger.info("Track at: %s/runs/flow-run/%s", base_url, flow_run.id)
+        logger.info("Track at: %s", url_for("flow-run", obj_id=flow_run.id))
 
         log_filter = LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run.id]))
         log_offset = 0

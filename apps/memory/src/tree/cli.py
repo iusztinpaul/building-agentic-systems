@@ -33,6 +33,7 @@ import click
 from beanie import PydanticObjectId
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import LogFilter, LogFilterFlowRunId
+from prefect.utilities.urls import url_for
 
 from tree.config.settings import settings
 from tree.data.file.file import read_file
@@ -173,8 +174,7 @@ async def wait_for_flow_run(flow_run_id: str) -> None:
     """Stream a flow run's logs and block until it is final; exit 1 on failure."""
 
     async with get_client() as client:
-        base_url = str(client.api_url).rstrip("/").removesuffix("/api")
-        logger.info("Track at: %s/runs/flow-run/%s", base_url, flow_run_id)
+        logger.info("Track at: %s", url_for("flow-run", obj_id=flow_run_id))
 
         log_filter = LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id]))
         log_offset = 0

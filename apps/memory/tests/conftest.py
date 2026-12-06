@@ -23,5 +23,22 @@ integration suite is covered too.
 """
 
 import os
+from collections.abc import Iterator
+
+import pytest
 
 os.environ.setdefault("OPIK_TRACK_DISABLE", "true")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def prefect_temporary_server() -> Iterator[None]:
+    """Run every flow the suite triggers against a throwaway Prefect server.
+
+    Without it, the flows land on the server ``PREFECT_API_URL`` points at, so
+    each ``make memory-tests`` leaves ~100 runs in the local dashboard.
+    """
+
+    from prefect.testing.utilities import prefect_test_harness
+
+    with prefect_test_harness():
+        yield

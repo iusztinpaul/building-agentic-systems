@@ -206,17 +206,31 @@ class TestSeedConfigStores:
         import click
 
         monkeypatch.delenv("GITHUB_PAT", raising=False)
+        mocker.patch.object(_setup, "_placeholder_env_vars", return_value=[])
         mocker.patch.object(_setup, "Secret")
         mocker.patch.object(_setup, "Variable")
 
         with pytest.raises(click.ClickException, match="GITHUB_PAT"):
             _setup._seed_config_stores()
 
+    def test_refuses_env_example_placeholders(self, mocker, monkeypatch) -> None:
+        import click
+
+        monkeypatch.setenv("GITHUB_PAT", "ghp_token")
+        monkeypatch.setenv("BRIGHTDATA_API_KEY", "your-brightdata-api-key")
+        mock_secret = mocker.patch.object(_setup, "Secret")
+
+        with pytest.raises(click.ClickException, match="BRIGHTDATA_API_KEY"):
+            _setup._seed_config_stores()
+
+        mock_secret.assert_not_called()
+
     def test_seeds_pat_block_secrets_and_variables(self, mocker, monkeypatch) -> None:
         monkeypatch.setenv("GITHUB_PAT", "ghp_token")
         monkeypatch.setenv("VOYAGE_API_KEY", "vk")
         monkeypatch.setenv("MONGO_HOST", "atlas.example")
         mocker.patch.object(_setup, "_verify_pat_access")  # skip the network probe
+        mocker.patch.object(_setup, "_placeholder_env_vars", return_value=[])
         mock_secret = mocker.patch.object(_setup, "Secret")
         mock_variable = mocker.patch.object(_setup, "Variable")
 
