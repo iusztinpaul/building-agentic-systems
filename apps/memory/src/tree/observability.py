@@ -155,7 +155,7 @@ def configure_opik() -> None:
 
     api_key = settings.opik_api_key.get_secret_value()
     if not api_key:
-        logger.warning(
+        logger.debug(
             "OPIK_API_KEY is not set — Opik observability disabled. "
             "Set OPIK_API_KEY to enable cost tracking and retrieval threads."
         )

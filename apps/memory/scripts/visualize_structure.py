@@ -157,7 +157,6 @@ async def _run(
         )
         raise SystemExit(1)
 
-    logger.info("Result: %d nodes, %d edges", len(result.nodes), len(result.edges))
     path = visualize_query_result(
         result,
         output,

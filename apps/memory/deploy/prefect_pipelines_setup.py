@@ -28,7 +28,7 @@ same deployment names and would clobber each other (``status`` shows a clobbered
 deployment as having no work pool; re-run ``up``/``update`` to restore it).
 
 Auth: ``PREFECT_API_URL`` + ``PREFECT_API_KEY`` (Prefect Cloud) and ``GITHUB_PAT``
-(a GitHub PAT with read access to this private repo, so Prefect can clone the flow
+(a GitHub PAT with read access to this repo, so Prefect can clone the flow
 code). ``up`` also reads the app's runtime config from the environment to seed the
 blocks/variables (Mongo creds, Voyage/Gemini/Bright Data/Opik keys).
 
@@ -79,6 +79,10 @@ logger = logging.getLogger(__name__)
 
 MANAGED_POOL_TYPE = "prefect:managed"
 GITHUB_PAT_ENV = "GITHUB_PAT"
+OPTIONAL_RUNTIME_ENV = frozenset(
+    {"OPIK_API_KEY", "OPIK_WORKSPACE", "OPIK_PROJECT_NAME"}
+)
+ENV_EXAMPLE_PLACEHOLDER_PREFIXES = ("your-", "required-only-in-prod")
 # ``https://github.com/<owner>/<repo>.git`` → ``https://api.github.com/repos/<owner>/<repo>``
 _GITHUB_API_REPO = "https://api.github.com/repos/" + GIT_URL.removeprefix(
     "https://github.com/"
@@ -88,7 +92,7 @@ _GITHUB_API_REPO = "https://api.github.com/repos/" + GIT_URL.removeprefix(
 def _verify_pat_access(pat: str) -> None:
     """Fail fast (with actionable guidance) if the PAT can't reach the repo.
 
-    Prefect Managed clones the private repo at deploy AND run time; a token that
+    Prefect Managed clones the repo at deploy AND run time; a token that
     can't read it surfaces only as a cryptic ``git clone ... exit code 128`` deep
     inside ``from_source``. A quick GitHub API probe turns that into a clear error.
     """
@@ -104,11 +108,22 @@ def _verify_pat_access(pat: str) -> None:
     if resp.status_code != httpx.codes.OK:
         raise click.ClickException(
             f"{GITHUB_PAT_ENV} cannot access {_GITHUB_API_REPO} (HTTP "
-            f"{resp.status_code}). Prefect Managed must CLONE this private repo. "
+            f"{resp.status_code}). Prefect Managed must CLONE this repo. "
             "Use a CLASSIC PAT with the 'repo' scope, OR a FINE-GRAINED PAT whose "
             "Resource owner is the repo owner, with this repository selected and "
             "'Contents: Read-only' permission."
         )
+
+
+def _placeholder_env_vars() -> list[str]:
+    """Return the runtime env vars still holding a ``.env.example`` placeholder."""
+
+    names = [GITHUB_PAT_ENV, *(var for _, var, _ in RUNTIME_CONFIG)]
+    return [
+        var
+        for var in names
+        if os.environ.get(var, "").startswith(ENV_EXAMPLE_PLACEHOLDER_PREFIXES)
+    ]
 
 
 def _seed_config_stores() -> None:
@@ -118,10 +133,17 @@ def _seed_config_stores() -> None:
     full ``.env``; the CD path never touches these.
     """
 
+    placeholders = _placeholder_env_vars()
+    if placeholders:
+        raise click.ClickException(
+            "Replace the .env.example placeholders before deploying: "
+            + ", ".join(placeholders)
+        )
+
     pat = os.environ.get(GITHUB_PAT_ENV)
     if not pat:
         raise click.ClickException(
-            f"Set {GITHUB_PAT_ENV} (a GitHub PAT with read access to the private "
+            f"Set {GITHUB_PAT_ENV} (a GitHub PAT with read access to the "
             "repo) so Prefect Managed can clone the flow code."
         )
     _verify_pat_access(pat)
@@ -130,7 +152,7 @@ def _seed_config_stores() -> None:
 
     for store_name, var, is_secret in RUNTIME_CONFIG:
         value = os.environ.get(var, "")
-        if not value:
+        if not value and var not in OPTIONAL_RUNTIME_ENV:
             logger.warning("Env %s is empty; seeding %s blank", var, store_name)
         if is_secret:
             Secret(value=value).save(store_name, overwrite=True)
@@ -241,7 +263,7 @@ async def _status(work_pool: str, groups: tuple[str, ...]) -> None:
                 )
 
 
-async def _down(work_pool: str, purge_blocks: bool, groups: tuple[str, ...]) -> None:
+async def _down(work_pool: str, groups: tuple[str, ...]) -> None:
     async with get_client() as client:
         for full_name in deployment_full_names(groups):
             try:
@@ -265,12 +287,11 @@ async def _down(work_pool: str, purge_blocks: bool, groups: tuple[str, ...]) -> 
                 logger.info("Deleted limit %s", VOYAGE_EMBED_LIMIT)
             except ObjectNotFound:
                 logger.info("Limit %s already absent", VOYAGE_EMBED_LIMIT)
-    if purge_blocks:
-        logger.warning(
-            "Block/variable purge not automated — delete %s and the tree-* "
-            "blocks/variables in the Prefect UI if desired.",
-            PAT_BLOCK_NAME,
-        )
+    logger.warning(
+        "Blocks and variables are kept: delete %s and the tree-* blocks and "
+        "variables in the Prefect UI if you no longer need them.",
+        PAT_BLOCK_NAME,
+    )
 
 
 def _pool_option(func):
@@ -325,7 +346,7 @@ def up(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
         job_env=managed_env_templates(),
         groups=groups,
     )
-    click.echo(f"Deployed {len(ids)} pipeline(s) to {work_pool}: {', '.join(ids)}")
+    click.echo(f"Deployed {len(ids)} pipeline(s) to {work_pool}.")
 
 
 @cli.command()
@@ -357,10 +378,7 @@ def status(work_pool: str, groups: tuple[str, ...]) -> None:
 @_pool_option
 @_groups_option
 @click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
-@click.option("--purge-blocks", is_flag=True, help="Also note block cleanup.")
-def down(
-    work_pool: str, groups: tuple[str, ...], yes: bool, purge_blocks: bool
-) -> None:
+def down(work_pool: str, groups: tuple[str, ...], yes: bool) -> None:
     """Delete the deployments (+ the Managed work pool and limit when unscoped)."""
 
     scope = f"the {', '.join(groups)} " if groups else "all tree "
@@ -371,7 +389,7 @@ def down(
     )
     if not yes:
         click.confirm(f"Delete {scope}deployments{pool_note}?", abort=True)
-    asyncio.run(_down(work_pool, purge_blocks, groups))
+    asyncio.run(_down(work_pool, groups))
     click.echo(f"Tore down {scope}deployments{pool_note}.")
 
 

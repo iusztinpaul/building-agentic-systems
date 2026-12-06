@@ -118,9 +118,9 @@ class User(BeanieDocument):
 
         mode = app_config.memory.mode
         if mode != "graphrag":
-            logger.info(
+            logger.debug(
                 "Self-person node skipped for user_id=%s: memory.mode=%s writes "
-                "document + chunk rows only (ADR-006)",
+                "document + chunk rows only",
                 self.id,
                 mode,
             )

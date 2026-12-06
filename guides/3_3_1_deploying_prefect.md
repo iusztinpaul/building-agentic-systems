@@ -113,8 +113,10 @@ To create the Prefect deployments, you first need to create an account and works
 From Prefect, you need to take the `PREFECT_API_URL` and `PREFECT_API_KEY` environment variables and add them to `.env.prod`. Prefect Cloud clones the repository with a `GITHUB_PAT` (a personal access token) env var, which the setup script requires even for a public repository. The official docs for each credential are:
 
 - [Manage workspaces](https://docs.prefect.io/v3/manage/cloud/workspaces) — creating the workspace and reading its `PREFECT_API_URL`.
-- [Manage API keys](https://docs.prefect.io/v3/how-to-guides/cloud/manage-api-keys) — generating the `PREFECT_API_KEY`.
-- [Managing your personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) — creating the `GITHUB_PAT`.
+- [Manage API keys](https://docs.prefect.io/v3/how-to-guides/cloud/manage-api-keys) — generating the `PREFECT_API_KEY`; name it `tree-prefect`.
+- [Managing your personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) — creating the `GITHUB_PAT`; name it `tree-github-pat`.
+
+![Creating the `tree-prefect` API key in Prefect Cloud (user menu → **API Keys**)](assets/3_3_1_prefect_api_key.png)
 
 The Cloud API URL has a different shape from the local one. `.env.example` contains the local default (`http://127.0.0.1:4200/api`), which points at the Docker Prefect server, not Cloud:
 
@@ -124,6 +126,8 @@ PREFECT_API_KEY=pnu_...
 ```
 
 For the `GITHUB_PAT`, either a **classic** PAT with the `repo` scope or a **fine-grained** PAT whose resource owner is the repository owner, with this repository selected and **Contents: Read-only**, works. For a public repository, a fine-grained PAT with **Public repositories (read-only)** access is enough. The setup script probes the token against the GitHub API before doing anything, because an unauthorized token otherwise surfaces as a cryptic `git clone ... exit code 128` deep inside the deployment build. The token is stored as a secret within the Prefect Cloud, so the CI/CD path never needs the PAT itself.
+
+![The fine-grained `tree-github-pat` token with public read-only access](assets/3_3_1_github_pat.png)
 
 Beyond the Prefect and GitHub credentials, the setup script copies the pipelines' runtime configuration out of your environment into Prefect Secret blocks (secrets) or Variables (non-secret config), so the managed workers get them at run time. All of these must hold their production values in `.env.prod` before you run it — the MongoDB group in particular must point at the Atlas cluster, not `localhost`.
 
@@ -157,16 +161,21 @@ Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the
 Outputs:
 
 ```
+Saved Secret block tree-github-pat (GitHub PAT)
 Seeded 14 runtime config store(s).
 Created prefect:managed work pool 'tree-managed'.
-Deployed 3 pipeline(s) to tree-managed: <deployment-id>, <deployment-id>, <deployment-id>
+Upserted limit 'voyage-embeddings' (2000 RPM).
+Deployed data-etl-worker to tree-managed
+Deployed online-pipeline to tree-managed
+Deployed offline-pipeline to tree-managed
+Deployed 3 pipeline(s) to tree-managed.
 ```
 
 `GROUPS=data` selects `data-etl-worker` plus the two end-to-end pipelines — `online-pipeline` and `offline-pipeline` carry BOTH the data and the memory identity tag, so they belong to BOTH groups (a `...-down GROUPS=data` deletes them too, and the next `...-up` puts them back). Unset `GROUPS` deploys all 4 core deployments: `data-etl-worker`, `memory-extract-etl-worker`, `online-pipeline`, `offline-pipeline`.
 
 After running the setup-up command, you should see within your Prefect Cloud dashboard a setup similar to this:
 
-![The pipelines in Prefect Cloud](assets/3_3_1_prefect_cloud.png)
+![The `data-etl-worker`, `offline-pipeline`, and `online-pipeline` deployments in Prefect Cloud after `setup-up GROUPS=data`](assets/3_3_1_prefect_cloud.png)
 
 **Check:** verify the user and the deployments exist:
 
@@ -204,7 +213,7 @@ make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 
 After the flow successfully completes, within Prefect Cloud's flow tab, you should see something similar to the image below:
 
-![A cloud run in the Prefect UI, here over `sources/light.yaml`. One offline-pipeline run hosts the data coordinator subflow, which dispatches the data-etl-worker runs; the backfill dispatches five](assets/3_3_1_prefect_backfill.png)
+![The backfill in Prefect Cloud: one `offline-pipeline` run hosts the `data-etl-coordinator` subflow, which dispatches five `data-etl-worker` runs (`shards=5 succeeded=5`)](assets/3_3_1_prefect_backfill.png)
 
 **Check:** confirm the backfill actually landed in the cloud database:
 
@@ -212,12 +221,16 @@ After the flow successfully completes, within Prefect Cloud's flow tab, you shou
 make memory-check-db  # lists databases + collection counts
 ```
 
-Outputs something like this:
+Outputs:
 
 ```text
-tree.documents: 10242 docs
-tree.sessions: 1 docs
-tree.users: 1 docs
+Checking MongoDB connectivity: mongodb+srv://tree.bxu1mim.mongodb.net (user=tree)
+Ping OK.
+Databases: tree, admin, local
+  tree.documents: 10226 docs
+  ...
+  tree.sessions: 1 docs
+  tree.users: 1 docs
 ```
 
 A non-zero `users` and `documents` count means the user was successfully created and the pipelines wrote to Atlas, not to your local Docker instance.
