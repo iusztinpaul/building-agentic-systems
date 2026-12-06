@@ -211,6 +211,10 @@ def is_opik_configured() -> bool:
     return bool(settings.opik_api_key.get_secret_value())
 
 
+if not is_opik_configured():
+    opik.set_tracing_active(False)
+
+
 def track_genai_client(client: Any) -> Any:
     """Wrap a google-genai ``Client`` with Opik's genai integration, fail-open.
 

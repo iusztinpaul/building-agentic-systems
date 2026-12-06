@@ -23,7 +23,7 @@ import { type HookConfig, loadHooks } from "./hooks/config";
 import { runMatchingHooks } from "./hooks/runner";
 import { mcpServersToTools } from "./mcp/adapter";
 import { type McpServer, connectMcpServer } from "./mcp/client";
-import { findMcpConfig, loadMcpConfig, resolveSpawn } from "./mcp/config";
+import { findMcpConfig, isStdioServer, loadMcpConfig, resolveSpawn } from "./mcp/config";
 import type { Message } from "./messages";
 import { newSessionId, sessionPath, sessionsDirFor } from "./session/paths";
 import { findMostRecent, listSessions, loadSession } from "./session/resume";
@@ -113,7 +113,7 @@ async function bootMcpServers(cwd: string, skip: boolean): Promise<Map<string, M
 
   const config = loadMcpConfig(configPath);
   const configDir = dirname(configPath);
-  const entries = Object.entries(config.mcpServers ?? {});
+  const entries = Object.entries(config.mcpServers ?? {}).filter(([, cfg]) => isStdioServer(cfg));
   if (entries.length === 0) return servers;
 
   // Each server independent — one failure doesn't block the rest.

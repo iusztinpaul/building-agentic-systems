@@ -16,7 +16,7 @@ endif
 include $(ENV_FILE)
 export
 
-.PHONY: help docker-secret-perms env-prod env-local env-status env-reload-infra generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
+.PHONY: help docker-secret-perms env-prod env-local env-status generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
 
 # --- Utilities ---
 

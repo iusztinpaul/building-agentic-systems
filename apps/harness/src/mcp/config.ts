@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 // Only the fields the harness needs to spawn a stdio MCP server are modeled.
 
 export interface McpServerConfig {
-  command: string;
+  type?: string;
+  url?: string;
+  command?: string;
   args?: string[];
   env?: Record<string, string>;
 }
@@ -44,15 +46,37 @@ export interface McpSpawn {
   cwd: string;
 }
 
+/** True for servers the harness can spawn; remote (http/sse) entries are skipped. */
+export function isStdioServer(cfg: McpServerConfig): boolean {
+  return Boolean(cfg.command) && (cfg.type === undefined || cfg.type === "stdio");
+}
+
+/** Expands `${VAR}` and `${VAR:-default}` against `env`, like Claude Code does for .mcp.json. */
+export function expandEnvVars(value: string, env: Record<string, string>): string {
+  return value.replace(
+    /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g,
+    (_match, name: string, fallback: string | undefined) => {
+      const current = env[name];
+      if (current !== undefined && current !== "") return current;
+      return fallback ?? "";
+    },
+  );
+}
+
 export function resolveSpawn(cfg: McpServerConfig, configDir: string): McpSpawn {
+  if (!cfg.command) throw new Error("only stdio servers with a command can be spawned");
   const processEnv: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (typeof v === "string") processEnv[k] = v;
   }
+  const serverEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(cfg.env ?? {})) {
+    serverEnv[k] = expandEnvVars(v, processEnv);
+  }
   return {
     command: cfg.command,
-    args: cfg.args ?? [],
-    env: { ...processEnv, ...(cfg.env ?? {}) },
+    args: (cfg.args ?? []).map((a) => expandEnvVars(a, processEnv)),
+    env: { ...processEnv, ...serverEnv },
     cwd: configDir,
   };
 }
