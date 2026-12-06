@@ -6,7 +6,7 @@ A quick note on what it takes to deploy the Tree FastMCP server to Prefect Horiz
 
 Each step depends on the previous one at boot time, except the sign-up: the server resolves the user per request, so a missing sign-up shows up at the first request, not at boot.
 
-1. **MongoDB Atlas** (`make memory-atlas-up`). Allow-list Horizon's egress IPs through `ATLAS_ACCESS_CIDRS`, or the server can't reach the cluster.
+1. **MongoDB Atlas** (`make memory-atlas-up`). Horizon publishes no static egress IPs and M0 supports no private endpoints, so add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` and re-run `atlas-up`, or the server can't reach the cluster. The database is then protected by SCRAM auth and TLS only.
 2. **User sign-up** (`make memory-signup USER_IDENTIFIER=<email> NAME="<name>"`). The identifier must be the user's Horizon account email; a missing sign-up surfaces at the first request as `configuration_error`.
 3. **Prefect Cloud pipelines** (`make memory-deploy-prefect-setup-up`, then one indexing run). The indexing run creates the Atlas Search indexes. The MCP server only queries them, so search returns nothing until this run has happened.
 4. **Horizon.** Connect the GitHub repo and set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`. Every push to `main` redeploys, and every PR gets a preview deployment.

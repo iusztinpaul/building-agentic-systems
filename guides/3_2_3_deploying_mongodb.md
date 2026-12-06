@@ -69,7 +69,7 @@ Altogether, this is what `.env.prod` needs before the first run (start from `cp 
 | `MONGO_SCHEME=mongodb+srv` | Required to reach Atlas (TLS implied) |
 | `MONGO_HOST` | The cluster hostname â€” unknown until the cluster is up, so leave it empty for now |
 | `MONGO_CONNECTION_STRING` | Comment out the local line and uncomment the `mongodb+srv` one below it |
-| `ATLAS_ACCESS_CIDRS` | *Optional*, comma-separated extra CIDRs for the project access list |
+| `ATLAS_ACCESS_CIDRS` | Your terminal's IP as `<ip>/32` (`curl -s https://checkip.amazonaws.com`), so `make memory-*` commands reach the cluster from your machine |
 
 If `.envrc` has never been approved, run `direnv allow` once.
 
@@ -144,7 +144,7 @@ If `sample_mflix` shows up, drop it from the Atlas console (**Data Explorer** â†
 
 **Rotating the database password is not idempotent.** The user-creation call treats HTTP 409 as success, so changing `MONGO_INITDB_ROOT_PASSWORD` and re-running `atlas-up` leaves the Atlas user on the old password, silently. Rotate in the Atlas UI, then update `.env.prod`. Locally, `MONGO_INITDB_ROOT_*` only apply on the first init of an empty data directory.
 
-**`0.0.0.0/0` is always on the project access list.** It's hardcoded because Prefect's managed runner has an unpinnable egress IP. Anything in `ATLAS_ACCESS_CIDRS` is added on top; it never narrows this. The database stays protected by SCRAM auth and TLS only.
+**The project access list holds Prefect's managed egress IPs plus `ATLAS_ACCESS_CIDRS`.** Prefect [publishes six static IPs](https://www.prefect.io/docs/v3/how-to-guides/deployment_infra/managed) for its managed work pools, so the script always adds them. Changing networks (new Wi-Fi, VPN) changes your IP: update `ATLAS_ACCESS_CIDRS` and re-run `make memory-atlas-up`, or `make memory-check-db` times out.
 
 **Don't point the test suite at Atlas.** M0 caps the number of Atlas Search (FTS) indexes, so index-creating tests fail with *"The maximum number of FTS indexes has been reached for this instance size"*. Run tests on `make env-local`.
 

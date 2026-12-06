@@ -25,7 +25,7 @@ _spec.loader.exec_module(_module)
 
 ClusterSpec = _module.ClusterSpec
 _access_cidrs = _module._access_cidrs
-HORIZON_EGRESS_CIDR = _module.HORIZON_EGRESS_CIDR
+PREFECT_MANAGED_EGRESS_CIDRS = _module.PREFECT_MANAGED_EGRESS_CIDRS
 
 
 def test_free_tier_region_config_is_tenant_backed() -> None:
@@ -70,26 +70,24 @@ def test_create_body_is_a_replicaset_with_one_region_config() -> None:
     assert region_configs[0]["providerName"] == "TENANT"
 
 
-def test_access_cidrs_always_includes_horizon_egress(monkeypatch) -> None:
-    # Arrange — no operator-supplied CIDRs.
+def test_access_cidrs_defaults_to_prefect_managed_egress(monkeypatch) -> None:
     monkeypatch.delenv("ATLAS_ACCESS_CIDRS", raising=False)
 
     cidrs = _access_cidrs()
 
-    # Assert — the cloud MCP runner's open CIDR is always allow-listed.
-    assert cidrs == (HORIZON_EGRESS_CIDR,)
+    assert cidrs == PREFECT_MANAGED_EGRESS_CIDRS
+    assert "0.0.0.0/0" not in cidrs
 
 
 def test_access_cidrs_appends_and_dedupes_env_cidrs(monkeypatch) -> None:
-    # Arrange — env supplies extra CIDRs, one duplicating the Horizon default.
     monkeypatch.setenv(
-        "ATLAS_ACCESS_CIDRS", f"10.0.0.0/8, {HORIZON_EGRESS_CIDR} ,1.2.3.4/32"
+        "ATLAS_ACCESS_CIDRS",
+        f"0.0.0.0/0, {PREFECT_MANAGED_EGRESS_CIDRS[0]} ,1.2.3.4/32,1.2.3.4/32",
     )
 
     cidrs = _access_cidrs()
 
-    # Assert — Horizon first, env extras appended in order, no duplicate.
-    assert cidrs == (HORIZON_EGRESS_CIDR, "10.0.0.0/8", "1.2.3.4/32")
+    assert cidrs == (*PREFECT_MANAGED_EGRESS_CIDRS, "0.0.0.0/0", "1.2.3.4/32")
 
 
 def test_db_user_body_grants_read_write_on_admin() -> None:
