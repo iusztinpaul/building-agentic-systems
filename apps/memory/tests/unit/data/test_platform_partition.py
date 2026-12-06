@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from tree.config.sources import (
     HuggingFaceDatasetSource,
+    LocalFileSource,
     SourceEntry,
     SubstackArticleSource,
     SubstackRssSource,
@@ -30,6 +31,7 @@ def _platform_of(entry: SourceEntry) -> str:
         "substack_article": "substack",
         "youtube_rss": "youtube",
         "youtube_video": "youtube",
+        "local_file": "local_file",
         "web": "custom",
         "huggingface_dataset": "huggingface",
     }[entry.type]
@@ -213,3 +215,18 @@ def test_partition_is_deterministic_and_order_stable() -> None:
     assert [[e.model_dump() for e in s] for s in first] == [
         [e.model_dump() for e in s] for s in second
     ]
+
+
+def test_local_files_get_their_own_shard_before_web() -> None:
+    """``local_file`` entries form one homogeneous shard, ordered before ``custom``."""
+
+    sources: list[SourceEntry] = [
+        WebSource(uri="https://d.example/page"),
+        LocalFileSource(uri="data/notes/a.md"),
+        LocalFileSource(uri="/abs/b.md"),
+    ]
+
+    shards = _partition_sources_by_platform(sources)
+
+    assert [_platform_of(shard[0]) for shard in shards] == ["local_file", "custom"]
+    assert [e.uri for e in shards[0]] == ["data/notes/a.md", "/abs/b.md"]

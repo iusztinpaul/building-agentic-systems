@@ -221,6 +221,21 @@ scrape-web: # On-demand scrape of one or more URLs via Bright Data Web Unlocker 
 		$(if $(MAX_CHARS),--max-chars $(MAX_CHARS),) \
 		$(if $(TIMEOUT),--timeout $(TIMEOUT),)
 
+# MEMORY_MODE=both runs rag, then graphrag (two processes: the mode is fixed at
+# import); the second pass starts from the first pass's documents, so nothing is scraped twice.
+verify: # END-TO-END VERIFIER over the pinned corpus (sources/end_to_end.yaml) in an isolated stack: its own Prefect server, the tree_verify DB, the verify@tree.local user, the tree-memory-verify Opik project. Logs a pass/warn/fail table per module + cost + latency; exit 1 on any fail. MODULES=data,memory,storage,retrieval,mcp,orchestration[,clustering] (default: all but clustering). MEMORY_MODE=rag|graphrag|both (default: memory.mode in YAML). REUSE=yes re-checks tree_verify without dispatching. FROM_DOCUMENTS=yes keeps the stored documents and skips the data phase.
+	@modes="$(if $(filter both,$(MEMORY_MODE)),rag graphrag,$(MEMORY_MODE))"; \
+	from_docs="$(if $(filter yes,$(FROM_DOCUMENTS)),--from-documents,)"; status=0; \
+	for m in $${modes:-default}; do \
+		if [ "$$m" = default ]; then mode_env=""; else mode_env="TREE_MEMORY__MODE=$$m"; fi; \
+		env $$mode_env uv run python scripts/verify.py --env-target "$(if $(filter prod,$(ENV_TARGET)),prod,local)" $(if $(MODULES),--modules "$(MODULES)",) $(if $(filter yes,$(REUSE)),--reuse,) $$from_docs || status=1; \
+		from_docs="--from-documents"; \
+	done; \
+	exit $$status
+
+verify-scope: # Print the memory-verify modules a change needs, from the files changed since BASE (default: origin/main). The labeled-PR E2E workflow uses the same mapping (verify.scope in default.yaml).
+	uv run python scripts/verify_scope.py --base "$(or $(BASE),origin/main)"
+
 # stdio reads TREE_USER_IDENTIFIER from .env (exported by this Makefile); over
 # HTTP the gateway (Horizon) or the client (local) sends horizon-actor-email.
 serve-mcp: # Serve the MCP server. Optional TRANSPORT=stdio|http|sse|streamable-http.

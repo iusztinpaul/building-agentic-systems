@@ -9,7 +9,11 @@ import logging
 from beanie import PydanticObjectId
 from prefect import flow
 
+from tree.config.settings import settings
+from tree.config.sources import LocalFileSource, resolve_local_file
+from tree.data.batch import gather_isolated
 from tree.data.file.file import load_file_document
+from tree.db import init_mongodb
 from tree.entities.documents import Document
 from tree.config.constants import TAGS_DATA_ONLINE
 from tree.observability import (
@@ -65,3 +69,49 @@ async def ingest_file(
         logger.info("Skipped duplicate file: %s", file_path)
 
     return result
+
+
+async def _ingest_local_file_one(
+    entry: LocalFileSource, user_id: PydanticObjectId
+) -> Document | None:
+    """Resolve, read and persist ONE local file; ``None`` for a duplicate.
+
+    Keys the Document on the RESOLVED absolute path (``file://<abs>``), so the
+    same file has one natural key however the source YAML spells its path.
+    """
+
+    path = resolve_local_file(entry.uri)
+    content = path.read_text(encoding="utf-8")
+    return await load_file_document(str(path), content, user_id)
+
+
+@flow(
+    name="ingest-local-file-batch-etl",
+    log_prints=True,
+    retries=2,
+    retry_delay_seconds=5,
+)
+async def ingest_local_file_batch(
+    entries: list[LocalFileSource], user_id: PydanticObjectId
+) -> list[Document]:
+    """Offline-dispatch adapter for ``local_file`` sources (ADR-003, task 202).
+
+    Unlike :func:`ingest_file` (the online/MCP path, where the CALLER reads the
+    file because the flow may run elsewhere), the offline worker reads the file
+    itself: a ``local_file`` source names a path on the machine that serves the
+    workflows. A missing or unreadable file fails that one item, never the batch.
+
+    Tier F — free replay: local reads + idempotent Mongo writes (deduped on
+    ``(user_id, source_uri)``), so the flow retries as a whole and holds no tasks.
+    """
+
+    await init_mongodb(
+        settings.mongo.mongo_uri.get_secret_value(),
+        settings.mongo.mongo_initdb_database,
+    )
+
+    ingested, _failed = await gather_isolated(
+        entries, lambda entry: _ingest_local_file_one(entry, user_id)
+    )
+    logger.info("Ingested %d local files out of %d", len(ingested), len(entries))
+    return ingested
