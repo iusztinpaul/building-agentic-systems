@@ -377,3 +377,42 @@ verify:
       - search_web
       - visualize_memory_embeddings
       - visualize_memory_structure
+  scope:
+    - paths: ["*.md", "apps/memory/tests/*"]
+      modules: []
+    - paths:
+        - apps/memory/src/tree/verify/*
+        - apps/memory/scripts/verify*.py
+        - sources/end_to_end.yaml
+        - .github/workflows/e2e.yml
+      modules: ["*"]
+    - paths:
+        - apps/memory/src/tree/data/*
+        - apps/memory/src/tree/config/sources.py
+      modules: [data, memory]
+    - paths:
+        - apps/memory/src/tree/memory/rag/indexing.py
+        - apps/memory/src/tree/memory/rag/embedding.py
+        - apps/memory/src/tree/memory/embedding_text.py
+      modules: [storage, retrieval]
+    - paths:
+        - apps/memory/src/tree/memory/rag/search.py
+        - apps/memory/src/tree/memory/rag/retrieval.py
+        - apps/memory/src/tree/memory/graph/retrieval.py
+        - apps/memory/src/tree/memory/graph/kgquery.py
+        - apps/memory/src/tree/memory/graph/nl_query.py
+      modules: [retrieval, mcp]
+    - paths:
+        - apps/memory/src/tree/memory/clustering/*
+      modules: [clustering]
+    - paths:
+        - apps/memory/src/tree/mcp/*
+        - apps/memory/src/tree/memory/visualize/*
+        - apps/memory/scripts/serve_mcp.py
+      modules: [mcp]
+    - paths:
+        - apps/memory/src/tree/memory/*
+        - apps/memory/src/tree/entities/ontology*
+      modules: [memory, storage, retrieval]
+    - paths: ["apps/memory/*"]
+      modules: ["*"]

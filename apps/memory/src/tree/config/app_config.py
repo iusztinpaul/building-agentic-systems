@@ -1112,6 +1112,20 @@ class GoldenQuery(BaseModel):
     expect_uri: str = Field(min_length=1)
 
 
+class VerifyScopeRule(BaseModel):
+    """One path → modules mapping that picks what a labeled-PR E2E run checks.
+
+    ``paths`` are ``fnmatch`` globs on repo-relative paths (``*`` crosses
+    ``/``). Rules are tried in order and the FIRST match decides a file's
+    modules; ``["*"]`` means every default module, ``[]`` means none. Good:
+    ``apps/memory/src/tree/mcp/*`` → ``[mcp]``. Bad: a broad glob listed
+    before a narrower one — the narrow rule never matches.
+    """
+
+    paths: list[str] = Field(min_length=1)
+    modules: list[str]
+
+
 class VerifyConfig(BaseModel):
     """``make memory-verify`` — the end-to-end property verifier (task 202).
 
@@ -1129,6 +1143,8 @@ class VerifyConfig(BaseModel):
     * ``nonsense_query`` — must answer ``nothing_found``.
     * ``min_document_chars`` — a document shorter than this did not really ingest.
     * ``mcp_tools`` — the exact tool NAMES each memory mode registers.
+    * ``scope`` — the ordered path rules ``make memory-verify-scope`` and the
+      labeled-PR E2E workflow use to pick ``MODULES`` from a diff.
     """
 
     corpus: str = "sources/end_to_end.yaml"
@@ -1144,6 +1160,7 @@ class VerifyConfig(BaseModel):
     nonsense_query: str = "zzzq wamble frobnitz"
     min_document_chars: int = Field(default=200, ge=1)
     mcp_tools: dict[str, list[str]] = Field(default_factory=dict)
+    scope: list[VerifyScopeRule] = Field(default_factory=list)
 
 
 class AppConfig(BaseModel):

@@ -146,3 +146,10 @@ class ModuleSpec(BaseModel):
     needs_mcp: bool = False
     check: Callable[[Any, Checks], Awaitable[None]]
     mutate: Callable[[Any, Checks], Awaitable[None]] | None = None
+
+
+class Scope(BaseModel):
+    """The modules a change needs, and which rule decided each changed file."""
+
+    modules: list[str] = Field(default_factory=list)
+    reasons: dict[str, list[str]] = Field(default_factory=dict)

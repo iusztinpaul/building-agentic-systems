@@ -17,6 +17,7 @@ from tree.config.paths import TREE_WORKING_DIR
 from tree.config.settings import settings
 from tree.config.sources import load_sources
 from tree.db import MODE_BOUND_COLLECTIONS, init_mongodb
+from tree.entities.documents import Document, SourceType
 from tree.entities.users import User, find_user_by_identifier, normalize_identifier
 from tree.verify.bootstrap import isolation_env
 from tree.verify.context import VerifyContext
@@ -98,7 +99,7 @@ async def verify(
     *,
     module_names: list[str] | None,
     reuse: bool,
-    keep_documents: bool,
+    from_documents: bool,
     env_target: str,
 ) -> RunReport:
     cfg = app_config.verify
@@ -125,7 +126,7 @@ async def verify(
         return report
 
     if not reuse:
-        await _reset(client, keep_documents=keep_documents)
+        await _reset(client, keep_documents=from_documents)
     user = await _ensure_user()
     assert user.id is not None
     ctx = VerifyContext(
@@ -137,9 +138,19 @@ async def verify(
         run_dir=run_dir,
         started_at=started,
         reuse=reuse,
-        keep_documents=keep_documents,
+        from_documents=from_documents,
     )
     phases = needed_phases(modules)
+    reused: set[Phase] = set()
+    if from_documents and Phase.DATA in phases:
+        stored = await Document.find(
+            {"user_id": user.id, "source_type": {"$ne": SourceType.LATENT}}
+        ).count()
+        if stored:
+            reused.add(Phase.DATA)
+            logger.info("FROM_DOCUMENTS: reusing %d stored documents", stored)
+        else:
+            logger.warning("FROM_DOCUMENTS: no stored documents; running data")
     stack = Stack(run_dir, child_env(isolation_env(mode)))
     try:
         api_url = await stack.start_prefect()
@@ -151,12 +162,14 @@ async def verify(
                 ctx.mcp_url = await stack.start_mcp()
 
             if reuse:
-                ctx.phases = {p: PhaseRun(phase=p, state=REUSED_STATE) for p in phases}
-            elif phases:
+                reused = set(phases)
+            ctx.phases = {p: PhaseRun(phase=p, state=REUSED_STATE) for p in reused}
+            to_run = phases - reused
+            if to_run:
                 _state, _since, records = await run_offline(
-                    ctx.user_id, cfg.corpus, phases
+                    ctx.user_id, cfg.corpus, to_run
                 )
-                ctx.phases = phase_runs(records, phases)
+                ctx.phases |= phase_runs(records, to_run)
             ctx.metrics.phase_latency_s = {
                 p.value: run.duration_s
                 for p, run in sorted(ctx.phases.items())

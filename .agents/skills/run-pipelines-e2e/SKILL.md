@@ -12,22 +12,14 @@ make memory-verify                              # rag (the YAML default), every 
 make memory-verify MEMORY_MODE=both             # rag, then graphrag — before any PR touching memory
 make memory-verify MODULES=data,storage         # only what you touched (the pipeline runs only the phases they need)
 make memory-verify REUSE=yes MODULES=retrieval  # dispatch nothing; re-check what tree_verify holds
+make memory-verify FROM_DOCUMENTS=yes MODULES=memory  # skip the data phase; start from the stored documents
 make memory-verify MODULES=clustering           # opt-in: not in the default set
+make memory-verify-scope                        # the modules your branch's diff needs (BASE=origin/main)
 ```
 
 It ingests the pinned corpus `sources/end_to_end.yaml` into its own `tree_verify` database (user `verify@tree.local`, Opik project `tree-memory-verify`) on a private Prefect server it starts and stops itself, so it never touches `tree`, your serve process or the Docker worker. Exit 0 = `RESULT: PASS`. It prints a per-module table, every FAIL/WARN with its reason, phase latency, query p50 and cost by model; the full record is `apps/memory/.tree/verify/<stamp>-<mode>/report.json` next to the `serve.log`, `mcp.log` and `prefect-server.log` of that run — read those first when a phase fails.
 
-Pick `MODULES` by the code you changed:
-
-| Module | Covers |
-|---|---|
-| `data` | `tree/data/**`, `config/sources.py` |
-| `memory` | `tree/memory/rag/**` (chunk, load), `tree/memory/graph/**` (extraction), `entities/ontology` |
-| `storage` | `tree/memory/rag/indexing.py`, embeddings, index definitions |
-| `retrieval` | `tree/memory/rag/search.py`, `tree/memory/graph/kgquery.py`, rerank |
-| `mcp` | `tree/mcp/**`, `scripts/serve_mcp.py` |
-| `orchestration` | `tree/orchestrator.py`, `tree/flow_runs.py`, offline/online pipelines |
-| `clustering` | `tree/memory/clustering/**` |
+Pick `MODULES` with `make memory-verify-scope`: it maps your diff through the ordered path rules in `verify.scope` (`apps/memory/src/tree/config/default.yaml`). On GitHub, the `e2e` PR label runs the same scope with `MEMORY_MODE=both` (`.github/workflows/e2e.yml`); a PR with no memory-app change verifies nothing. When you add a module or move code, update `verify.scope` in the same commit.
 
 A WARN does not fail the run (latency over budget, no Opik cost). A FAIL on `data: ingested: …` with a `ProxyError: 403` in `serve.log` is the sandbox network, not the code: the host must be allowed in the environment.
 

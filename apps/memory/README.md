@@ -117,7 +117,7 @@ The driver is [`scripts/modal_model.py`](scripts/modal_model.py). It tries a Mod
 
 ## Testing
 
-Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite. `make memory-verify` runs the real pipelines, retrieval and MCP server end to end over the pinned corpus [`sources/end_to_end.yaml`](../../sources/end_to_end.yaml) in an isolated `tree_verify` database, and prints a pass/fail table with latency and cost (`MEMORY_MODE=both`, `MODULES=data,storage`, `REUSE=yes`).
+Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite. `make memory-verify` runs the real pipelines, retrieval and MCP server end to end over the pinned corpus [`sources/end_to_end.yaml`](../../sources/end_to_end.yaml) in an isolated `tree_verify` database, and prints a pass/fail table with latency and cost (`MEMORY_MODE=both`, `MODULES=data,storage`, `REUSE=yes`, `FROM_DOCUMENTS=yes`). On a PR, the `e2e` label runs it in CI on the modules the diff touches (`make memory-verify-scope`); the workflow needs the `VOYAGE_API_KEY`, `GOOGLE_API_KEY`, `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` and `OPIK_API_KEY` repository secrets.
 
 ## Layout
 

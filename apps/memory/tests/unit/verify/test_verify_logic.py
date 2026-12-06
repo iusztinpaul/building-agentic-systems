@@ -287,3 +287,70 @@ class TestPreflight:
 
         assert checks.failed
         assert client.mock_calls == []
+
+
+class TestScope:
+    def test_memory_only_change_checks_memory_and_its_consumers(self) -> None:
+        from tree.verify.scope import resolve_scope
+
+        scope = resolve_scope(["apps/memory/src/tree/memory/rag/chunking.py"])
+
+        assert scope.modules == ["memory", "storage", "retrieval", "orchestration"]
+
+    def test_narrow_rule_wins_over_the_broad_one_below_it(self) -> None:
+        from tree.verify.scope import resolve_scope
+
+        scope = resolve_scope(["apps/memory/src/tree/memory/rag/search.py"])
+
+        assert scope.modules == ["retrieval", "mcp", "orchestration"]
+
+    def test_docs_tests_and_other_apps_need_nothing(self) -> None:
+        from tree.verify.scope import resolve_scope
+
+        scope = resolve_scope(
+            [
+                "apps/memory/README.md",
+                "apps/memory/tests/unit/verify/test_verify_logic.py",
+                "apps/harness/src/index.ts",
+            ]
+        )
+
+        assert scope.modules == []
+
+    def test_unmapped_memory_app_file_falls_back_to_every_default_module(
+        self,
+    ) -> None:
+        from tree.verify.scope import resolve_scope
+
+        scope = resolve_scope(["apps/memory/pyproject.toml"])
+
+        assert scope.modules == [s.name for s in select_modules(None)]
+
+    def test_scopes_union_across_files(self) -> None:
+        from tree.verify.scope import resolve_scope
+
+        scope = resolve_scope(
+            [
+                "apps/memory/src/tree/data/web/web_pipeline.py",
+                "apps/memory/src/tree/memory/clustering/core.py",
+            ]
+        )
+
+        assert scope.modules == ["data", "memory", "clustering", "orchestration"]
+
+    def test_unknown_module_in_a_rule_is_rejected(self) -> None:
+        from tree.config.app_config import VerifyScopeRule
+        from tree.verify.scope import resolve_scope
+
+        rules = [VerifyScopeRule(paths=["a/*"], modules=["chunking"])]
+
+        with pytest.raises(ValueError, match="unknown module"):
+            resolve_scope(["a/b.py"], rules)
+
+    def test_every_configured_rule_names_known_modules(self) -> None:
+        from tree.config.app_config import app_config
+
+        names = set(MODULE_NAMES) | {"*"}
+
+        for rule in app_config.verify.scope:
+            assert set(rule.modules) <= names, rule

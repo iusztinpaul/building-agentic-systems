@@ -56,7 +56,7 @@ class VerifyContext(BaseModel):
     run_dir: Path
     started_at: datetime
     reuse: bool = False
-    keep_documents: bool = False
+    from_documents: bool = False
     phases: dict[Phase, PhaseRun] = Field(default_factory=dict)
     mcp_url: str | None = None
     metrics: Metrics = Field(default_factory=Metrics)

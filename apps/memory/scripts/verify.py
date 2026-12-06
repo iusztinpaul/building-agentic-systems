@@ -11,6 +11,7 @@ Usage:
     make memory-verify MODULES=data,storage
     make memory-verify MEMORY_MODE=both
     make memory-verify REUSE=yes MODULES=retrieval
+    make memory-verify FROM_DOCUMENTS=yes MODULES=memory
 """
 
 import asyncio
@@ -42,20 +43,21 @@ from tree.verify.runner import verify  # noqa: E402
     "--reuse", is_flag=True, help="Dispatch nothing; re-check what tree_verify holds."
 )
 @click.option(
-    "--keep-documents",
+    "--from-documents",
     is_flag=True,
-    help="Keep `documents` across the reset (MEMORY_MODE=both's second pass).",
+    help="Keep the stored documents and skip the data phase (falls back to "
+    "running it when none are stored).",
 )
 @click.option("--env-target", type=click.Choice(["local", "prod"]), default="local")
 def main(
-    modules: str | None, reuse: bool, keep_documents: bool, env_target: str
+    modules: str | None, reuse: bool, from_documents: bool, env_target: str
 ) -> None:
     names = [m.strip() for m in modules.split(",") if m.strip()] if modules else None
     report = asyncio.run(
         verify(
             module_names=names,
             reuse=reuse,
-            keep_documents=keep_documents,
+            from_documents=from_documents,
             env_target=env_target,
         )
     )
