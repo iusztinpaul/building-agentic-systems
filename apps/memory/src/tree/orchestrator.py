@@ -24,6 +24,9 @@ user). Trigger a deployment with, e.g.::
         -p user_id=507f1f77bcf86cd799439011
 """
 
+import contextlib
+import io
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,6 +48,8 @@ from tree.config.constants import (
     TAG_MEMORY_PIPELINE,
 )
 from tree.observability import configure_opik
+
+logger = logging.getLogger(__name__)
 
 # Prefect Cloud managed-pool defaults (provisioned by deploy/prefect_pipelines_setup.py).
 GIT_URL = "https://github.com/iusztinpaul/building-agentic-systems.git"
@@ -295,16 +300,19 @@ def deploy_cloud_pipelines(
     deployment_ids: list[str] = []
     for spec in _active_deployment_specs(groups):
         flow = spec.flow.from_source(source=source, entrypoint=spec.entrypoint)
-        deployment_id = flow.deploy(
-            name=spec.name,
-            work_pool_name=work_pool_name,
-            tags=spec.tags,
-            schedules=spec.schedules(),
-            job_variables=job_variables,
-            build=False,
-            push=False,
-            ignore_warnings=True,
-        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            deployment_id = flow.deploy(
+                name=spec.name,
+                work_pool_name=work_pool_name,
+                tags=spec.tags,
+                schedules=spec.schedules(),
+                job_variables=job_variables,
+                build=False,
+                push=False,
+                ignore_warnings=True,
+                print_next_steps=False,
+            )
+        logger.info("Deployed %s to %s", spec.name, work_pool_name)
         deployment_ids.append(str(deployment_id))
     return deployment_ids
 

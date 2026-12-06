@@ -254,7 +254,7 @@ class TestAfterInsertHook:
     async def test_rag_mode_writes_nothing(self, mocker, monkeypatch, caplog) -> None:
         monkeypatch.setattr(app_config.memory, "mode", "rag")
 
-        with caplog.at_level(logging.INFO, logger="tree.entities.users"):
+        with caplog.at_level(logging.DEBUG, logger="tree.entities.users"):
             user, fake_collection = await self._run_hook(
                 mocker, identifier="rag@example.com", attributes={"name": "Rag"}
             )
@@ -266,7 +266,7 @@ class TestAfterInsertHook:
             if record.name == "tree.entities.users"
         ] == [
             f"Self-person node skipped for user_id={user.id}: memory.mode=rag "
-            "writes document + chunk rows only (ADR-006)"
+            "writes document + chunk rows only"
         ]
 
 

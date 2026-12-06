@@ -6,7 +6,9 @@ The data pipeline from Chapter 2 needed nothing beyond Docker. The memory pipeli
 
 ## 1. Get a Voyage API Key From MongoDB Atlas
 
-Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 2. In your Atlas project, select **AI Models** in the navigation bar, click create, name the key, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
+Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 2. In your Atlas project, select **AI Model APIs** in the navigation bar, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
+
+![Creating the `tree-voyage` model API key in Atlas](assets/5_2_1_atlas_voyage_key.png)
 
 Add it to your `.env` (and `.env.prod` if you also run in the cloud):
 
@@ -75,7 +77,7 @@ PREFECT_API_URL=http://127.0.0.1:4200/api \
 make memory-deploy-prefect-setup-up
 ```
 
-For reference, with Tier 1 limits and 4 extraction shards on Prefect Cloud, the memory pipeline processed the 10,022 backfill documents in about 8 minutes, embedding 15,212 child chunks. On the free tier, the 10K tokens/minute cap alone would stretch those ~3M tokens over about 5 hours.
+For reference, with Tier 1 limits and 4 extraction shards on Prefect Cloud, the memory pipeline processed the 10,022 backfill documents in about 8 minutes, embedding 15,276 child chunks. On the free tier, the 10K tokens/minute cap alone would stretch those ~3M tokens over about 5 hours.
 
 **Alternative: host your own embedding model.** If you prefer not to add a payment method, you can serve an open-source embedding model on Modal instead. We cover it in [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
 
@@ -106,7 +108,7 @@ make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 
 Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
 
-To confirm the memory landed, run `make memory-check-db`. After the backfill, the `memory` collection should hold one row per document, parent chunk, and child chunk (35,270 rows in our run).
+To confirm the memory landed, run `make memory-check-db`. After the backfill, the `memory` collection should hold one row per document, parent chunk, and child chunk (35,402 rows in our run).
 
 ## 5. Visualizing the Memory
 
@@ -136,6 +138,8 @@ To see how the memory is organized instead (each document, its parent chunks, an
 make memory-visualize-structure
 make memory-visualize-structure QUERY="How does memory for AI agents work?"
 ```
+
+![The structure view narrowed to the query "How does memory for AI agents work?": the matching documents, their parent chunks, and the child chunks that hit.](assets/5_2_1_memory_structure.png)
 
 ## 6. Querying the Memory
 

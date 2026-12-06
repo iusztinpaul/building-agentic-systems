@@ -457,3 +457,39 @@ class TestTrackedSpanDecorator:
         # Assert — body ran, SDK untouched.
         assert result == 6
         start.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("api_key", "expected"),
+    [("", "False"), ("fake-key", "True")],
+    ids=["no-key-disables-tracing", "key-keeps-tracing"],
+)
+def test_import_disables_sdk_tracing_only_without_key(
+    api_key: str, expected: str
+) -> None:
+    """Importing the seam turns Opik's own tracing off when no key is set.
+
+    Without it, a bare ``opik.track`` call still logs "Started logging traces"
+    and ships traces that the backend rejects with a 401.
+    """
+
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPIK_")}
+    env["OPIK_API_KEY"] = api_key
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import tree.observability, opik; print(opik.is_tracing_active())",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert result.stdout.strip().splitlines()[-1] == expected

@@ -19,7 +19,7 @@ Within Prefect's dashboard, Runs tab, accessible at http://127.0.0.1:4200/dashbo
 
 ![Figure 2.10 The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 
-On the database side, for a quick check, you can run `make memory-check-db`, which checks your connectivity and lists the number of documents in all your collections, such as `tree.documents: 227 docs`. Having 227 documents, instead of 10, makes sense because of the latent type ingesting references found within the Substack articles.
+On the database side, for a quick check, you can run `make memory-check-db`, which checks your connectivity and lists the number of documents in all your collections, such as `tree.documents: 214 docs`. Having 214 documents, instead of 10, makes sense because of the latent type ingesting references found within the Substack articles.
 
 Still, for future steps, we recommend using either their [mongosh CLI](https://www.mongodb.com/try/download/shell) coupled with a coding agent like Claude Code or Codex or their [MongoDB Compass GUI](https://www.mongodb.com/try/download/compass) when manually inspecting the data. You can connect to the database using this connection string:
 

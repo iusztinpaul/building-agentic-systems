@@ -23,12 +23,16 @@ Create an account at [Modal](https://modal.com/) and log in the CLI, once:
 uv --directory apps/memory run modal setup
 ```
 
-Next, within Modal's dashboard, go to **Settings → Proxy Auth Tokens**, create a token, and add both halves to your `.env`:
+Next, within Modal's dashboard, go to **Settings → Proxy tokens**, create a token named `tree-modal`, and add both halves to your `.env`:
 
 ```bash
 MODAL_PROXY_TOKEN_ID=wk-...
 MODAL_PROXY_TOKEN_SECRET=ws-...
 ```
+
+A new token accepts no environment, so open it, go to **Environments**, and turn on `main` (or the environment you deploy to). Otherwise the deploy fails with *"The token must have access to this environment"*.
+
+![Turning on the `main` environment for the `tree-modal` proxy token](assets/5_2_4_modal_proxy_token_environments.png)
 
 The CLI login authorizes the deployment, while the proxy token authenticates every request to the model. For a gated or private Hugging Face model, also set `HF_TOKEN`.
 
@@ -105,7 +109,7 @@ Then deploy and test it with the same commands from step 2. Modal has the 8B mod
 
 **Preview a deploy with `DRY_RUN=yes`.** `make memory-deploy-model MODEL=<repo_id> DRY_RUN=yes` prints the `modal` command it would run and exits without deploying anything.
 
-**A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 2m15s in our run. The test command waits for it, for up to 30 minutes.
+**A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 1m53s in our run. The test command waits for it, for up to 30 minutes.
 
 **A cold model has `modal.warmup_deadline_s` to boot.** That is 600 seconds by default. A first deploy that downloads tens of GB of weights can take longer, so raise it for one command with `make memory-deploy-model-test MODEL=<repo_id> TREE_MODAL__WARMUP_DEADLINE_S=1200`.
 

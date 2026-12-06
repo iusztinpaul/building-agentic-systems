@@ -155,7 +155,7 @@ def configure_opik() -> None:
 
     api_key = settings.opik_api_key.get_secret_value()
     if not api_key:
-        logger.warning(
+        logger.debug(
             "OPIK_API_KEY is not set — Opik observability disabled. "
             "Set OPIK_API_KEY to enable cost tracking and retrieval threads."
         )
@@ -209,6 +209,10 @@ def is_opik_configured() -> bool:
     if _tracking_disabled():
         return False
     return bool(settings.opik_api_key.get_secret_value())
+
+
+if not is_opik_configured():
+    opik.set_tracing_active(False)
 
 
 def track_genai_client(client: Any) -> Any:
