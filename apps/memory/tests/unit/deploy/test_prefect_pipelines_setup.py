@@ -206,6 +206,7 @@ class TestSeedConfigStores:
         import click
 
         monkeypatch.delenv("GITHUB_PAT", raising=False)
+        mocker.patch.object(_setup, "_placeholder_env_vars", return_value=[])
         mocker.patch.object(_setup, "Secret")
         mocker.patch.object(_setup, "Variable")
 
