@@ -125,9 +125,9 @@ make memory-check-db      # connects with your .env.prod credentials; exits non-
 
 `state=IDLE` means the cluster is provisioned and healthy (`CREATING` means Atlas is still working). A passing `check-db` proves the `MONGO_HOST` and credentials in `.env.prod` are correct by actually connecting.
 
-As with the local setup, you can use MongoDB Compass GUI or mongosh CLI to look around the database by using the connection string from the `make memory-atlas-status` command.
+As with the local setup, you can use MongoDB Compass GUI or mongosh CLI to look around the database by using the connection string from the `make memory-atlas-status` command. The Atlas console's **Data Explorer** (**Browse Collections** on the cluster) needs no connection string at all.
 
-![The database visualized in MongoDB Compass](assets/3_2_3_mongodb_compass.png)
+![The `tree` database in the Atlas Data Explorer, here after the backfill from Deploying Prefect](assets/3_2_3_atlas_data_explorer.png)
 
 **Final step: check for the `sample_mflix` database.** The Atlas console offers to load MongoDB's sample datasets (the **Load sample dataset** banner above). Skip it: `sample_mflix` alone takes about 128 MB on disk, a quarter of M0's 512 MB cap, and pushes a full backfill over the cap. List the databases:
 

@@ -109,7 +109,7 @@ Then deploy and test it with the same commands from step 2. Modal has the 8B mod
 
 **Preview a deploy with `DRY_RUN=yes`.** `make memory-deploy-model MODEL=<repo_id> DRY_RUN=yes` prints the `modal` command it would run and exits without deploying anything.
 
-**A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 2m15s in our run. The test command waits for it, for up to 30 minutes.
+**A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 1m53s in our run. The test command waits for it, for up to 30 minutes.
 
 **A cold model has `modal.warmup_deadline_s` to boot.** That is 600 seconds by default. A first deploy that downloads tens of GB of weights can take longer, so raise it for one command with `make memory-deploy-model-test MODEL=<repo_id> TREE_MODAL__WARMUP_DEADLINE_S=1200`.
 
