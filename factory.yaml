@@ -6,7 +6,11 @@ kind: Factory
 metadata:
   name: factory
 mode: cloud
-framework: { version: "0.3.0", digest: "sha256:5974327ab37adad1ac164a83e2a50e425548d7e4b19d808b0183caf24df2f9cd" }
+framework:
+  {
+    version: "0.3.0",
+    digest: "sha256:5974327ab37adad1ac164a83e2a50e425548d7e4b19d808b0183caf24df2f9cd",
+  }
 # framework (optional): the Architech release the cloud factory runs. latest (what an absent key
 # reads as), an exact X.Y.Z, or the { version, digest } pin push writes when the file names none.
 # framework: latest
