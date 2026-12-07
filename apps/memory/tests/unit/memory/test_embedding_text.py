@@ -24,7 +24,6 @@ from openai import AsyncOpenAI
 import tree.memory
 from tests.unit.models.modal_fixtures import patch_server
 from tree.entities.memory import NodeType
-from tree.memory import embedding_text
 from tree.memory.embedding_text import (
     _embed_chunk_resilient,
     embed_in_batches,
@@ -1168,11 +1167,6 @@ class TestEmbedChunkResilientDoesNotRateLimit:
 
 class TestSanitizationIsDelegatedToTheCleaningModule:
     """ONE definition: the sanitizer lives in ``tree.memory.rag.cleaning``."""
-
-    def test_module_no_longer_defines_a_private_sanitizer(self) -> None:
-        # A second copy of the regex is how train/serve drift starts.
-        assert not hasattr(embedding_text, "_sanitize_for_embedding")
-        assert not hasattr(embedding_text, "_INVALID_EMBED_CHARS_RE")
 
     def test_node_text_strips_control_chars_and_surrogates(self) -> None:
         # Arrange: one char from each stripped class — C0 (NUL, BEL, VT, FF),

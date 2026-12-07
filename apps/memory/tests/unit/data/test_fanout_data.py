@@ -16,8 +16,7 @@ actually returns — because the fan-out now counts a shard as succeeded only wh
 that run's terminal state is COMPLETED.
 
 The coordinator flow ``data_etl_coordinator(...)`` is covered in
-``test_coordinator_data.py`` (config reading + partition + no-op) and by integration
-tests.
+``test_coordinator_data.py`` (config reading + partition + no-op).
 """
 
 from __future__ import annotations
