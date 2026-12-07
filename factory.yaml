@@ -98,6 +98,7 @@ policy:
   # is the gate table's decision (architech factory validate --json; the orchestrator's
   # merge_rule). A trunk / feature branch merges on its hygiene check.
   autonomy: calibrating
+  plan: { subItems: none }
 # sessions (optional, cloud only): item (the default, an alias for orchestrator) runs every stage
 # of an item in one session; per-stage, lead-per-item and linked-leads remain for rollback.
 # sessions: item
