@@ -9,7 +9,7 @@ There is no code in this chapter.
 - Run the code while you read. Each chapter's Quick start takes a few commands on a laptop.
 - The code is one system, not one folder per chapter. Run only the modules of the chapter you are reading, as explained in the [root README](../README.md#one-system-not-one-folder-per-chapter).
 - Start on the local Docker stack. Move to the cloud path only when a guide asks for it.
-- Prefer to be guided? Copy the prompt from [Give this to your agent](../README.md#give-this-to-your-agent) into your coding agent.
+- Prefer to be guided? Copy the prompt from [Give this to your agent](../README.md#give-this-to-your-agent) into your coding agent. Each chapter with code has its own prompt too.
 
 ## Resources
 

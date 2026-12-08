@@ -5,7 +5,7 @@
 
 This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Building Agentic Systems* by Paul Iusztin and Maxime Labonne (Manning).
 
-[Quick start](#quick-start) · [Give this to your agent](#give-this-to-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
+[Give this to your agent](#give-this-to-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
 ![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
 
@@ -18,27 +18,9 @@ In *Building Agentic Systems*, you build Tree one chapter at a time. Tree has tw
 - **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
 - **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
 
-## Quick start
-
-Clone the repository, start the local Docker stack, and ingest ten articles into MongoDB. No API keys needed. You need the [prerequisites](#prerequisites) installed.
-
-```bash
-git clone https://github.com/iusztinpaul/building-agentic-systems.git && cd building-agentic-systems
-cp .env.example .env
-make memory-build
-direnv allow
-make env-local
-make local-start
-make memory-signup USER_IDENTIFIER=you@example.com   # use your own email
-make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
-make memory-check-db
-```
-
-[Local Setup](setup/README.md) explains each step, and every chapter folder has its own Quick start.
-
 ## Give this to your agent
 
-Prefer to be guided? Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository.
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter folder has its own prompt and a Quick start with the commands.
 
 ```text
 Help me install, set up, and run the code of the book "Building Agentic Systems":
@@ -65,7 +47,7 @@ https://github.com/iusztinpaul/building-agentic-systems
 
 > **Tip:** Start with [Local Setup](setup/README.md). Every other guide assumes you went through it once.
 
-Each chapter folder has a `README.md` with a Quick start, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional.
+Each chapter folder has a `README.md` with a Quick start, a prompt for your agent, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional.
 
 | Chapter | Guides | Full details |
 | --- | --- | --- |

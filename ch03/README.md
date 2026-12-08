@@ -12,6 +12,29 @@ make memory-check-db
 
 [Offline Batch Processing](01_offline_pipeline.md) covers the API keys the backfill needs. The two deployment guides move the same pipeline to the cloud.
 
+## Give this to your agent
+
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
+
+```text
+Guide me through Chapter 3, "Operating the Pipelines", of the book "Building Agentic Systems".
+
+1. Read README.md, AGENTS.md, and ch03/README.md.
+2. Check that the local setup from setup/README.md is done on my machine. If it is not,
+   take me through it first.
+3. Run the Quick start of ch03/README.md with me, then walk me through the chapter's
+   guides in order. Ask before starting a guide marked Bonus.
+4. The MongoDB Atlas and Prefect Cloud guides create cloud resources. Explain what each
+   one creates before I decide to follow it.
+5. Before each command, tell me in one sentence what it does. After it, check that it
+   worked before moving on.
+6. When a step needs an API key or an account, stop and tell me where to get it and which
+   variable to set in .env. Never ask me to paste a secret into the chat, and never print
+   the contents of .env.
+7. Use the local environment (make env-local). Ask before any step that deploys to the
+   cloud or costs money.
+```
+
 ## Guides
 
 1. [Offline Batch Processing: Backfills and Crons](01_offline_pipeline.md), section 3.1.2

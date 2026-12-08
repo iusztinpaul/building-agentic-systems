@@ -10,6 +10,29 @@ make memory-search QUERY="AI agents"
 make memory-visualize-structure
 ```
 
+## Give this to your agent
+
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
+
+```text
+Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG", of the book "Building Agentic Systems".
+
+1. Read README.md, AGENTS.md, and ch05/README.md.
+2. Check that the local setup from setup/README.md is done on my machine. If it is not,
+   take me through it first.
+3. Run the Quick start of ch05/README.md with me, then walk me through the chapter's
+   guides in order. Ask before starting a guide marked Bonus.
+4. After the run, search the memory with a question of mine and show me which chunks
+   came back.
+5. Before each command, tell me in one sentence what it does. After it, check that it
+   worked before moving on.
+6. When a step needs an API key or an account, stop and tell me where to get it and which
+   variable to set in .env. Never ask me to paste a secret into the chat, and never print
+   the contents of .env.
+7. Use the local environment (make env-local). Ask before any step that deploys to the
+   cloud or costs money.
+```
+
 ## Guides
 
 1. [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md), section 5.2.1
