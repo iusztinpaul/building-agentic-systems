@@ -78,8 +78,9 @@ lint-fix: # Auto-fix linting issues using ruff linter.
 format-check: # Check code formatting without making changes using ruff formatter.
 	uv run ruff format --check $(QA_FOLDERS)
 
-lint-check: # Check code for linting issues without fixing them using ruff linter.
+lint-check: # Check code for linting issues without fixing them using ruff linter, and the import layering using import-linter.
 	uv run ruff check $(QA_FOLDERS)
+	uv run lint-imports --no-cache
 
 
 # --- Infrastructure ---

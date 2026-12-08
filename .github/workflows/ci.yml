@@ -64,6 +64,10 @@ jobs:
         run: uv run ruff check src/ tests/ scripts/ deploy/
         working-directory: apps/memory
 
+      - name: Import layering check
+        run: uv run lint-imports --no-cache
+        working-directory: apps/memory
+
       - name: Create empty .env for docker-compose
         # ``docker-compose.yml`` declares ``env_file: [.env]`` on the
         # ``prefect-worker`` service (added in commit 133fb10). Even when we

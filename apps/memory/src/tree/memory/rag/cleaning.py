@@ -37,7 +37,7 @@ from collections.abc import Callable, Sequence
 # Voyage's embeddings endpoint 400s on control characters and unpaired
 # surrogates (common in HTML->markdown-scraped chunk content). Strip the C0
 # controls (except tab/newline/carriage-return), DEL + C1 range, and the
-# surrogate range. THE one definition — ``tree.memory.embedding_text`` imports
+# surrogate range. THE one definition — ``tree.memory.rag.embedding_text`` imports
 # ``strip_invalid_chars`` rather than keeping a second copy of this regex.
 _INVALID_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
 

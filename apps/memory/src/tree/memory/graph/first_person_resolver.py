@@ -28,7 +28,7 @@ from tree.entities.memory import NodeType
 
 if TYPE_CHECKING:
     from tree.entities.users import User
-    from tree.memory.types import ExtractedNode
+    from tree.memory.graph.types import ExtractedNode
 
 logger = logging.getLogger(__name__)
 

@@ -14,7 +14,7 @@ from tree.memory.rag.types import (
     ParentChunk,
     RetrievalResult,
 )
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 
 
 class TestChildChunk:

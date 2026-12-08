@@ -13,7 +13,7 @@ from beanie import PydanticObjectId
 
 from tree.entities.memory import NodeType
 from tree.memory.graph.first_person_resolver import redirect_first_person
-from tree.memory.types import ExtractedNode
+from tree.memory.graph.types import ExtractedNode
 
 
 def _make_user(

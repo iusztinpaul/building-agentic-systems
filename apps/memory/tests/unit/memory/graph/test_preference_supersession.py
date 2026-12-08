@@ -25,14 +25,14 @@ from tree.entities.memory import (
     from_stored_vector,
     to_stored_vector,
 )
-from tree.memory.embedding_text import entity_embedding_text
+from tree.memory.rag.embedding_text import entity_embedding_text
 from tree.memory.graph.preference_supersession import (
     canonicalize_preference_names,
     resolve_supersessions,
     slugify,
     write_self_has_preference_edges,
 )
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ExtractedNode,
     ExtractionResult,
     RawExtraction,
