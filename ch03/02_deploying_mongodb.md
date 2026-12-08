@@ -153,4 +153,4 @@ If `sample_mflix` shows up, drop it from the Atlas console (**Data Explorer** â†
 
 ## Next Steps
 
-To deploy the pipelines, continue with [Deploying Prefect](3_3_1_deploying_prefect.md).
+To deploy the pipelines, continue with [Deploying Prefect](03_deploying_prefect.md).

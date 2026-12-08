@@ -79,7 +79,7 @@ make memory-deploy-prefect-setup-up
 
 For reference, with Tier 1 limits and 4 extraction shards on Prefect Cloud, the memory pipeline processed the 10,022 backfill documents in about 8 minutes, embedding 15,276 child chunks. On the free tier, the 10K tokens/minute cap alone would stretch those ~3M tokens over about 5 hours.
 
-**Alternative: host your own embedding model.** If you prefer not to add a payment method, you can serve an open-source embedding model on Modal instead. We cover it in [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
+**Alternative: host your own embedding model.** If you prefer not to add a payment method, you can serve an open-source embedding model on Modal instead. We cover it in [Deploying Embedding Models on Modal](02_deploying_embedding_models_on_modal.md).
 
 ## 4. Running the Full Offline Pipeline
 
@@ -161,4 +161,4 @@ The harness reads [.mcp.json](../.mcp.json) and spawns the `tree-memory` MCP ser
 
 ## Next Steps
 
-To host your own embedding model, continue with [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
+To host your own embedding model, continue with [Deploying Embedding Models on Modal](02_deploying_embedding_models_on_modal.md).

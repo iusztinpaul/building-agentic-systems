@@ -2,16 +2,16 @@
 
 Guide on deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.6` of the book.
 
-Deploying the memory pipelines is similar to what we did for the data pipelines in [Deploying Prefect](3_3_1_deploying_prefect.md). We use the same script, the same `tree-managed` work pool, and the same `.env.prod` file. The only thing that changes is the `GROUPS` argument.
+Deploying the memory pipelines is similar to what we did for the data pipelines in [Deploying Prefect](../ch03/03_deploying_prefect.md). We use the same script, the same `tree-managed` work pool, and the same `.env.prod` file. The only thing that changes is the `GROUPS` argument.
 
 ## Before You Deploy
 
-The memory pipeline embeds every child chunk, so two things must be in place, as explained in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md):
+The memory pipeline embeds every child chunk, so two things must be in place, as explained in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md):
 
 - `VOYAGE_API_KEY` holds its real value in `.env.prod`. An empty one is seeded blank, with only a warning.
 - `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) matches your Voyage tier (`3` on a free key, `2000` with a payment method). The setup script creates the `voyage-embeddings` rate limit from it.
 
-On top of Voyage embedding models, we also support hosting your own open-weight models, such as `voyage-4-nano` or `Qwen3-Embedding` (0.6B or 8B), on Modal. You can also configure any other model from Hugging Face. Still, for simplicity, we recommend Voyage for your first deployment. See the full guide at [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
+On top of Voyage embedding models, we also support hosting your own open-weight models, such as `voyage-4-nano` or `Qwen3-Embedding` (0.6B or 8B), on Modal. You can also configure any other model from Hugging Face. Still, for simplicity, we recommend Voyage for your first deployment. See the full guide at [Deploying Embedding Models on Modal](02_deploying_embedding_models_on_modal.md).
 
 ## Deploying with `GROUPS`
 
@@ -65,4 +65,4 @@ make memory-check-db
 
 ## Next Steps
 
-To deploy the MCP server, continue with [Deploying the MCP Server](5_4_4_deploying_mcp_server.md).
+To deploy the MCP server, continue with [Deploying the MCP Server](04_deploying_mcp_server.md).

@@ -51,7 +51,7 @@ The whole local stack is baked into a single [docker-compose.yml](../docker-comp
 2. **mongodb-init** is a one-shot container that after the replica set is online it creates the admin user, and exits.
 3. **mongot** is MongoDB's search engine that provides the vector index, running along with the database. We will use it within the memory layer to index our data.
 4. **prefect-server** is the Prefect control plane. It exposes the dashboard on port 4200 (accessible at http://127.0.0.1:4200/dashboard). It only orchestrates, it never executes the actual pipeline code.
-5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](3_3_1_deploying_prefect.md#serving-the-prefect-deployments)).
+5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](../ch03/03_deploying_prefect.md#serving-the-prefect-deployments)).
 
 You can kick off the entire local infrastructure by running `make local-start`, which will call Docker Compose to do the heavy lifting. Running this will kick off the Prefect deployments within the `prefect-worker` Docker container. In case you want to run it directly locally, to avoid rebuilding the Docker image, you can also start the Prefect worker by running `make memory-serve-workflows`, which will run `uv run python -m tree.orchestrator` directly on the host. When doing so, just make sure to turn off the `prefect-worker` Docker container by commenting it out within the `docker-compose.yml` file or manually shutting it down.
 
@@ -100,4 +100,4 @@ make format-check && make lint-check && make pre-commit
 
 ## Next Steps
 
-To run the data pipeline, continue with [Run It First](2_2_1_run_it_first.md).
+To run the data pipeline, continue with [Run It First](../ch02/01_run_it_first.md).

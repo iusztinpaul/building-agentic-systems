@@ -34,19 +34,16 @@ Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Clo
 
 ## Guides
 
-All the setup and run instructions live in [`guides/`](guides), numbered after the book's sections. Start with Local Setup.
+The setup and run instructions follow the book's chapters. Each chapter folder holds its guides and a `README.md` that lists the code and commands the chapter covers. Start with Local Setup.
 
-| Guide | Read it when |
-| --- | --- |
-| [Local Setup](guides/0_0_0_local_setup.md) | you just cloned the repo: install, start the local Docker stack, run the first checks and the tests |
-| [Run It First](guides/2_2_1_run_it_first.md) | you want a first run of the data pipeline, with no API keys |
-| [Offline Batch Processing](guides/2_3_2_offline_pipeline.md) | you want to run the backfill or turn on the nightly cron |
-| [Deploying MongoDB](guides/3_2_3_deploying_mongodb.md) | you want to switch between environments or create the MongoDB Atlas cluster |
-| [Deploying Prefect](guides/3_3_1_deploying_prefect.md) | you want to deploy the pipelines to Prefect Cloud and keep them in sync through CD |
-| [Setting Up the Memory Pipeline](guides/5_2_1_setup_memory_pipeline.md) | you want to build, visualize, and query the memory, from the CLI or the harness |
-| [Deploying Embedding Models on Modal](guides/5_2_4_deploying_embedding_models_on_modal.md) | you want to host your own embedding model |
-| [Deploying the Memory Pipeline to Prefect Cloud](guides/5_2_6_deploy_memory_pipeline_to_prefect_cloud.md) | you want to run the memory pipeline in the cloud |
-| [Deploying the MCP Server](guides/5_4_4_deploying_mcp_server.md) | you want to deploy the MCP server to Prefect Horizon |
+| Chapter | Guides | Main code |
+| --- | --- | --- |
+| [Setup](setup) | [Local Setup](setup/README.md) | [`docker-compose.yml`](docker-compose.yml), [`Makefile`](Makefile) |
+| Chapter 1: Designing Your Personal Assistant | No code | |
+| [Chapter 2: Ingesting Your Data](ch02) | [Run It First](ch02/01_run_it_first.md) | [`sources/`](sources), [`apps/memory/src/tree/data/`](apps/memory/src/tree/data) |
+| [Chapter 3: Operating the Pipelines](ch03) | [Offline Batch Processing](ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](ch03/03_deploying_prefect.md) | [`orchestrator.py`](apps/memory/src/tree/orchestrator.py), [`apps/memory/deploy/`](apps/memory/deploy) |
+| Chapter 4: Agent Design Patterns | No code | |
+| [Chapter 5: Building Your Personal Assistant With Agentic RAG](ch05) | [Setting Up the Memory Pipeline](ch05/01_setup_memory_pipeline.md)<br>[Deploying Embedding Models on Modal](ch05/02_deploying_embedding_models_on_modal.md)<br>[Deploying the Memory Pipeline to Prefect Cloud](ch05/03_deploy_memory_pipeline_to_prefect_cloud.md)<br>[Deploying the MCP Server](ch05/04_deploying_mcp_server.md) | [`apps/memory/src/tree/memory/`](apps/memory/src/tree/memory), [`apps/memory/src/tree/mcp/`](apps/memory/src/tree/mcp) |
 
 ## Repo layout
 
@@ -54,7 +51,7 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 
 - `apps/memory/` — Python app (uv + Prefect + FastMCP). Reference: [`apps/memory/README.md`](apps/memory/README.md) (configuration, every Prefect deployment, the MCP tool catalogue).
 - `apps/harness/` — TypeScript agent (Bun + Ink). Reference: [`apps/harness/README.md`](apps/harness/README.md) (modes, tools, permissions, sub-agents, hooks, sessions).
-- `guides/` — setup and run instructions.
+- `setup/`, `ch02/`, `ch03/`, `ch05/` — setup and run instructions, one folder per book chapter.
 - `sources/` — the data-ingestion source files.
 - `docker/` — shared infra (MongoDB replica-set config, `mongot` search config).
 - `docker-compose.yml` — spins up MongoDB + mongot + Prefect server + a Prefect worker.

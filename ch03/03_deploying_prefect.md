@@ -1,6 +1,6 @@
 # Deploying Prefect
 
-This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) is up and `make env-status` prints `prod`.
+This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
 ## Serving the Prefect Deployments
 
@@ -104,7 +104,7 @@ Via the [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/confi
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](0_0_0_local_setup.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
 ## Prefect Cloud: The Pipelines, Hosted
 
@@ -138,7 +138,7 @@ Altogether, this is what `.env.prod` needs before the first run:
 | `PREFECT_API_URL` | Your Cloud workspace API URL (not the local `127.0.0.1` default) |
 | `PREFECT_API_KEY` | Cloud API key, `pnu_...` |
 | `GITHUB_PAT` | Read access to clone this repo |
-| `MONGO_SCHEME`, `MONGO_HOST`, `MONGO_PORT` | The Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) |
+| `MONGO_SCHEME`, `MONGO_HOST`, `MONGO_PORT` | The Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) |
 | `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `MONGO_INITDB_DATABASE` | Database credentials + database name |
 | `GOOGLE_API_KEY`, `VOYAGE_API_KEY` | LLM + embedding models |
 | `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` | Crawling and scraping |
@@ -258,4 +258,4 @@ To apply them manually from your machine, run `make memory-deploy-prefect` on `m
 
 ## Next Steps
 
-To build the memory, continue with [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md).
+To build the memory, continue with [Setting Up the Memory Pipeline](../ch05/01_setup_memory_pipeline.md).

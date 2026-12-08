@@ -1,6 +1,6 @@
 # Offline Batch Processing: Backfills and Crons
 
-This is the guide used to run the data pipeline in offline batch mode, from Chapter 2, section `2.3.2 Offline Batch Processing: Backfills and Crons` of the book.
+This is the guide used to run the data pipeline in offline batch mode, from Chapter 3, section `3.1.2 Offline Batch Processing: Backfills and Crons` of the book.
 
 In our data layer, we will need both offline modes: backfill and cron jobs. The backfill mode, which will be run once "manually" by an engineer or an agent via the CLI. The cron jobs will be configured to run each night at 3 AM UTC via Prefect's scheduled jobs. The repository ships with this schedule paused; set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) and deploy again to turn it on.
 
@@ -48,4 +48,4 @@ After running only the backfill job, the table below shows the distribution of o
 
 ## Next Steps
 
-To deploy the database, continue with [Deploying MongoDB](3_2_3_deploying_mongodb.md).
+To deploy the database, continue with [Deploying MongoDB](02_deploying_mongodb.md).

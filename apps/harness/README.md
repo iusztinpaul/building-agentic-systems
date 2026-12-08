@@ -6,7 +6,7 @@ Setup and step-by-step instructions live in the [guides](../../README.md#guides)
 
 ## Requirements
 
-- Bun, a `GOOGLE_API_KEY` in the repo-root `.env`, and optionally `ripgrep` for the `grep` tool. See [Local Setup](../../guides/0_0_0_local_setup.md#prerequisites).
+- Bun, a `GOOGLE_API_KEY` in the repo-root `.env`, and optionally `ripgrep` for the `grep` tool. See [Local Setup](../../setup/README.md#prerequisites).
 - For the memory tools: `make local-start` and `make memory-build`. Without them, the native tools still work.
 
 ## Quick start

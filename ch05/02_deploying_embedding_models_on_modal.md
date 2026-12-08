@@ -2,7 +2,7 @@
 
 Guide on serving an open-weight embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.4` of the book.
 
-For your first run, we still recommend Voyage AI, as described in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
+For your first run, we still recommend Voyage AI, as described in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
 
 ## Supported Models
 
@@ -79,7 +79,7 @@ make memory-reset-embeddings               # dry run: only counts
 make memory-reset-embeddings CONFIRM=yes   # removes the vectors
 ```
 
-Now run the pipeline as usual, as described in [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md):
+Now run the pipeline as usual, as described in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md):
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"   # fresh memory
@@ -129,4 +129,4 @@ The trade-off is control versus effort. The endpoints need only the model's name
 
 ## Next Steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the Memory Pipeline to Prefect Cloud](5_2_6_deploy_memory_pipeline_to_prefect_cloud.md).
+To run the memory pipeline in the cloud, continue with [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md).

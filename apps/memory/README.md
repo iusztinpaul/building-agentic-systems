@@ -2,7 +2,7 @@
 
 The memory half of **Tree: Your Rooted Personal Assistant**. A Python app that ingests documents from multiple sources, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a [FastMCP](https://gofastmcp.com/) server.
 
-Setup and step-by-step instructions live in the [guides](../../README.md#guides), starting with [Local Setup](../../guides/0_0_0_local_setup.md). This file is the reference for the memory app's commands, entry points, and gotchas. The code is the source of truth for everything else.
+Setup and step-by-step instructions live in the [guides](../../README.md#guides), starting with [Local Setup](../../setup/README.md). This file is the reference for the memory app's commands, entry points, and gotchas. The code is the source of truth for everything else.
 
 ## What this app contains
 
@@ -14,7 +14,7 @@ Setup and step-by-step instructions live in the [guides](../../README.md#guides)
 
 ## Requirements
 
-Follow [Local Setup](../../guides/0_0_0_local_setup.md). All `make memory-*` targets run from the repo root, and `make memory-help` lists them.
+Follow [Local Setup](../../setup/README.md). All `make memory-*` targets run from the repo root, and `make memory-help` lists them.
 
 ## Configuration
 
@@ -24,7 +24,7 @@ Follow [Local Setup](../../guides/0_0_0_local_setup.md). All `make memory-*` tar
 | Repo-root [`sources/`](../../sources) | Data-ingestion sources: `backfill.yaml` (one-shot), `listen.yaml` (polled RSS, the only file the nightly cron loads), and `light.yaml` (a small first run). |
 | Repo-root `.env` | Secrets and infra endpoints. See [`.env.example`](../../.env.example). |
 
-Any YAML key can be overridden with a `TREE_<SECTION>__<KEY>` env var, set where the worker runs (see [Local Setup](../../guides/0_0_0_local_setup.md#the-local-stack-behind-make-local-start)).
+Any YAML key can be overridden with a `TREE_<SECTION>__<KEY>` env var, set where the worker runs (see [Local Setup](../../setup/README.md#the-local-stack-behind-make-local-start)).
 
 ## Memory modes
 
@@ -51,7 +51,7 @@ make memory-run-pipeline
 
 ## Running the pipelines
 
-The pipelines are Prefect deployments registered in [`src/tree/orchestrator.py`](src/tree/orchestrator.py), so a worker must be serving them (see [Local Setup](../../guides/0_0_0_local_setup.md#the-local-stack-behind-make-local-start)). Every command runs as the current user. Override it with `USER_ID=<oid>` or `USER_IDENTIFIER=<email>`.
+The pipelines are Prefect deployments registered in [`src/tree/orchestrator.py`](src/tree/orchestrator.py), so a worker must be serving them (see [Local Setup](../../setup/README.md#the-local-stack-behind-make-local-start)). Every command runs as the current user. Override it with `USER_ID=<oid>` or `USER_IDENTIFIER=<email>`.
 
 | Step | Command |
 |---|---|
@@ -61,11 +61,11 @@ The pipelines are Prefect deployments registered in [`src/tree/orchestrator.py`]
 | Indexing: missing embeddings + search indexes | `make memory-run-indexing-pipeline` |
 | Clustering: the data behind the embedding map | `make memory-run-clustering-pipeline` |
 
-Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_IDS=`) is covered in [Offline Batch Processing](../../guides/2_3_2_offline_pipeline.md#running-the-backfill) and [Setting Up the Memory Pipeline](../../guides/5_2_1_setup_memory_pipeline.md).
+Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_IDS=`) is covered in [Offline Batch Processing](../../ch03/01_offline_pipeline.md#running-the-backfill) and [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md).
 
 The nightly cron (`prefect.offline_cron`, 3 AM UTC) ships paused. Set `prefect.offline_cron_active: true` and deploy again to turn it on.
 
-Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../guides/5_2_4_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../guides/5_2_1_setup_memory_pipeline.md#5-visualizing-the-memory).
+Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../ch05/02_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md#5-visualizing-the-memory).
 
 ## MCP server
 
@@ -99,7 +99,7 @@ The repo-root `.claude/settings.json` wires Claude Code's `SessionEnd` to [`scri
 
 ## Serving models on Modal (optional)
 
-To serve an embedding model, follow [Deploying Embedding Models on Modal](../../guides/5_2_4_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
+To serve an embedding model, follow [Deploying Embedding Models on Modal](../../ch05/02_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
 
 ```bash
 make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M
@@ -117,7 +117,7 @@ The driver is [`scripts/modal_model.py`](scripts/modal_model.py). It tries a Mod
 
 ## Testing
 
-Run `make memory-tests` on the local environment, as described in [QA and Tests](../../guides/0_0_0_local_setup.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite: end-to-end verification means running the real pipelines.
+Run `make memory-tests` on the local environment, as described in [QA and Tests](../../setup/README.md#qa-and-tests). Tests mirror the source tree under `tests/unit/<area>/`. There is no integration suite: end-to-end verification means running the real pipelines.
 
 ## Layout
 
