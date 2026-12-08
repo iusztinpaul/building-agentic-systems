@@ -46,7 +46,7 @@ Don't write any comments in code. Only function/classes docs.
 
 Scope:
   - README.md: repository landing page + pointers
-  - setup/ and chNN/ (one folder per book chapter): book scoped documentation; every guide reflects a step from the book, and each chNN/README.md only lists the chapter's guides, code and commands. Good example: `ch03/02_deploying_mongodb.md`. Bad example: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name).
+  - setup/ and chNN/ (one folder per book chapter): book scoped documentation; every guide reflects a step from the book, and every chapter has a folder, even with no code, and each chNN/README.md only holds the chapter's quick start, guides, code, commands, reference and resources. Optional guides carry a `bonus_` prefix. Good examples: `ch03/02_deploying_mongodb.md`, `ch05/02_bonus_deploying_embedding_models_on_modal.md`. Bad example: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name).
   - apps/memory/README.md: memory module entry page. It makes sense on its on, going through all the necessary steps to setup and run the code. With pointers to the guides to avoid duplicates and fill in the gaps where necessary.
   - apps/harness/README.md: same rules as for the memory module, but scoped to the harness
 

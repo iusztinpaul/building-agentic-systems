@@ -1,9 +1,19 @@
 # Chapter 5: Building Your Personal Assistant With Agentic RAG
 
+## Quick start
+
+Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
+
+```bash
+make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
+make memory-search QUERY="AI agents"
+make memory-visualize-structure
+```
+
 ## Guides
 
 1. [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md), section 5.2.1
-2. [Deploying Embedding Models on Modal](02_deploying_embedding_models_on_modal.md), section 5.2.4
+2. Bonus: [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.4 (optional)
 3. [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.6
 4. [Deploying the MCP Server](04_deploying_mcp_server.md), section 5.4.4
 
@@ -16,10 +26,6 @@
 - [`.mcp.json`](../.mcp.json): the MCP server entries
 - [`.agents/skills/tree-memory/`](../.agents/skills/tree-memory): the memory skill for the harness
 
-## Reference
-
-- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
-
 ## Commands
 
 The guides give the arguments each target needs.
@@ -31,3 +37,11 @@ The guides give the arguments each target needs.
 - `make memory-visualize-embeddings`
 - `make memory-deploy-model`
 - `make memory-serve-mcp`
+
+## Reference
+
+- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+
+## Resources
+
+Links for this chapter will be added here.

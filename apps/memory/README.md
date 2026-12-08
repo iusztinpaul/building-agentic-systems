@@ -65,7 +65,7 @@ Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_ID
 
 The nightly cron (`prefect.offline_cron`, 3 AM UTC) ships paused. Set `prefect.offline_cron_active: true` and deploy again to turn it on.
 
-Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../ch05/02_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md#5-visualizing-the-memory).
+Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../ch05/02_bonus_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md#5-visualizing-the-memory).
 
 ## MCP server
 
@@ -99,7 +99,7 @@ The repo-root `.claude/settings.json` wires Claude Code's `SessionEnd` to [`scri
 
 ## Serving models on Modal (optional)
 
-To serve an embedding model, follow [Deploying Embedding Models on Modal](../../ch05/02_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
+To serve an embedding model, follow [Deploying Embedding Models on Modal](../../ch05/02_bonus_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
 
 ```bash
 make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M

@@ -1,5 +1,17 @@
 # Chapter 3: Operating the Pipelines
 
+## Quick start
+
+Run the offline pipeline as a backfill over the full source set, then ingest one URL on demand. It assumes the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
+
+```bash
+make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
+make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"
+make memory-check-db
+```
+
+[Offline Batch Processing](01_offline_pipeline.md) covers the API keys the backfill needs. The two deployment guides move the same pipeline to the cloud.
+
 ## Guides
 
 1. [Offline Batch Processing: Backfills and Crons](01_offline_pipeline.md), section 3.1.2
@@ -16,10 +28,6 @@
 - [`docker-compose.yml`](../docker-compose.yml): the local stack
 - [`.github/workflows/cd.yml`](../.github/workflows/cd.yml): the CD pipeline
 
-## Reference
-
-- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
-
 ## Commands
 
 The guides give the arguments each target needs.
@@ -30,3 +38,11 @@ The guides give the arguments each target needs.
 - `make memory-run-data-pipeline`
 - `make memory-atlas-up`
 - `make memory-deploy-prefect-setup-up`
+
+## Reference
+
+- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+
+## Resources
+
+Links for this chapter will be added here.
