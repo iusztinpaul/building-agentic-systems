@@ -795,7 +795,10 @@ async def ingest_url(url: str, ctx: Context) -> str:
     natural key for the source. ``duplicate: true`` means it was ALREADY in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
-    re-ingested — tell the user it is already known. ``duplicate: false`` means
+    re-ingested — tell the user it is already known. A conversation already in
+    memory under the same ``session_uri`` but with DIFFERENT text is not a
+    duplicate: it is re-ingested and the old version is replaced.
+    ``duplicate: false`` means
     ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
     extraction run out-of-band, so the source is NOT searchable yet when this
@@ -849,7 +852,10 @@ async def ingest_file(
     natural key for the source. ``duplicate: true`` means it was ALREADY in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
-    re-ingested — tell the user it is already known. ``duplicate: false`` means
+    re-ingested — tell the user it is already known. A conversation already in
+    memory under the same ``session_uri`` but with DIFFERENT text is not a
+    duplicate: it is re-ingested and the old version is replaced.
+    ``duplicate: false`` means
     ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
     extraction run out-of-band, so the source is NOT searchable yet when this
@@ -1147,7 +1153,10 @@ async def ingest_conversation(
     natural key for the source. ``duplicate: true`` means it was ALREADY in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
-    re-ingested — tell the user it is already known. ``duplicate: false`` means
+    re-ingested — tell the user it is already known. A conversation already in
+    memory under the same ``session_uri`` but with DIFFERENT text is not a
+    duplicate: it is re-ingested and the old version is replaced.
+    ``duplicate: false`` means
     ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
     extraction run out-of-band, so the source is NOT searchable yet when this
@@ -1165,8 +1174,8 @@ async def ingest_conversation(
             (e.g. ``"claude-session://abc"``, ``"openai-thread://..."``).
             When provided, becomes the Document's ``source_uri``
             verbatim — so two callers passing the same ``session_uri``
-            dedupe to a single Document even if the text changes between
-            calls. When omitted, falls back to a content-hash
+            share a single Document: identical text dedupes, changed text
+            replaces it. When omitted, falls back to a content-hash
             ``conversation://`` URI (Phase-1 behavior).
         session_started_at: Optional ISO-8601 UTC timestamp marking when
             the session began (e.g. ``"2026-05-17T14:30:00Z"``). Stored

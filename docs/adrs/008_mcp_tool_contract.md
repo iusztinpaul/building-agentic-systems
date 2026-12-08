@@ -78,8 +78,11 @@ Five related choices, one contract:
    `.mcp.json` entry for one server — the local stdio `tree-memory-local` today: the cloud entry needs
    persistent OAuth token storage the pinned fastmcp (3.2.0, in-memory tokens) does not provide, so a
    cloud-pointed hook is skipped on 401 until that lands. It imports stdlib + `fastmcp` + `pydantic` only — AST-enforced
-   like `rag/cleaning.py`'s purity — and always exits 0. `SessionEnd` over `Stop` because
-   first-write-wins on `session_uri` would keep only the first turn. The skill's "proactive
+   like `rag/cleaning.py`'s purity — and always exits 0. `SessionEnd` over `Stop` to ingest
+   once per session, not per turn. A resumed-then-ended session re-ingests: changed text under the
+   same `session_uri` replaces the stored conversation (the online-pipeline deletes the old
+   Document and its memory rows, user-scoped, before inserting the new one), identical text stays
+   `duplicate: true`. The skill's "proactive
    background ingest" instruction is deleted; the vector-index poll waits for `queryable`
    (fail-loud on `FAILED`, fail-open at 5 min; a catalogue entry that reports neither `status` nor
    `queryable` — the local mongot container — is read as ready) so a not-yet-ready index shows up as `text_only`,
@@ -158,5 +161,8 @@ flowchart LR
 - **What would justify upgrading.** A caller that needs the id BEFORE the duplicate path → a
   deterministic `Document._id` (with a migration); a second harness client → a shared receipt
   schema package; measured false negatives from the gate → a learned threshold or per-query
-  calibration in evals; a `Stop`-time need (mid-session recall of the current session) → upsert on
-  `session_uri`, explicitly rejected today.
+  calibration in evals; a `Stop`-time need (mid-session recall of the current session) → the replace
+  on changed text already covers it, at the cost of one re-extraction per change.
+- **Replace deletes data.** A changed conversation's old Document, its chunks and the nodes and
+  edges only it sourced are deleted on the worker (so a failed submit keeps the old version);
+  shared nodes, `person:self` and other users' rows stay.
