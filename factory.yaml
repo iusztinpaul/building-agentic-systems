@@ -51,7 +51,7 @@ boards:
 # as /sync scope to them, never to every repository the board's owner has
 repos:
   - name: iusztinpaul/building-agentic-systems
-    defaultBranch: "main"
+    defaultBranch: "mutagent-test"
     # zones.protected: globs (e.g. 'db/migrations/**', '.github/workflows/**') a person
     # approves once: on the plan or signed spec that named the path, or on the pull request
     zones:
