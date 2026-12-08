@@ -2,7 +2,7 @@
 
 The memory half of **Tree: Your Rooted Personal Assistant**. A Python app that ingests documents from multiple sources, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a [FastMCP](https://gofastmcp.com/) server.
 
-Setup and step-by-step instructions live in the [guides](../../README.md#guides), starting with [Local Setup](../../setup/README.md). This file is the reference for the memory app's commands, entry points, and gotchas. The code is the source of truth for everything else.
+Setup and step-by-step instructions live in the [guides](../../README.md#table-of-contents), starting with [Local Setup](../../setup/README.md). This file is the reference for the memory app's commands, entry points, and gotchas. The code is the source of truth for everything else.
 
 ## What this app contains
 

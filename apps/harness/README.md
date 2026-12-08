@@ -2,7 +2,7 @@
 
 The agent half of **Tree: Your Rooted Personal Assistant**. A minimal TypeScript coding agent (`tree` CLI, Bun + Ink) that pairs with the `tree-memory` MCP server in `apps/memory/`.
 
-Setup and step-by-step instructions live in the [guides](../../README.md#guides). This file is the reference for the harness's commands, entry points, and gotchas. The code is the source of truth for everything else.
+Setup and step-by-step instructions live in the [guides](../../README.md#table-of-contents). This file is the reference for the harness's commands, entry points, and gotchas. The code is the source of truth for everything else.
 
 ## Requirements
 
