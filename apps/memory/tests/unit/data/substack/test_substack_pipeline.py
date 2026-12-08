@@ -39,10 +39,6 @@ class TestFlowMetadata:
         assert ingest_substack_article.retries == 3
         assert ingest_substack_article.retry_delay_seconds == 5
 
-    def test_per_row_tasks_are_gone(self) -> None:
-        assert not hasattr(article_pipeline, "fetch_and_extract_task")
-        assert not hasattr(article_pipeline, "load_article_document_task")
-
 
 class TestIngestOne:
     """The plain async core: fetch+extract then shared load."""

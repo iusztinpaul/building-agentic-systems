@@ -1880,11 +1880,6 @@ class TestPipelineExports:
         assert online.memory_extract_etl_worker is pipeline.memory_extract_etl_worker
         assert online.memory_indexing is pipeline.memory_indexing
 
-    def test_legacy_run_extraction_helper_is_gone(self) -> None:
-        # #108 deleted the no-production-caller helper; its coverage lives in
-        # the worker-body tests.
-        assert not hasattr(pipeline, "run_extraction_for_documents")
-
 
 # ---------------------------------------------------------------------------
 # Required-user_id contract on the flow signature

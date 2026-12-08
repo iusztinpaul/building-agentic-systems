@@ -1,10 +1,8 @@
 """Unit tests for :class:`tree.config.settings.Settings`.
 
 Post-#034 :class:`Settings` only carries credentials and infrastructure
-endpoints. The exhaustive contract for the credentials-only surface
-lives in :mod:`test_settings_credentials_only`; this module keeps a
-small focused smoke test that the module loads and the Mongo URI helper
-still resolves under the default env.
+endpoints; behaviour knobs live in the YAML typed by
+:mod:`tree.config.app_config`.
 """
 
 from __future__ import annotations
@@ -26,6 +24,55 @@ class TestSettingsSmoke:
         uri = settings.mongo.mongo_uri.get_secret_value()
         assert uri.startswith(("mongodb://", "mongodb+srv://"))
         assert "@" in uri  # creds in URI
+
+
+class TestSettingsCredentialsOnlySurface:
+    """:class:`Settings` carries credentials + infra only.
+
+    Pinning the surface guards against future drift: any reintroduction
+    of a behavior knob on ``Settings`` would re-open the
+    two-sources-of-truth bug #034 was filed to close.
+    """
+
+    def test_settings_surface_is_locked_down(self) -> None:
+        """The Settings model exposes a closed set of fields.
+
+        Future maintainers who try to add ``Settings.something_threshold``
+        will fail this assertion and be redirected to the YAML.
+        """
+
+        # ``model_fields`` is the canonical Pydantic surface declaration.
+        fields = set(Settings.model_fields.keys())
+
+        # Assert — exactly the credential + infra fields, nothing else.
+        # Opik credentials (api key, workspace, project name) are infra/creds
+        # too — they belong here, not in the YAML behavior config.
+        assert fields == {
+            "mongo",
+            "google_api_key",
+            "voyage_api_key",
+            # Modal Proxy token — the ONLY auth in front of every Embedding
+            # catalog app, on every Serving path; it retired the engine-level
+            # key this set used to carry. Plus the OPTIONAL Hugging Face
+            # weight-download token for private or gated repos — credentials,
+            # so never YAML (ADR-009 §4/§9).
+            "modal_proxy_token_id",
+            "modal_proxy_token_secret",
+            "hf_token",
+            "brightdata_api_key",
+            "brightdata_unlocker_zone",
+            "brightdata_serp_zone",
+            "opik_api_key",
+            "opik_workspace",
+            "opik_project_name",
+            # Prefect Horizon (FastMCP Cloud) deployment endpoint + the
+            # serverless fast-boot toggle — infra config, not behaviour knobs.
+            "tree_memory_cloud_url",
+            "mcp_skip_index_bootstrap",
+            # Ephemeral ``.tree/`` working-dir location (path/infra, not a
+            # behaviour knob) — ``/tmp/.tree`` on the read-only serverless host.
+            "tree_working_dir",
+        }
 
 
 class TestOpikProjectName:

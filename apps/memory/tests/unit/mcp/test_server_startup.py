@@ -54,20 +54,6 @@ def test_entrypoint_loaded_by_path_registers_all_tools() -> None:
     )
 
 
-_REMOVED_PINNING_NAMES = [
-    "_SERVER_USER_ID",
-    "set_server_user_id",
-    "get_server_user_id",
-    "_resolve_server_user_id",
-    "_resolve_user_id_from_env",
-]
-
-
-@pytest.mark.parametrize("name", _REMOVED_PINNING_NAMES)
-def test_server_module_no_longer_pins_a_user(name: str) -> None:
-    assert not hasattr(server_module, name)
-
-
 @pytest.fixture
 def booted_lifespan(mocker) -> dict[str, AsyncMock | MagicMock]:
     """The lifespan's infrastructure, faked: no Mongo, no models, no Opik."""

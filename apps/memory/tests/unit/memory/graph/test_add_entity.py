@@ -1,7 +1,6 @@
 """Unit tests for ``add_entity`` with a mocked Motor collection.
 
-The integration suite verifies the actual aggregation semantics against
-Atlas-local. These unit tests focus on the **dispatch contract**:
+These unit tests focus on the **dispatch contract**:
 
 * ``_id`` derivation by ``dedup.action``.
 * The 3x3 (strategy x action) matrix of expected ``update_one`` calls.

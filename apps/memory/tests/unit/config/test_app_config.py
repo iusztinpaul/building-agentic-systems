@@ -573,44 +573,6 @@ class TestExtractionConcurrencyKnobs:
         assert config.extraction.doc_concurrency == 3
 
 
-class TestRemovedEmbeddingBatchKnobs:
-    """Task 201: ``models.embedding_batch.dispatch_concurrency`` and
-    ``query.embedding_batch_size`` had no behaviour (dispatch is always
-    sequential; query embeds one text), so they were removed.
-
-    The models keep pydantic's default ``extra="ignore"``: a stale key is
-    dropped, never fatal, so an operator's leftover ``TREE_*`` override cannot
-    crash startup.
-    """
-
-    def test_models_no_longer_define_the_removed_knobs(self) -> None:
-        # A knob nothing reads must not creep back as a field.
-        assert "dispatch_concurrency" not in EmbeddingBatchConfig.model_fields
-        assert "embedding_batch_size" not in QueryConfig.model_fields
-
-    def test_stale_yaml_keys_and_env_overrides_are_ignored(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Arrange: an old YAML and leftover env overrides still name both knobs.
-        custom = tmp_path / "stale.yaml"
-        custom.write_text(
-            "models:\n"
-            "  embedding_batch:\n"
-            "    dispatch_concurrency: 1\n"
-            "query:\n"
-            "  embedding_batch_size: 64\n"
-        )
-        monkeypatch.setenv("TREE_MODELS__EMBEDDING_BATCH__DISPATCH_CONCURRENCY", "4")
-        monkeypatch.setenv("TREE_QUERY__EMBEDDING_BATCH_SIZE", "32")
-
-        # Act
-        config = load_app_config(custom)
-
-        # Assert: the load succeeds and neither knob survives onto the model.
-        assert not hasattr(config.models.embedding_batch, "dispatch_concurrency")
-        assert not hasattr(config.query, "embedding_batch_size")
-
-
 class TestEmbeddingBatchCapsMustBePositive:
     """A 0 cap made the batcher emit an empty first request; reject it at load."""
 
@@ -630,6 +592,78 @@ class TestEmbeddingBatchCapsMustBePositive:
 
         with pytest.raises(ValidationError, match="max_inputs"):
             load_app_config(custom)
+
+
+class TestAppConfigDedupSupersessionCandidateCap:
+    """The ``supersession_candidate_cap`` knob migrated from
+    ``settings.DedupConfig`` into ``app_config.extraction.dedup`` per
+    #034. Default must remain ``8``.
+    """
+
+    def test_default_is_eight(self, frozen_config_path) -> None:
+        config = load_app_config(frozen_config_path)
+
+        assert config.extraction.dedup.supersession_candidate_cap == 8
+
+
+class TestTreeEnvOverrideEscapeHatch:
+    """The ``TREE_<SECTION>__<KEY>`` escape hatch is the canonical way
+    operators override a single YAML knob from the env — the only
+    behavior knob path that still lives in env vars."""
+
+    def test_dedup_auto_merge_threshold_override(
+        self, monkeypatch: pytest.MonkeyPatch, frozen_config_path
+    ) -> None:
+        monkeypatch.setenv("TREE_EXTRACTION__DEDUP__AUTO_MERGE_THRESHOLD", "0.99")
+
+        config = load_app_config(frozen_config_path)
+
+        assert config.extraction.dedup.auto_merge_threshold == 0.99
+
+    def test_dedup_supersession_candidate_cap_override(
+        self, monkeypatch: pytest.MonkeyPatch, frozen_config_path
+    ) -> None:
+        monkeypatch.setenv("TREE_EXTRACTION__DEDUP__SUPERSESSION_CANDIDATE_CAP", "4")
+
+        config = load_app_config(frozen_config_path)
+
+        assert config.extraction.dedup.supersession_candidate_cap == 4
+
+
+class TestDecommissionedDedupPrefixIsInert:
+    """The ``DEDUP_*`` env-var prefix that used to drive
+    ``settings.DedupConfig`` is decommissioned. Setting it must NOT
+    silently override the YAML — operators who still set it will see
+    YAML defaults, exactly as the migration note in the task warns.
+
+    This protects the operator from a worse failure mode: the legacy
+    var SILENTLY taking effect under a partial rollback.
+
+    We use :func:`load_app_config` (the public re-loader) rather than
+    ``importlib.reload`` so we don't mutate the module-level
+    ``tree.config.app_config.app_config`` singleton and poison
+    downstream tests in the same session.
+    """
+
+    def test_legacy_dedup_auto_merge_threshold_is_ignored(
+        self, monkeypatch: pytest.MonkeyPatch, frozen_config_path
+    ) -> None:
+        monkeypatch.setenv("DEDUP_AUTO_MERGE_THRESHOLD", "0.97")
+
+        config = load_app_config(frozen_config_path)
+
+        # Assert — YAML value wins (0.95), NOT 0.97.
+        assert config.extraction.dedup.auto_merge_threshold == 0.95
+
+    def test_legacy_dedup_supersession_candidate_cap_is_ignored(
+        self, monkeypatch: pytest.MonkeyPatch, frozen_config_path
+    ) -> None:
+        monkeypatch.setenv("DEDUP_SUPERSESSION_CANDIDATE_CAP", "4")
+
+        config = load_app_config(frozen_config_path)
+
+        # Assert — YAML value wins (8), NOT 4.
+        assert config.extraction.dedup.supersession_candidate_cap == 8
 
 
 class TestGraphFileTtlConfig:

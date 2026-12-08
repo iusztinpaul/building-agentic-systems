@@ -2,7 +2,7 @@
 
 The MCP tool is exercised by calling its underlying coroutine directly with
 ``tree.data.web.web_serp.search`` mocked — we do not spin up the FastMCP
-server here. End-to-end MCP testing lives in the integration suite.
+server here.
 """
 
 from __future__ import annotations

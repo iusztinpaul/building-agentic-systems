@@ -2,8 +2,6 @@
 
 Round-trip both Documents through ``model_validate`` and pin the
 index declarations. No live Mongo — these are pure schema checks.
-The integration test (``test_validator_e2e.py``) covers the live
-write path.
 """
 
 from __future__ import annotations
