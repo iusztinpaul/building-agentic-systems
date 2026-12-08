@@ -133,6 +133,52 @@ _DOCUMENT_ID = "65f0c0ffee0000000000abcd"
 _MEMORY_COLLECTION_SENTINEL = MEMORY_COLLECTION
 
 
+_assert_vector_index_dimensions = pipeline._assert_vector_index_dimensions
+
+
+@pytest.fixture(autouse=True)
+def _stub_vector_index_gate(mocker) -> AsyncMock:
+    """Skip the live vector-index dimension check (no mongot in unit tests)."""
+
+    return mocker.patch.object(
+        pipeline, "_assert_vector_index_dimensions", new_callable=AsyncMock
+    )
+
+
+class TestVectorIndexDimensionGate:
+    async def test_passes_when_the_live_index_matches(self, mocker) -> None:
+        check = mocker.patch.object(
+            pipeline, "assert_settings_match_live_vector_index", new_callable=AsyncMock
+        )
+
+        await _assert_vector_index_dimensions(MagicMock(), logging.getLogger("test"))
+
+        check.assert_awaited_once()
+
+    async def test_a_missing_index_is_left_to_the_indexing_phase(self, mocker) -> None:
+        mocker.patch.object(
+            pipeline,
+            "assert_settings_match_live_vector_index",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("vector_index not found on tree.memory"),
+        )
+
+        await _assert_vector_index_dimensions(MagicMock(), logging.getLogger("test"))
+
+    async def test_a_dimension_mismatch_stops_the_run(self, mocker) -> None:
+        mocker.patch.object(
+            pipeline,
+            "assert_settings_match_live_vector_index",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("Embedding dimension mismatch: 1024 != 512"),
+        )
+
+        with pytest.raises(RuntimeError, match="Embedding dimension mismatch"):
+            await _assert_vector_index_dimensions(
+                MagicMock(), logging.getLogger("test")
+            )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
