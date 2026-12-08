@@ -1,9 +1,9 @@
-# Building Agentic Systems
+# Agent Engineering
 
 [![CI](https://img.shields.io/github/actions/workflow/status/iusztinpaul/building-agentic-systems/ci.yml?branch=main&label=ci)](https://github.com/iusztinpaul/building-agentic-systems/actions)
 [![License](https://img.shields.io/github/license/iusztinpaul/building-agentic-systems)](LICENSE)
 
-This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Building Agentic Systems* by Paul Iusztin and Maxime Labonne (Manning).
+This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning).
 
 [Give this to your agent](#give-this-to-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
@@ -11,9 +11,9 @@ This repository contains the code for building **Tree**, a personal assistant ro
 
 *The system you build by the end of the book.*
 
-> **The book is not released yet.** *Building Agentic Systems* is a working title. The cover, the link to the book at Manning, and the ISBN will be added here at release.
+> **The book is not released yet.** The cover, the link to the book at Manning, and the ISBN will be added here at release.
 
-In *Building Agentic Systems*, you build Tree one chapter at a time. Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
+In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
 
 - **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
 - **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
@@ -23,7 +23,7 @@ In *Building Agentic Systems*, you build Tree one chapter at a time. Tree has tw
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter folder has its own prompt and a Quick start with the commands.
 
 ```text
-Help me install, set up, and run the code of the book "Building Agentic Systems":
+Help me install, set up, and run the code of the book "Agent Engineering":
 https://github.com/iusztinpaul/building-agentic-systems
 
 1. Clone the repository if I am not already in it, and read README.md and AGENTS.md.
@@ -120,9 +120,9 @@ Open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/is
 The citation will be added here when the book is released.
 
 ```bibtex
-@book{building-agentic-systems,
+@book{agent-engineering,
   author    = {Paul Iusztin and Maxime Labonne},
-  title     = {Building Agentic Systems},
+  title     = {Agent Engineering},
   publisher = {Manning},
   year      = {TBD},
   isbn      = {TBD},

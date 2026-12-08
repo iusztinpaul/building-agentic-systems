@@ -17,7 +17,7 @@ make memory-check-db
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 3, "Operating the Pipelines", of the book "Building Agentic Systems".
+Guide me through Chapter 3, "Operating the Pipelines", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch03/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
