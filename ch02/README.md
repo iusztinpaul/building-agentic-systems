@@ -11,6 +11,10 @@
 - [`apps/memory/src/tree/data/`](../apps/memory/src/tree/data): the per-source pipelines and the coordinator
 - [`apps/memory/src/tree/config/default.yaml`](../apps/memory/src/tree/config/default.yaml): the app config
 
+## Reference
+
+- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+
 ## Commands
 
 The guides give the arguments each target needs.

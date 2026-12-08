@@ -16,6 +16,10 @@
 - [`.mcp.json`](../.mcp.json): the MCP server entries
 - [`.agents/skills/tree-memory/`](../.agents/skills/tree-memory): the memory skill for the harness
 
+## Reference
+
+- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+
 ## Commands
 
 The guides give the arguments each target needs.

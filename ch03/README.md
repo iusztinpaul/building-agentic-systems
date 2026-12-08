@@ -16,6 +16,10 @@
 - [`docker-compose.yml`](../docker-compose.yml): the local stack
 - [`.github/workflows/cd.yml`](../.github/workflows/cd.yml): the CD pipeline
 
+## Reference
+
+- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+
 ## Commands
 
 The guides give the arguments each target needs.
