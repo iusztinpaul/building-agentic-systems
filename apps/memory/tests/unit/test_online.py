@@ -568,9 +568,40 @@ class TestDeleteChangedConversation:
             assert await delete_changed_conversation(source, user) is False
 
             assert await Document.get(old.id) is not None
-            assert await MemoryEntry.get_pymongo_collection().count_documents(
-                {"user_id": user}
-            ) == 7
+            assert (
+                await MemoryEntry.get_pymongo_collection().count_documents(
+                    {"user_id": user}
+                )
+                == 7
+            )
+        finally:
+            await self._cleanup(user, other_user)
+
+    async def test_naive_session_started_at_keeps_the_stored_version(
+        self, mocker
+    ) -> None:
+        mocker.patch("tree.online.init_mongodb", new_callable=AsyncMock)
+        mocker.patch("tree.online.flush_opik")
+        user, other_user, old, *_ = await self._seed()
+        try:
+            with pytest.raises(ValueError):
+                await online_pipeline(
+                    {
+                        "type": "conversation",
+                        "text": "old text, longer",
+                        "session_uri": _SESSION,
+                        "session_started_at": "2026-05-17T14:30:00",
+                    },
+                    user,
+                )
+
+            assert await Document.get(old.id) is not None
+            assert (
+                await MemoryEntry.get_pymongo_collection().count_documents(
+                    {"user_id": user}
+                )
+                == 7
+            )
         finally:
             await self._cleanup(user, other_user)
 
