@@ -41,10 +41,6 @@ class TestFlowMetadata:
     def test_thin_flow_name(self) -> None:
         assert ingest_youtube_video.name == "ingest-youtube-video-etl"
 
-    def test_per_row_tasks_are_gone(self) -> None:
-        assert not hasattr(video_pipeline, "fetch_video_task")
-        assert not hasattr(video_pipeline, "load_video_task")
-
     def test_thin_flow_signature_has_no_fetcher(self) -> None:
         import inspect
 

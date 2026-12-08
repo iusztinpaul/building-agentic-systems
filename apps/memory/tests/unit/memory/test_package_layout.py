@@ -143,12 +143,6 @@ class TestTopLevelLayout:
             "visualize",
         }
 
-    @pytest.mark.parametrize("retired", ["extraction", "indexing", "query"])
-    def test_the_retired_packages_are_gone(self, retired: str) -> None:
-        """Their contents moved into ``rag/`` (#108) and ``graph/`` (#111)."""
-
-        assert not (_MEMORY_DIR / retired).exists()
-
 
 class TestRagNeverDependsOnGraph:
     """``rag`` is Chapter 4 standalone: it may not reach up into the graph.

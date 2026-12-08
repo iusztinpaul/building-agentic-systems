@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from tree.config.settings import settings
 from tree.data.online_pipeline import (
+    ConversationSource,
     OnlineSource,
     UrlSource,
     online_ingest,
@@ -34,6 +35,7 @@ from tree.data.online_pipeline import (
 )
 from tree.db import init_mongodb
 from tree.entities.documents import Document, SourceType
+from tree.entities.memory import MemoryEntry, NodeType, build_node_id
 from tree.flow_runs import flow_run_status
 from tree.memory.pipeline import memory_extract_etl_worker, memory_indexing
 from tree.config.constants import (
@@ -119,6 +121,8 @@ async def online_pipeline(
                 if isinstance(source, dict)
                 else source
             )
+            if isinstance(typed_source, ConversationSource):
+                await delete_changed_conversation(typed_source, user_id)
             document = await online_ingest(typed_source, user_id)
             if document is None:
                 logger.info(
@@ -143,6 +147,61 @@ async def online_pipeline(
     finally:
         # Fail-open telemetry flush — the worker subprocess exits after the run.
         flush_opik()
+
+
+async def delete_changed_conversation(
+    source: ConversationSource, user_id: PydanticObjectId
+) -> bool:
+    """Delete the stored conversation of ``source``'s key when its text differs.
+
+    Runs on the worker before the leaf insert, so a failed submit never loses
+    the old version. Every query is scoped by ``user_id``. Order is repeat-safe:
+    edges touching the rows to delete go first, then the rows only this
+    Document sourced, then this Document's id is ``$pull``-ed from the shared
+    rows, then the Document. ``person:self`` is never deleted.
+
+    Returns ``True`` when a stored conversation was replaced, ``False`` when
+    nothing was stored, the stored row is not a conversation, or its text is
+    identical.
+    """
+
+    source_uri = source_uri_for(source)
+    existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
+    if (
+        existing is None
+        or existing.source_type != SourceType.CONVERSATION
+        or existing.content == source.text
+    ):
+        return False
+
+    doc_id = existing.id
+    collection = MemoryEntry.get_pymongo_collection()
+    self_id = build_node_id(user_id, NodeType.PERSON, "self")
+
+    sole_source = {
+        "user_id": user_id,
+        "_id": {"$ne": self_id},
+        "sources": {"$all": [doc_id], "$size": 1},
+    }
+    doomed_ids = [row["_id"] async for row in collection.find(sole_source, {"_id": 1})]
+    if doomed_ids:
+        await collection.delete_many(
+            {
+                "user_id": user_id,
+                "kind": "edge",
+                "$or": [
+                    {"source_node_id": {"$in": doomed_ids}},
+                    {"target_node_id": {"$in": doomed_ids}},
+                ],
+            }
+        )
+        await collection.delete_many({"user_id": user_id, "_id": {"$in": doomed_ids}})
+    await collection.update_many(
+        {"user_id": user_id, "sources": doc_id}, {"$pull": {"sources": doc_id}}
+    )
+    await Document.find({"_id": doc_id, "user_id": user_id}).delete()
+    logger.info("Deleted changed conversation for replacement: %s", source_uri)
+    return True
 
 
 async def _run_indexing(user_id: PydanticObjectId) -> None:
@@ -254,7 +313,9 @@ async def dispatch_online_pipeline(
 
     * a non-LATENT hit answers ``duplicate=True`` with the existing
       ``document_id`` and dispatches NOTHING (a LATENT row is a placeholder the
-      leaf upgrades in place, so it is not a duplicate);
+      leaf upgrades in place, so it is not a duplicate); a stored conversation
+      whose text differs from the submitted text is NOT a duplicate either: it is
+      dispatched and the worker replaces the old version;
     * a miss or LATENT hit fires the ``online-pipeline`` core deployment
       fire-and-forget (``timeout=0``) — ONE worker-side flow run does the data
       step AND the extraction, so the caller returns in the time it takes to
@@ -280,7 +341,17 @@ async def dispatch_online_pipeline(
 
     source_uri = source_uri_for(source)
     existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
-    if existing is not None and existing.source_type != SourceType.LATENT:
+    changed_conversation = (
+        isinstance(source, ConversationSource)
+        and existing is not None
+        and existing.source_type == SourceType.CONVERSATION
+        and existing.content != source.text
+    )
+    if (
+        existing is not None
+        and existing.source_type != SourceType.LATENT
+        and not changed_conversation
+    ):
         logger.info("Duplicate at submit time: %s", source_uri)
         return IngestReceipt(
             source_uri=source_uri,

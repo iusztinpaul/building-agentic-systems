@@ -1,0 +1,150 @@
+# The local factory: the board, label roles, issue ontology and autonomy that agents read
+# before any plan, merge, board or label write. Committed: change it in a reviewed commit.
+#   architech-shortcut-resolver '@factory' --section boards,labels   (or read this file directly)
+apiVersion: architech/factory/v2
+kind: Factory
+metadata:
+  name: factory
+mode: cloud
+framework:
+  {
+    version: "0.3.0",
+    digest: "sha256:5974327ab37adad1ac164a83e2a50e425548d7e4b19d808b0183caf24df2f9cd",
+  }
+# framework (optional): the Architech release the cloud factory runs. latest (what an absent key
+# reads as), an exact X.Y.Z, or the { version, digest } pin push writes when the file names none.
+# framework: latest
+board: main
+boards:
+  main:
+    provider: github
+    # owner: an org or a user (checked with repositoryOwner); project: the project number.
+    # No GitHub Project (e.g. a personal account)? A Repo-Issues board uses the repository's Issues, never
+    # project and repo together. Status is then a label on the issue (status:triage,
+    # status:in-progress, status:in-review, status:on-hold, status:done, status:dropped),
+    # not a Project column:
+    # ref: { owner: <owner>, repo: <repository name> }
+    # TODO: set the board ref before you push; validate and push refuse this file until it is set.
+    # ref:
+    #   owner: iusztinpaul
+    #   project: <number>   # the Project number: gh project list --owner iusztinpaul
+    # or, with no GitHub Project (e.g. a personal account), the repository's Issues (status:* labels):
+    ref: { owner: iusztinpaul, repo: building-agentic-systems }
+    # statusMap (optional): each factory status → a Status column on your board. Without it
+    # these defaults apply, and a status whose column the board lacks is not mirrored.
+    # A fresh GitHub Project has only Todo, In Progress and Done.
+    # List your board's columns: gh project field-list <project> --owner iusztinpaul --format json
+    # Then uncomment the block and set each column to one your board has (drop a line to leave
+    # that status unmapped).
+    # statusMap:
+    #   triage: Triage
+    #   planning: In Progress
+    #   awaiting_approval: In Review
+    #   approved: In Progress
+    #   in_progress: In Progress
+    #   in_review: In Review
+    #   awaiting_merge: In Review
+    #   done: Done
+    #   on_hold: On-Hold
+    #   dropped: Dropped
+# repos: the repositories this factory works on (from the git origin); board commands such
+# as /sync scope to them, never to every repository the board's owner has
+repos:
+  - name: iusztinpaul/building-agentic-systems
+    defaultBranch: "mutagent-test"
+    # zones.protected: globs (e.g. 'db/migrations/**', '.github/workflows/**') a person
+    # approves once: on the plan or signed spec that named the path, or on the pull request
+    zones:
+      protected: []
+# label ROLES → label names (approve is a person's (the factory operator only under the merge rule);
+# loosen is human-only; hold stops pickup and merge)
+labels:
+  approve: merge:ready
+  hold: merge:hold
+  loosen: merge:yolo
+  approvePlan: factory:approved
+  revisePlan: factory:changes
+  revise: merge:changes
+  # fastLane (optional, no default): a label a person adds to pre-approve a small plan. It must
+  # differ from every label above; its board-label trigger runs the plan stage.
+  # fastLane: factory:fast-lane
+  pickup:
+    - factory:pickup
+  pr: [ci]
+  layers: []
+  # origin: who created an issue or PR (agent on every agent create; absent = user)
+  origin:
+    user: origin:user
+    agent: origin:agent
+issues:
+  ontology: "[Domain]:[FeatureName]:[Repo]:[Issue-ID]"
+# policy: who approves, set once (`architech factory validate <file> --json` prints what it
+# resolves to; agents read it before a plan or a merge)
+policy:
+  # autonomy: the preset, most to least supervised (plans · merges):
+  #   calibrating     every plan waits for a person · every merge waits (the default)
+  #   approve-plans   every plan waits · merges as-ready
+  #   approve-merges  small plans start on their own, a spec waits · every merge waits
+  #   unsupervised    small plans start on their own, a spec waits · merges as-ready
+  # as-ready: merges once the review says APPROVE or WATCH and CI is green on the exact head;
+  #   it asks a person for a protected file no approved plan named, an advisory review, a
+  #   change bigger than its plan, or facts it could not read.
+  # One block per stage overrides the preset for that stage only:
+  #   plan: { approve: always | spec-only | never, subItems: board | none }
+  #   code-review: { maxLoops: 2 }    # send-backs to build before a person decides
+  #   merge: { approve: always | as-ready | never }
+  # never (on either stage) is accepted only with autonomy: unsupervised.
+  # labels.hold holds an item at its plan gate and blocks every merge; what a person's labels.loosen and the other labels change
+  # is the gate table's decision (architech factory validate --json; the orchestrator's
+  # merge_rule). A trunk / feature branch merges on its hygiene check.
+  autonomy: calibrating
+  plan: { subItems: board }
+# sessions (optional, cloud only): item (the default, an alias for orchestrator) runs every stage
+# of an item in one session; per-stage, lead-per-item and linked-leads remain for rollback.
+# sessions: item
+# agents.roles (optional): the harness, model and effort a framework role runs on (orchestrator,
+# architect, developer, llm-whisperer, reviewer); every role runs on harness architech unless set.
+# The local orchestrator reads a role's model and effort for lane spawns when its harness can.
+# agents:
+#   roles:
+#     developer: { model: "<provider:model>", effort: high }
+agents:
+  roles:
+    architect: { model: "anthropic:claude-opus-5-5", effort: high }
+    developer: { model: "anthropic:claude-sonnet-5-5", effort: medium }
+    reviewer: { model: "anthropic:claude-opus-5-5", effort: high }
+# limits (optional, cloud only: no local reader): capacity and money. Omit a key for its default.
+# limits:
+#   maxActiveRuns: 2             # runs admitted at once (default 2)
+#   maxConcurrentSandboxes: 10   # sandboxes alive at once, 1-50 (default 10)
+#   budget: { perRunUsd: 50, perDayUsd: 300 }   # null = unlimited
+# Language v12: flat, one-shot triggers. Who/capacity belong in labels/limits;
+# repositories belong in repos (narrow a match with on.repo). No guards/scope/mode.
+# Stage commands: plan /spec, build /implement, review /code-review, land /ship.
+# Add schedule routines explicitly; push reconciles them, triggers fire <name> runs now.
+# triggers:
+#   - name: pickup
+#     on: { source: board, event: label, label: 'factory:pickup' }
+#     run: { stage: plan }
+#   - name: weekly-arch-review
+#     on: { source: schedule, cron: '0 8 * * 1', tz: Etc/UTC }
+#     run: { command: /arch-review, agent: architect }
+#   # run.notify (schedule + command only): where the run's result is posted. One
+#   # { target, on } or a list; target is the type (slack today; others: "not supported yet"),
+#   # on the Slack channel name or id. Push checks the channel is connected.
+#   - name: daily-brief
+#     on: { source: schedule, cron: '0 9 * * *', tz: Europe/Berlin }
+#     run: { command: /daily-brief, notify: { target: slack, on: '#tech' } }
+# context (optional): the context, memory and rule configuration — what each repo uses when it lacks
+# a rule or memory file of its own. A file the repo carries always wins, and a repo's own AGENTS.md
+# and CLAUDE.md always load; agents proceed on every value but `required` and record the decision.
+# Words: own | inherit | exempt | required | neighbouring-conventions
+# (@system:doc:shortcut-resolver-usage → Context rules). Exempting a repo is one line.
+# context:
+#   if-missing: inherit
+#   repos:
+#     sdk-python: { exempt: all, why: generated SDK }       # no rules, memory or repository context
+#     extensions/shared: { rules: inherit, memory: inherit }
+#     api: { rules: { required: [coding-rules] }, why: strict review }
+# (What onboarding learned — goals, spec / ideation, the setup — is written down in
+# .architech/onboarding/context.md, not here.)

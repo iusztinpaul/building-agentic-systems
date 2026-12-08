@@ -1,4 +1,4 @@
-"""Root test configuration — shared by the unit and integration suites.
+"""Root test configuration — shared by every test under ``tests/``.
 
 Disable Opik telemetry for the WHOLE suite (the headline 2026-06-10 fix)
 ------------------------------------------------------------------------
@@ -18,8 +18,7 @@ so the production Opik project only ever shows real server / pipeline traffic.
 deliberately want a test run to emit telemetry (rare).
 
 This must live in the ROOT conftest (collected before any test module imports
-``tree.observability`` → ``opik``), not in ``tests/unit/conftest.py``, so the
-integration suite is covered too.
+``tree.observability`` → ``opik``), not in ``tests/unit/conftest.py``.
 """
 
 import os

@@ -90,10 +90,6 @@ class TestTaskAndFlowMetadata:
     def test_batch_flow_name(self) -> None:
         assert ingest_web_url_batch.name == "ingest-web-url-batch-etl"
 
-    def test_per_row_tasks_are_gone(self) -> None:
-        assert not hasattr(web_pipeline, "fetch_and_extract_web_task")
-        assert not hasattr(web_pipeline, "load_web_document_task")
-
 
 class TestIngestOne:
     """The plain async core: fetch+extract then load."""

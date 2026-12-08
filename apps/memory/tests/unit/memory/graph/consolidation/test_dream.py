@@ -6,8 +6,8 @@ no-Voyage-on-the-sweep-path invariant WITHOUT touching MongoDB or
 ``$vectorSearch``. The DB collection is a hand-rolled async fake and
 ``dedupe_entity`` is patched so the candidate set is fully deterministic.
 
-The Prefect ``@task`` / ``@flow`` wiring is intentionally NOT unit-tested
-(per ``CLAUDE.md``) — that's covered end-to-end in the integration suite.
+The Prefect ``@task`` / ``@flow`` wiring is intentionally NOT unit-tested:
+running the real pipelines end-to-end covers it (``AGENTS.md``).
 """
 
 from __future__ import annotations
