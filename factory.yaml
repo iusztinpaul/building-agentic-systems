@@ -108,6 +108,11 @@ policy:
 # agents:
 #   roles:
 #     developer: { model: "<provider:model>", effort: high }
+agents:
+  roles:
+    architect: { model: "anthropic:claude-opus-5-5", effort: high }
+    developer: { model: "anthropic:claude-sonnet-5-5", effort: medium }
+    reviewer: { model: "anthropic:claude-opus-5-5", effort: high }
 # limits (optional, cloud only: no local reader): capacity and money. Omit a key for its default.
 # limits:
 #   maxActiveRuns: 2             # runs admitted at once (default 2)
