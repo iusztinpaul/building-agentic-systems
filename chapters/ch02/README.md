@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Local Setup](../setup/README.md).
+Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Local Setup](../../setup/README.md).
 
 ```bash
 make env-local
@@ -21,10 +21,10 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 ```text
 Guide me through Chapter 2, "Ingesting Your Data", of the book "Building Agentic Systems".
 
-1. Read README.md, AGENTS.md, and ch02/README.md.
+1. Read README.md, AGENTS.md, and chapters/ch02/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
-3. Run the Quick start of ch02/README.md with me, then walk me through the chapter's
+3. Run the Quick start of chapters/ch02/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. After the run, show me the ingested documents in MongoDB and point me to the code
    listed under Code that produced them.
@@ -43,10 +43,10 @@ Guide me through Chapter 2, "Ingesting Your Data", of the book "Building Agentic
 
 ## Code
 
-- [`sources/`](../sources): the source configs the data pipeline reads
-- [`apps/memory/src/tree/entities/documents.py`](../apps/memory/src/tree/entities/documents.py): the document model
-- [`apps/memory/src/tree/data/`](../apps/memory/src/tree/data): the per-source pipelines and the coordinator
-- [`apps/memory/src/tree/config/default.yaml`](../apps/memory/src/tree/config/default.yaml): the app config
+- [`sources/`](../../sources): the source configs the data pipeline reads
+- [`apps/memory/src/tree/entities/documents.py`](../../apps/memory/src/tree/entities/documents.py): the document model
+- [`apps/memory/src/tree/data/`](../../apps/memory/src/tree/data): the per-source pipelines and the coordinator
+- [`apps/memory/src/tree/config/default.yaml`](../../apps/memory/src/tree/config/default.yaml): the app config
 
 ## Commands
 
@@ -59,7 +59,7 @@ The guides give the arguments each target needs.
 
 ## Reference
 
-- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+- [`apps/memory/README.md`](../../apps/memory/README.md): the memory app's configuration, commands and deployments
 
 ## Resources
 

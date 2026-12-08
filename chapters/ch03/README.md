@@ -19,10 +19,10 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 ```text
 Guide me through Chapter 3, "Operating the Pipelines", of the book "Building Agentic Systems".
 
-1. Read README.md, AGENTS.md, and ch03/README.md.
+1. Read README.md, AGENTS.md, and chapters/ch03/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
-3. Run the Quick start of ch03/README.md with me, then walk me through the chapter's
+3. Run the Quick start of chapters/ch03/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. The MongoDB Atlas and Prefect Cloud guides create cloud resources. Explain what each
    one creates before I decide to follow it.
@@ -43,13 +43,13 @@ Guide me through Chapter 3, "Operating the Pipelines", of the book "Building Age
 
 ## Code
 
-- [`apps/memory/src/tree/orchestrator.py`](../apps/memory/src/tree/orchestrator.py): the Prefect deployments
-- [`apps/memory/src/tree/offline.py`](../apps/memory/src/tree/offline.py) and [`online.py`](../apps/memory/src/tree/online.py): the offline and online entry flows
-- [`apps/memory/src/tree/data/online_pipeline.py`](../apps/memory/src/tree/data/online_pipeline.py): on-demand ingestion
-- [`apps/memory/deploy/atlas_cluster.py`](../apps/memory/deploy/atlas_cluster.py): the MongoDB Atlas cluster
-- [`apps/memory/deploy/prefect_pipelines_setup.py`](../apps/memory/deploy/prefect_pipelines_setup.py): the Prefect Cloud setup
-- [`docker-compose.yml`](../docker-compose.yml): the local stack
-- [`.github/workflows/cd.yml`](../.github/workflows/cd.yml): the CD pipeline
+- [`apps/memory/src/tree/orchestrator.py`](../../apps/memory/src/tree/orchestrator.py): the Prefect deployments
+- [`apps/memory/src/tree/offline.py`](../../apps/memory/src/tree/offline.py) and [`online.py`](../../apps/memory/src/tree/online.py): the offline and online entry flows
+- [`apps/memory/src/tree/data/online_pipeline.py`](../../apps/memory/src/tree/data/online_pipeline.py): on-demand ingestion
+- [`apps/memory/deploy/atlas_cluster.py`](../../apps/memory/deploy/atlas_cluster.py): the MongoDB Atlas cluster
+- [`apps/memory/deploy/prefect_pipelines_setup.py`](../../apps/memory/deploy/prefect_pipelines_setup.py): the Prefect Cloud setup
+- [`docker-compose.yml`](../../docker-compose.yml): the local stack
+- [`.github/workflows/cd.yml`](../../.github/workflows/cd.yml): the CD pipeline
 
 ## Commands
 
@@ -64,7 +64,7 @@ The guides give the arguments each target needs.
 
 ## Reference
 
-- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+- [`apps/memory/README.md`](../../apps/memory/README.md): the memory app's configuration, commands and deployments
 
 ## Resources
 

@@ -17,10 +17,10 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 ```text
 Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG", of the book "Building Agentic Systems".
 
-1. Read README.md, AGENTS.md, and ch05/README.md.
+1. Read README.md, AGENTS.md, and chapters/ch05/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
-3. Run the Quick start of ch05/README.md with me, then walk me through the chapter's
+3. Run the Quick start of chapters/ch05/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. After the run, search the memory with a question of mine and show me which chunks
    came back.
@@ -42,12 +42,12 @@ Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG",
 
 ## Code
 
-- [`apps/memory/src/tree/memory/pipeline.py`](../apps/memory/src/tree/memory/pipeline.py): the memory ingestion pipeline
-- [`apps/memory/src/tree/memory/rag/`](../apps/memory/src/tree/memory/rag): chunking, indexing, and hybrid search
-- [`apps/memory/src/tree/mcp/`](../apps/memory/src/tree/mcp): the MCP server and its tools
-- [`apps/memory/deploy/modal_vllm_embedding.py`](../apps/memory/deploy/modal_vllm_embedding.py): the Modal embedding service
-- [`.mcp.json`](../.mcp.json): the MCP server entries
-- [`.agents/skills/tree-memory/`](../.agents/skills/tree-memory): the memory skill for the harness
+- [`apps/memory/src/tree/memory/pipeline.py`](../../apps/memory/src/tree/memory/pipeline.py): the memory ingestion pipeline
+- [`apps/memory/src/tree/memory/rag/`](../../apps/memory/src/tree/memory/rag): chunking, indexing, and hybrid search
+- [`apps/memory/src/tree/mcp/`](../../apps/memory/src/tree/mcp): the MCP server and its tools
+- [`apps/memory/deploy/modal_vllm_embedding.py`](../../apps/memory/deploy/modal_vllm_embedding.py): the Modal embedding service
+- [`.mcp.json`](../../.mcp.json): the MCP server entries
+- [`.agents/skills/tree-memory/`](../../.agents/skills/tree-memory): the memory skill for the harness
 
 ## Commands
 
@@ -63,7 +63,7 @@ The guides give the arguments each target needs.
 
 ## Reference
 
-- [`apps/memory/README.md`](../apps/memory/README.md): the memory app's configuration, commands and deployments
+- [`apps/memory/README.md`](../../apps/memory/README.md): the memory app's configuration, commands and deployments
 
 ## Resources
 

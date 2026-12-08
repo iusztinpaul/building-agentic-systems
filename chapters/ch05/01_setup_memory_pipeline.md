@@ -29,7 +29,7 @@ make local-restart
 
 Without a payment method, Voyage caps your key at **3 requests per minute and 10K tokens per minute**. That is enough for `sources/light.yaml` (the ~10 Substack articles from Chapter 2), but not for the full backfill.
 
-Our pipelines respect that cap through `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml). The repository ships with the paid value active and the free one commented out. On a free key, swap them:
+Our pipelines respect that cap through `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml). The repository ships with the paid value active and the free one commented out. On a free key, swap them:
 
 ```yaml
 concurrency:
@@ -106,7 +106,7 @@ Optionally, run it over the listen sources too (the RSS feeds the nightly cron p
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
 
-Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
+Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
 
 To confirm the memory landed, run `make memory-check-db`. After the backfill, the `memory` collection should hold one row per document, parent chunk, and child chunk (35,402 rows in our run).
 
@@ -157,7 +157,7 @@ make harness-dev                                                   # interactive
 PROMPT="what do I have on AI agents in memory?" make harness-run   # one-shot
 ```
 
-The harness reads [.mcp.json](../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
+The harness reads [.mcp.json](../../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
 
 ## Next Steps
 

@@ -61,11 +61,11 @@ The pipelines are Prefect deployments registered in [`src/tree/orchestrator.py`]
 | Indexing: missing embeddings + search indexes | `make memory-run-indexing-pipeline` |
 | Clustering: the data behind the embedding map | `make memory-run-clustering-pipeline` |
 
-Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_IDS=`) is covered in [Offline Batch Processing](../../ch03/01_offline_pipeline.md#running-the-backfill) and [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md).
+Selecting what to ingest (`SOURCE_FILE=`, `URI=`, `MODE=online SOURCE=`, `DOC_IDS=`) is covered in [Offline Batch Processing](../../chapters/ch03/01_offline_pipeline.md#running-the-backfill) and [Setting Up the Memory Pipeline](../../chapters/ch05/01_setup_memory_pipeline.md).
 
 The nightly cron (`prefect.offline_cron`, 3 AM UTC) ships paused. Set `prefect.offline_cron_active: true` and deploy again to turn it on.
 
-Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../ch05/02_bonus_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../ch05/01_setup_memory_pipeline.md#5-visualizing-the-memory).
+Changing the embedding model needs an embedding reset, covered in [Deploying Embedding Models on Modal](../../chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md#3-switch-the-memory-from-voyage-to-modal). Searching and visualizing the memory are covered in [Setting Up the Memory Pipeline](../../chapters/ch05/01_setup_memory_pipeline.md#5-visualizing-the-memory).
 
 ## MCP server
 
@@ -99,7 +99,7 @@ The repo-root `.claude/settings.json` wires Claude Code's `SessionEnd` to [`scri
 
 ## Serving models on Modal (optional)
 
-To serve an embedding model, follow [Deploying Embedding Models on Modal](../../ch05/02_bonus_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
+To serve an embedding model, follow [Deploying Embedding Models on Modal](../../chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md). The same commands serve an LLM from `modal.llm_models` in `default.yaml`:
 
 ```bash
 make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M

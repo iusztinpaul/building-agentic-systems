@@ -8,7 +8,7 @@ Prefect's `run_deployment` function can only dispatch deployments registered wit
 
 In our use case, we will use the `serve()` logic just to start a local server that executes the registered Prefect deployments for development purposes. But you can just as well run it on any reserved machine you have access to, as long as it can reach the cloud Prefect control plane that orchestrates it.
 
-**The local serve entrypoint, from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py):**
+**The local serve entrypoint, from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py):**
 
 ```python
 from prefect import serve
@@ -36,7 +36,7 @@ Within the `_active_deployment_specs` function we load all our Prefect deploymen
 
 Within `_DEPLOYMENT_SPECS` we define all your deployment specs, where a `_DeploymentSpec` is a wrapper over a Prefect flow, packaging important metadata such as the flow's name, tags and optional scheduling parameters. We scheduled the end-to-end `offline-pipeline` deployment to run every night at 03:00 UTC via the `"0 3 * * *"` cron job (`prefect.offline_cron` in the YAML), and the `dream-consolidation-all-users` deployment an hour later at 04:00 UTC. The offline schedule ships paused (`prefect.offline_cron_active: false`): it is still registered, just inactive, so flipping the flag to `true` and deploying again turns it on. Dream consolidates the knowledge graph, so it is activated only in `graphrag` mode; in `rag` mode only the other 4 deployments are registered. Via the `TAGS_DATA_OFFLINE`/`TAGS_ONLINE_PIPELINE`/`TAGS_OFFLINE_PIPELINE` constants we flag the deployments as data-pipeline / memory-pipeline + offline/online, to easily filter the runs within Prefect.
 
-**The topology registry, from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py):**
+**The topology registry, from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py):**
 
 ```python
 from prefect import Flow
@@ -100,11 +100,11 @@ _DEPLOYMENT_SPECS: list[_DeploymentSpec] = [
 
 The `data-etl-worker` and `memory-extract-etl-worker` deployments are the per-user workers fanned out by the coordinators, while `online-pipeline` and `offline-pipeline` are the end-to-end entrypoints that run data + memory in one go — they are also key at understanding the difference between the two execution models in practice. Note that `data_etl_coordinator` is *not* a deployment of its own: `offline_pipeline` calls it as an inline subflow, and memory indexing is likewise an inline subflow — its own phase of `offline_pipeline`, run after extraction. That's by design — it avoids a useless serialization/deserialization step plus a deployment slot. In this chapter we only exercise the data half (`data-etl-worker`, driven by the coordinator inside `offline-pipeline`); the memory deployments arrive in Chapter 5.
 
-Via the [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) config, we can control `runner_global_limit: 6` which defines how many flow runs we can run concurrently at a time. A flow run is an invocation of any of the deployments we defined above. Note that the 5-deployment limit exists only when deploying to Prefect Cloud. As the Prefect engine is open-source, when deploying locally or on a self-managed solution, you don't have it.
+Via the [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) config, we can control `runner_global_limit: 6` which defines how many flow runs we can run concurrently at a time. A flow run is an invocation of any of the deployments we defined above. Note that the 5-deployment limit exists only when deploying to Prefect Cloud. As the Prefect engine is open-source, when deploying locally or on a self-managed solution, you don't have it.
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](../../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
 ## Prefect Cloud: The Pipelines, Hosted
 
@@ -144,7 +144,7 @@ Altogether, this is what `.env.prod` needs before the first run:
 | `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` | Crawling and scraping |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_PROJECT_NAME` | Observability |
 
-Now, by running the [apps/memory/deploy/prefect_pipelines_setup.py](../apps/memory/deploy/prefect_pipelines_setup.py) script, we can create, update, or tear down a Prefect work pool containing all our deployments registered within `_DEPLOYMENT_SPECS` (from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py)). The pool is a **managed** one, meaning Prefect hosts the workers, so flow runs execute without a self-hosted `serve` process of our own (the tradeoffs are in [docs/notes/prefect-execution-topologies.md](../docs/notes/prefect-execution-topologies.md)).
+Now, by running the [apps/memory/deploy/prefect_pipelines_setup.py](../../apps/memory/deploy/prefect_pipelines_setup.py) script, we can create, update, or tear down a Prefect work pool containing all our deployments registered within `_DEPLOYMENT_SPECS` (from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py)). The pool is a **managed** one, meaning Prefect hosts the workers, so flow runs execute without a self-hosted `serve` process of our own (the tradeoffs are in [docs/notes/prefect-execution-topologies.md](../../docs/notes/prefect-execution-topologies.md)).
 
 Before running the script, we must ensure that we have a user within our database by running the `make memory-signup` command. Additionally, through the `GROUPS` argument, we control whether we spin up only the data deployments, only the memory deployments, or all of them. At the moment we aim to deploy just the data pipelines.
 
@@ -247,7 +247,7 @@ make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 
 ## Continuous Deployment
 
-[.github/workflows/cd.yml](../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. It needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
+[.github/workflows/cd.yml](../../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. It needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
 
 ```bash
 gh secret set PREFECT_API_URL --body "https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>"

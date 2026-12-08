@@ -30,8 +30,9 @@ https://github.com/iusztinpaul/building-agentic-systems
 2. Follow setup/README.md step by step: check the prerequisites on my machine, tell me
    what is missing and how to install it, then run the installation and start the local
    Docker stack.
-3. Ask me which chapter I am reading. Open that chapter's folder (ch01 to ch12), read its
-   README.md, and run its Quick start with me. Then walk me through its guides in order.
+3. Ask me which chapter I am reading. Open that chapter's folder (chapters/ch01 to
+   chapters/ch12), read its README.md, and run its Quick start with me. Then walk me
+   through its guides in order.
 4. Before each command, tell me in one sentence what it does. After it, check that it
    worked before moving on.
 5. When a step needs an API key or an account, stop and tell me where to get it and which
@@ -52,18 +53,18 @@ Each chapter folder has a `README.md` with a Quick start, a prompt for your agen
 | Chapter | Guides | Full details |
 | --- | --- | --- |
 | Setup | [Local Setup](setup/README.md) | [`setup/`](setup) |
-| Chapter 1: Designing Your Personal Assistant | No code | [`ch01/`](ch01) |
-| Chapter 2: Ingesting Your Data | [Run It First](ch02/01_run_it_first.md) | [`ch02/`](ch02) |
-| Chapter 3: Operating the Pipelines | [Offline Batch Processing](ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](ch03/03_deploying_prefect.md) | [`ch03/`](ch03) |
-| Chapter 4: Agent Design Patterns | No code | [`ch04/`](ch04) |
-| Chapter 5: Building Your Personal Assistant With Agentic RAG | [Setting Up the Memory Pipeline](ch05/01_setup_memory_pipeline.md)<br>Bonus: [Deploying Embedding Models on Modal](ch05/02_bonus_deploying_embedding_models_on_modal.md)<br>[Deploying the Memory Pipeline to Prefect Cloud](ch05/03_deploy_memory_pipeline_to_prefect_cloud.md)<br>[Deploying the MCP Server](ch05/04_deploying_mcp_server.md) | [`ch05/`](ch05) |
-| Chapter 6: Implementing Your Custom Harness | Not released yet | [`ch06/`](ch06) |
-| Chapter 7: Adding Observability | Not released yet | [`ch07/`](ch07) |
-| Chapter 8: Evaluating Your Personal Assistant | Not released yet | [`ch08/`](ch08) |
-| Chapter 9: Enhancing the Personal Assistant with a Unified Memory | Not released yet | [`ch09/`](ch09) |
-| Chapter 10: Training Open-Weight Models | Not released yet | [`ch10/`](ch10) |
-| Chapter 11: Deploying Open-Weight Models | Not released yet | [`ch11/`](ch11) |
-| Chapter 12: Operating AI Systems in Production | Not released yet | [`ch12/`](ch12) |
+| Chapter 1: Designing Your Personal Assistant | No code | [`chapters/ch01/`](chapters/ch01) |
+| Chapter 2: Ingesting Your Data | [Run It First](chapters/ch02/01_run_it_first.md) | [`chapters/ch02/`](chapters/ch02) |
+| Chapter 3: Operating the Pipelines | [Offline Batch Processing](chapters/ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](chapters/ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](chapters/ch03/03_deploying_prefect.md) | [`chapters/ch03/`](chapters/ch03) |
+| Chapter 4: Agent Design Patterns | No code | [`chapters/ch04/`](chapters/ch04) |
+| Chapter 5: Building Your Personal Assistant With Agentic RAG | [Setting Up the Memory Pipeline](chapters/ch05/01_setup_memory_pipeline.md)<br>Bonus: [Deploying Embedding Models on Modal](chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md)<br>[Deploying the Memory Pipeline to Prefect Cloud](chapters/ch05/03_deploy_memory_pipeline_to_prefect_cloud.md)<br>[Deploying the MCP Server](chapters/ch05/04_deploying_mcp_server.md) | [`chapters/ch05/`](chapters/ch05) |
+| Chapter 6: Implementing Your Custom Harness | Not released yet | [`chapters/ch06/`](chapters/ch06) |
+| Chapter 7: Adding Observability | Not released yet | [`chapters/ch07/`](chapters/ch07) |
+| Chapter 8: Evaluating Your Personal Assistant | Not released yet | [`chapters/ch08/`](chapters/ch08) |
+| Chapter 9: Enhancing the Personal Assistant with a Unified Memory | Not released yet | [`chapters/ch09/`](chapters/ch09) |
+| Chapter 10: Training Open-Weight Models | Not released yet | [`chapters/ch10/`](chapters/ch10) |
+| Chapter 11: Deploying Open-Weight Models | Not released yet | [`chapters/ch11/`](chapters/ch11) |
+| Chapter 12: Operating AI Systems in Production | Not released yet | [`chapters/ch12/`](chapters/ch12) |
 
 ### One system, not one folder per chapter
 
@@ -101,7 +102,8 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 
 - `apps/memory/`: Python app (uv + Prefect + FastMCP). Reference: [`apps/memory/README.md`](apps/memory/README.md) (configuration, every Prefect deployment, the MCP tool catalogue).
 - `apps/harness/`: TypeScript agent (Bun + Ink). Reference: [`apps/harness/README.md`](apps/harness/README.md) (modes, tools, permissions, sub-agents, hooks, sessions).
-- `setup/`, `ch01/` to `ch12/`: setup and run instructions, one folder per book chapter.
+- `setup/`: the local setup guide.
+- `chapters/`: run instructions, one folder per book chapter (`ch01/` to `ch12/`).
 - `sources/`: the data-ingestion source files.
 - `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).
 - `docker-compose.yml`: spins up MongoDB + mongot + Prefect server + a Prefect worker.

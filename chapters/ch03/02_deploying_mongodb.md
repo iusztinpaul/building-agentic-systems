@@ -34,7 +34,7 @@ If it prints `local`, every command that follows in this section runs against yo
 
 ## MongoDB Atlas: The Warehouse, Managed
 
-To deploy a MongoDB cluster to MongoDB Atlas, we created a Python script at [apps/memory/deploy/atlas_cluster.py](../apps/memory/deploy/atlas_cluster.py), callable via a couple of Make commands that allow us to easily create, update, or destroy the cluster.
+To deploy a MongoDB cluster to MongoDB Atlas, we created a Python script at [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py), callable via a couple of Make commands that allow us to easily create, update, or destroy the cluster.
 
 ```bash
 make memory-atlas-up            # Creates a new MongoDB Atlas cluster.
@@ -43,7 +43,7 @@ make memory-atlas-down          # Destroys the cluster.
 make memory-atlas-status        # Print the cluster state and connection strings.
 ```
 
-Within the [apps/memory/deploy/atlas_cluster.py](../apps/memory/deploy/atlas_cluster.py) script, to keep it simple, we avoided using infrastructure-as-code tools such as Terraform or Pulumi. Thus, we used Atlas's API via vanilla Python scripting to interface with the cluster. For ad-hoc, interactive work, the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) is handier (e.g. `atlas clusters list`), but it authenticates separately through `atlas auth login`.
+Within the [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py) script, to keep it simple, we avoided using infrastructure-as-code tools such as Terraform or Pulumi. Thus, we used Atlas's API via vanilla Python scripting to interface with the cluster. For ad-hoc, interactive work, the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) is handier (e.g. `atlas clusters list`), but it authenticates separately through `atlas auth login`.
 
 To make this work, you first have to create an account on Atlas via MongoDB's main page (https://www.mongodb.com/), where they provide their M0 free tier with 512 MB of storage.
 

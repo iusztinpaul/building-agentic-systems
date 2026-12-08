@@ -9,7 +9,7 @@ Deploying the memory pipelines is similar to what we did for the data pipelines 
 The memory pipeline embeds every child chunk, so two things must be in place, as explained in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md):
 
 - `VOYAGE_API_KEY` holds its real value in `.env.prod`. An empty one is seeded blank, with only a warning.
-- `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) matches your Voyage tier (`3` on a free key, `2000` with a payment method). The setup script creates the `voyage-embeddings` rate limit from it.
+- `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) matches your Voyage tier (`3` on a free key, `2000` with a payment method). The setup script creates the `voyage-embeddings` rate limit from it.
 
 On top of Voyage embedding models, we also support hosting your own open-weight models, such as `voyage-4-nano` or `Qwen3-Embedding` (0.6B or 8B), on Modal. You can also configure any other model from Hugging Face. Still, for simplicity, we recommend Voyage for your first deployment. See the full guide at [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md).
 
