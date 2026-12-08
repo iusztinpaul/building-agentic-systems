@@ -9,13 +9,12 @@ dispatch) lives one level up in :mod:`tree.online`.
 import functools
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from typing import Annotated, Literal, Union
 from urllib.parse import urlparse
 
 from beanie import PydanticObjectId
 from prefect import tags
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from tree.config.sources import (
     SubstackArticleSource,
@@ -223,7 +222,7 @@ class ConversationSource(BaseModel):
     text: str = Field(min_length=1)
     title: str | None = None
     session_uri: str | None = None
-    session_started_at: datetime | None = None
+    session_started_at: AwareDatetime | None = None
 
 
 OnlineSource = Annotated[

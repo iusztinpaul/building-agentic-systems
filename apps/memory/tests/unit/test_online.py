@@ -9,6 +9,7 @@ DATA-step router itself (``online_ingest``) is covered in
 """
 
 import logging
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -16,11 +17,13 @@ import pytest
 from beanie import PydanticObjectId
 from prefect.client.schemas.objects import State, StateType
 
-from tree.data.online_pipeline import FileSource, UrlSource
-from tree.entities.documents import SourceType
+from tree.data.online_pipeline import ConversationSource, FileSource, UrlSource
+from tree.entities.documents import Document, SourceType
+from tree.entities.memory import MemoryEntry, NodeType, build_node_id
 from tree.online import (
     MAX_SOURCE_PAYLOAD_BYTES,
     IngestReceipt,
+    delete_changed_conversation,
     online_pipeline,
     dispatch_online_pipeline,
     validate_online_source,
@@ -339,3 +342,270 @@ class TestDispatchOnlineIngest:
             )
 
         assert "https://example.com/post" in caplog.text
+
+
+class TestChangedConversationDispatch:
+    """A stored conversation with different text is dispatched, not a duplicate."""
+
+    @pytest.fixture
+    def mock_run(self, mocker) -> AsyncMock:
+        return mocker.patch(
+            "tree.online.run_deployment",
+            new_callable=AsyncMock,
+            return_value=_flow_run(),
+        )
+
+    async def test_changed_text_is_dispatched(self, mocker, mock_run) -> None:
+        stored = _existing_document(SourceType.CONVERSATION)
+        stored.content = "old text"
+        mocker.patch(
+            "tree.online.Document.find_one", new_callable=AsyncMock, return_value=stored
+        )
+
+        result = await dispatch_online_pipeline(
+            ConversationSource(text="old text and more", session_uri="claude://s1"),
+            _USER_ID,
+        )
+
+        assert result.duplicate is False
+        assert result.document_id is None
+        assert result.flow_run_id == "run-1"
+        mock_run.assert_awaited_once()
+
+    async def test_identical_text_stays_duplicate(self, mocker, mock_run) -> None:
+        stored = _existing_document(SourceType.CONVERSATION)
+        stored.content = "same text"
+        mocker.patch(
+            "tree.online.Document.find_one", new_callable=AsyncMock, return_value=stored
+        )
+
+        result = await dispatch_online_pipeline(
+            ConversationSource(text="same text", session_uri="claude://s1"), _USER_ID
+        )
+
+        assert result.duplicate is True
+        assert result.status == "duplicate"
+        mock_run.assert_not_awaited()
+
+
+class TestOnlinePipelineReplacesChangedConversation:
+    @pytest.fixture(autouse=True)
+    def _stub_infra(self, mocker) -> None:
+        mocker.patch("tree.online.init_mongodb", new_callable=AsyncMock)
+        mocker.patch("tree.online.flush_opik")
+        mocker.patch("tree.online.memory_extract_etl_worker", new_callable=AsyncMock)
+        mocker.patch("tree.online.memory_indexing", new_callable=AsyncMock)
+
+    async def test_conversation_is_deleted_before_ingest(self, mocker) -> None:
+        order: list[str] = []
+
+        async def _delete(*_args) -> bool:
+            order.append("delete")
+            return True
+
+        async def _ingest(*_args) -> MagicMock:
+            order.append("ingest")
+            return MagicMock(id="68a1")
+
+        mocker.patch("tree.online.delete_changed_conversation", side_effect=_delete)
+        mocker.patch("tree.online.online_ingest", side_effect=_ingest)
+
+        await online_pipeline(
+            {"type": "conversation", "text": "new", "session_uri": "claude://s1"},
+            _USER_ID,
+        )
+
+        assert order == ["delete", "ingest"]
+
+    async def test_other_sources_delete_nothing(self, mocker) -> None:
+        delete = mocker.patch(
+            "tree.online.delete_changed_conversation", new_callable=AsyncMock
+        )
+        mocker.patch(
+            "tree.online.online_ingest",
+            new_callable=AsyncMock,
+            return_value=MagicMock(id="68a1"),
+        )
+
+        await online_pipeline({"type": "url", "uri": "https://example.com"}, _USER_ID)
+
+        delete.assert_not_awaited()
+
+
+_SESSION = "claude-session://replace-test"
+
+
+def _row(user_id: PydanticObjectId, row_id: str, sources: list, **extra) -> dict:
+    now = datetime.now(tz=UTC)
+    return {
+        "_id": row_id,
+        "user_id": user_id,
+        "kind": "node",
+        "type": "chunk",
+        "sources": sources,
+        "created_at": now,
+        "updated_at": now,
+        **extra,
+    }
+
+
+class TestDeleteChangedConversation:
+    """Real Mongo: the delete is user-scoped, keeps shared data, repeats safely."""
+
+    async def _seed(self):
+        user = PydanticObjectId()
+        other_user = PydanticObjectId()
+        old = Document(
+            source_type=SourceType.CONVERSATION,
+            source_uri=_SESSION,
+            user_id=user,
+            content="old text",
+        )
+        await old.insert()
+        other_doc = Document(
+            source_type=SourceType.CONVERSATION,
+            source_uri="claude-session://other",
+            user_id=user,
+            content="other",
+        )
+        await other_doc.insert()
+        foreign = Document(
+            source_type=SourceType.CONVERSATION,
+            source_uri=_SESSION,
+            user_id=other_user,
+            content="old text",
+        )
+        await foreign.insert()
+
+        only = f"{user}:person:only-old"
+        shared = f"{user}:person:shared"
+        self_id = build_node_id(user, NodeType.PERSON, "self")
+        survivor = f"{user}:person:survivor"
+        rows = [
+            _row(user, f"{user}:chunk:{_SESSION}:p0", [old.id]),
+            _row(user, only, [old.id], type="person"),
+            _row(user, shared, [old.id, other_doc.id], type="person"),
+            _row(user, self_id, [old.id], type="person"),
+            _row(user, survivor, [other_doc.id], type="person"),
+            _row(
+                user,
+                f"{only}|related_to|{shared}",
+                [old.id, other_doc.id],
+                kind="edge",
+                type="related_to",
+                source_node_id=only,
+                target_node_id=shared,
+            ),
+            _row(
+                user,
+                f"{shared}|related_to|{survivor}",
+                [other_doc.id],
+                kind="edge",
+                type="related_to",
+                source_node_id=shared,
+                target_node_id=survivor,
+            ),
+            _row(
+                other_user,
+                f"{other_user}:chunk:{_SESSION}:p0",
+                [foreign.id],
+            ),
+        ]
+        await MemoryEntry.get_pymongo_collection().insert_many(rows)
+        return user, other_user, old, other_doc, foreign, rows
+
+    async def _cleanup(self, *users) -> None:
+        await MemoryEntry.get_pymongo_collection().delete_many(
+            {"user_id": {"$in": list(users)}}
+        )
+        await Document.find({"user_id": {"$in": list(users)}}).delete()
+
+    async def test_replaces_only_this_users_changed_conversation(self) -> None:
+        user, other_user, old, other_doc, foreign, rows = await self._seed()
+        try:
+            source = ConversationSource(text="old text, longer", session_uri=_SESSION)
+
+            assert await delete_changed_conversation(source, user) is True
+
+            collection = MemoryEntry.get_pymongo_collection()
+            remaining = {
+                row["_id"]: row async for row in collection.find({"user_id": user})
+            }
+            self_id = build_node_id(user, NodeType.PERSON, "self")
+            assert set(remaining) == {
+                f"{user}:person:shared",
+                self_id,
+                f"{user}:person:survivor",
+                f"{user}:person:shared|related_to|{user}:person:survivor",
+            }
+            assert remaining[f"{user}:person:shared"]["sources"] == [other_doc.id]
+            assert remaining[self_id]["sources"] == []
+            assert (
+                await Document.find_one({"user_id": user, "source_uri": _SESSION})
+                is None
+            )
+            assert await Document.get(other_doc.id) is not None
+            assert await Document.get(foreign.id) is not None
+            assert await collection.count_documents({"user_id": other_user}) == 1
+        finally:
+            await self._cleanup(user, other_user)
+
+    async def test_is_repeat_safe(self) -> None:
+        user, other_user, *_ = await self._seed()
+        try:
+            source = ConversationSource(text="old text, longer", session_uri=_SESSION)
+
+            assert await delete_changed_conversation(source, user) is True
+            assert await delete_changed_conversation(source, user) is False
+        finally:
+            await self._cleanup(user, other_user)
+
+    async def test_identical_text_deletes_nothing(self) -> None:
+        user, other_user, old, *_ = await self._seed()
+        try:
+            source = ConversationSource(text="old text", session_uri=_SESSION)
+
+            assert await delete_changed_conversation(source, user) is False
+
+            assert await Document.get(old.id) is not None
+            assert (
+                await MemoryEntry.get_pymongo_collection().count_documents(
+                    {"user_id": user}
+                )
+                == 7
+            )
+        finally:
+            await self._cleanup(user, other_user)
+
+    async def test_naive_session_started_at_keeps_the_stored_version(
+        self, mocker
+    ) -> None:
+        mocker.patch("tree.online.init_mongodb", new_callable=AsyncMock)
+        mocker.patch("tree.online.flush_opik")
+        user, other_user, old, *_ = await self._seed()
+        try:
+            with pytest.raises(ValueError):
+                await online_pipeline(
+                    {
+                        "type": "conversation",
+                        "text": "old text, longer",
+                        "session_uri": _SESSION,
+                        "session_started_at": "2026-05-17T14:30:00",
+                    },
+                    user,
+                )
+
+            assert await Document.get(old.id) is not None
+            assert (
+                await MemoryEntry.get_pymongo_collection().count_documents(
+                    {"user_id": user}
+                )
+                == 7
+            )
+        finally:
+            await self._cleanup(user, other_user)
+
+    async def test_nothing_stored_deletes_nothing(self) -> None:
+        source = ConversationSource(text="fresh", session_uri="claude-session://new")
+
+        assert await delete_changed_conversation(source, PydanticObjectId()) is False
