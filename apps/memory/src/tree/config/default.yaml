@@ -324,3 +324,95 @@ observability:
     voyage-law-2: 0.12
     voyage-multimodal-3: 0.12
     voyage-multimodal-3.5: 0.12
+
+verify:
+  corpus: sources/end_to_end.yaml
+  database: tree_verify
+  user_identifier: verify@tree.local
+  opik_project: tree-memory-verify
+  cost_ceiling_usd: 0.25
+  latency_budgets_s:
+    data: 180
+    extraction: 120
+    indexing: 60
+    clustering: 180
+    online_ingest: 60
+  query_p50_budget_ms: 1500
+  query_repeats: 3
+  top_k_hit: 3
+  golden_queries:
+    - query: what is context engineering for LLM agents
+      expect_uri: https://www.decodingai.com/p/context-engineering-2025s-1-skill
+    - query: how does memory for AI agents work, semantic episodic procedural
+      expect_uri: https://www.decodingai.com/p/how-does-memory-for-ai-agents-work
+    - query: harness design for long-running agent applications
+      expect_uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+    - query: RDF triples versus labeled property graphs
+      expect_uri: data/notes/rdf-vs-labeled-property-graphs.md
+    - query: SQLite embedded database being rewritten in Rust
+      expect_uri: https://www.youtube.com/watch?v=Sntj4HmuykI
+  nonsense_query: zzzq wamble frobnitz
+  min_document_chars: 200
+  mcp_tools:
+    rag:
+      - ingest_conversation
+      - ingest_file
+      - ingest_url
+      - scrape_web
+      - search_memory
+      - search_web
+      - visualize_memory_embeddings
+      - visualize_memory_structure
+    graphrag:
+      - deep_search_memory
+      - ingest_conversation
+      - ingest_file
+      - ingest_url
+      - query_memory
+      - review_confirm
+      - review_list_pending
+      - review_reject
+      - scrape_web
+      - search_memory
+      - search_web
+      - visualize_memory_embeddings
+      - visualize_memory_structure
+  scope:
+    - paths: ["*.md", "apps/memory/tests/*"]
+      modules: []
+    - paths:
+        - apps/memory/src/tree/verify/*
+        - apps/memory/scripts/verify*.py
+        - sources/end_to_end.yaml
+        - .github/workflows/e2e.yml
+      modules: ["*"]
+    - paths:
+        - apps/memory/src/tree/data/*
+        - apps/memory/src/tree/config/sources.py
+      modules: [data, memory]
+    - paths:
+        - apps/memory/src/tree/memory/rag/indexing.py
+        - apps/memory/src/tree/memory/rag/embedding.py
+        - apps/memory/src/tree/memory/embedding_text.py
+      modules: [storage, retrieval]
+    - paths:
+        - apps/memory/src/tree/memory/rag/search.py
+        - apps/memory/src/tree/memory/rag/retrieval.py
+        - apps/memory/src/tree/memory/graph/retrieval.py
+        - apps/memory/src/tree/memory/graph/kgquery.py
+        - apps/memory/src/tree/memory/graph/nl_query.py
+      modules: [retrieval, mcp]
+    - paths:
+        - apps/memory/src/tree/memory/clustering/*
+      modules: [clustering]
+    - paths:
+        - apps/memory/src/tree/mcp/*
+        - apps/memory/src/tree/memory/visualize/*
+        - apps/memory/scripts/serve_mcp.py
+      modules: [mcp]
+    - paths:
+        - apps/memory/src/tree/memory/*
+        - apps/memory/src/tree/entities/ontology*
+      modules: [memory, storage, retrieval]
+    - paths: ["apps/memory/*"]
+      modules: ["*"]
