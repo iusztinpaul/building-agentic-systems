@@ -5,7 +5,7 @@ These tests mirror the ones for ``VoyageMultimodalEmbeddingModel`` but assert
 the text-endpoint payload shape (``input: list[str]``, NOT the multimodal
 ``inputs: [{content: [...]}]`` shape) and the structured
 ``ExtractionError.status_code`` discriminator that
-``tree.memory.embedding_text._embed_chunk_resilient`` keys off.
+``tree.memory.rag.embedding_text._embed_chunk_resilient`` keys off.
 
 Regression context: routing a text id such as ``voyage-4`` (the shipped
 default) to the multimodal endpoint is rejected with ``HTTP 400: Model
@@ -21,7 +21,7 @@ import httpx
 import pytest
 from prefect.concurrency.asyncio import AcquireConcurrencySlotTimeoutError
 
-from tree.memory.embedding_text import embed_in_batches
+from tree.memory.rag.embedding_text import embed_in_batches
 from tree.models.exceptions import ExtractionError, ModelError
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
 
@@ -681,7 +681,7 @@ class TestVoyageTextRateLimiterFailsOpen:
 
 class TestVoyageTextComposesWithEmbeddingTextResilience:
     """Composition: the real text client, run through ``embed_in_batches``,
-    inherits the ``tree.memory.embedding_text`` resilience layer for free.
+    inherits the ``tree.memory.rag.embedding_text`` resilience layer for free.
 
     No new code in ``embedding_text.py`` — these tests prove the layer composes
     with the new client via the ``status_code`` discriminator: a content-400 is

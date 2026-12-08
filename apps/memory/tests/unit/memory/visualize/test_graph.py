@@ -43,7 +43,7 @@ from tree.memory.visualize.graph import (
 )
 from tree.memory.rag.structure import synthesize_part_of_edges
 from tree.memory.rag.types import MemoryStructure
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.memory.visualize import graph as graph_module
 
 _UID = "65f1a2b3c4d5e6f7a8b9c0d1"

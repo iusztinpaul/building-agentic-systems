@@ -43,7 +43,7 @@ from tree.entities.users import User
 from tree.memory.graph.dedup import DeduplicationConfig, DeduplicationResult
 from tree import offline, online
 from tree.memory import pipeline
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     node_to_embedding_text,
     prospective_entity_embedding_text,
 )
@@ -97,7 +97,7 @@ from tree.models.get_model import (
     prewarm_models,
     search_embedding_identity,
 )
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ChunkedDocument,
     DedupDecision,
     DedupMap,
@@ -1350,7 +1350,7 @@ class TestValidateRawsInsertMany:
         return ExtractorInfo(name="fake-llm", version="tree-memory-0.0.0+test")
 
     def _raw_with_rejections_and_drops(self) -> RawExtraction:
-        from tree.memory.types import RawRejection
+        from tree.memory.graph.types import RawRejection
 
         # One parser-level raw_rejection, one envelope-invalid node, one valid
         # node with a dropped field, one envelope-invalid edge, one valid edge

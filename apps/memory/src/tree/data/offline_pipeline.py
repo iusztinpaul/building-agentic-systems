@@ -40,7 +40,6 @@ from tree.db import init_mongodb
 from tree.entities.documents import Document
 from tree.entities.users import select_active_user_ids
 from tree.flow_runs import PartialIngestError
-from tree.memory.rag.indexing import assert_settings_match_live_vector_index
 from tree.config.constants import TAGS_DATA_OFFLINE
 from tree.observability import (
     configure_opik,
@@ -241,27 +240,10 @@ async def data_etl_worker(
             trace_headers=opik_trace_headers,
             metadata=_DATA_METADATA,
         ):
-            client = await init_mongodb(
+            await init_mongodb(
                 settings.mongo.mongo_uri.get_secret_value(),
                 settings.mongo.mongo_initdb_database,
             )
-
-            # Boot-time gate: refuse to run if
-            # ``app_config.models.search_embedding.dimensions`` disagrees with
-            # the live Atlas Vector Search index.
-            try:
-                await assert_settings_match_live_vector_index(
-                    client, settings.mongo.mongo_initdb_database
-                )
-            except RuntimeError as exc:
-                if "vector_index not found" in str(exc):
-                    logger.info(
-                        "vector_index not yet provisioned; skipping dim-check at "
-                        "data_etl_worker boot. The indexing pipeline will "
-                        "bootstrap it."
-                    )
-                else:
-                    raise
 
             headers = get_distributed_trace_headers()
             typed_sources = _coerce_sources(sources)

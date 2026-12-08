@@ -37,7 +37,7 @@ from tree.memory.rag.structure import (
     rank_recent_documents,
 )
 from tree.memory.rag.types import ScoredHit
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.models.base import BaseEmbeddingModel
 from tree.observability import track
 

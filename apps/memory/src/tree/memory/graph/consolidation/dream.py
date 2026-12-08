@@ -81,7 +81,7 @@ from tree.memory.graph.dedup import (
 from tree.memory.graph.preference_supersession import resolve_supersessions
 from tree.memory.graph.review.core import review_duplicate
 from tree.memory.graph.review.types import ReviewDecision
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ChunkedDocument,
     ExtractedNode,
     ExtractionResult,

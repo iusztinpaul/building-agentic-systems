@@ -7,7 +7,7 @@ import pytest
 from tree.entities.memory import to_stored_vector
 from tree.mcp import deep_search
 from tree.mcp.deep_search import write_deep_search_results
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 
 
 def _row(row_id: str, kind: str, *, added: bool = False) -> dict:

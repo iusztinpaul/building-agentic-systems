@@ -33,3 +33,10 @@ repos:
         entry: bash -c 'cd apps/harness && bunx biome check --write src tests'
         pass_filenames: false
         files: ^apps/harness/.*\.(ts|tsx|js|jsx|json)$
+
+      - id: import-linter-memory
+        name: import-linter (memory)
+        language: system
+        entry: bash -c 'cd apps/memory && uv run lint-imports --no-cache'
+        pass_filenames: false
+        files: ^apps/memory/(src/.*\.py|pyproject\.toml)$

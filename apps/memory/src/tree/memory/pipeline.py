@@ -84,7 +84,7 @@ from tree.entities.memory import (
 )
 from tree.entities.ontology import LLM_EXTRACTABLE_NODE_TYPES
 from tree.entities.users import User
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     embed_in_batches,
     prospective_entity_embedding_text,
 )
@@ -151,7 +151,7 @@ from tree.memory.clustering.types import (
 )
 from tree.memory.graph.resolution.composite import CompositeResolver
 from tree.memory.graph.resolution.types import ResolvedEntity, _normalize
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ChunkedDocument,
     DedupDecision,
     DedupMap,
@@ -459,7 +459,7 @@ async def _embed_children(
     parents and documents are deliberately vector-less so parent-document
     retrieval can search children and return parents. Uses the **search** model
     — the persisted, index-coupled vector — through
-    :func:`tree.memory.embedding_text.embed_in_batches`, which packs the texts
+    :func:`tree.memory.rag.embedding_text.embed_in_batches`, which packs the texts
     into requests bounded by ``models.embedding_batch``; the 429 backoff lives
     inside ``.embed()``.
 
@@ -1157,7 +1157,7 @@ async def _embed_entities(
 
     All the run's node-texts are packed into synchronous
     ``/v1/multimodalembeddings`` requests bounded by ``models.embedding_batch``
-    via :func:`tree.memory.embedding_text.embed_in_batches`. Vectors come back
+    via :func:`tree.memory.rag.embedding_text.embed_in_batches`. Vectors come back
     positionally aligned, so we zip them to their texts and return a
     ``text -> vector`` map that task ⑤/⑥ index by embeddable text.
 

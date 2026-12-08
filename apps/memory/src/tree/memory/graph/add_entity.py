@@ -42,7 +42,7 @@ from tree.entities.memory import (
     build_edge_id,
     build_node_id,
 )
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     _embed_chunk_resilient,
     prospective_entity_embedding_text,
 )

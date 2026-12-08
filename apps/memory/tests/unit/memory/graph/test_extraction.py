@@ -7,7 +7,7 @@ from tree.memory.graph.extraction import (
     extract_entities,
 )
 from tree.memory.rag.types import ChildChunk, ParentChunk
-from tree.memory.types import ExtractionResult, ExtractedEdge, ExtractedNode
+from tree.memory.graph.types import ExtractionResult, ExtractedEdge, ExtractedNode
 from tree.models.fake_model import FakeLLM
 
 

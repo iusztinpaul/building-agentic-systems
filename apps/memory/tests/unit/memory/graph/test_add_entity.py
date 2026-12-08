@@ -23,7 +23,7 @@ from bson import ObjectId
 from bson.binary import Binary
 
 from tree.entities.memory import NodeType, from_stored_vector
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     node_to_embedding_text,
     prospective_entity_embedding_text,
 )
