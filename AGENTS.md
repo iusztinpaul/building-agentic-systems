@@ -46,9 +46,8 @@ Don't write any comments in code. Only function/classes docs.
 
 Scope:
   - README.md: repository landing page + pointers
-  - setup/ and chapters/chNN/ (one folder per book chapter): book scoped documentation; every guide reflects a step from the book, and every chapter has a folder, even with no code, and each chapters/chNN/README.md only holds the chapter's quick start, agent prompt, guides, code, commands, reference and resources. Optional guides carry a `bonus_` prefix. Good examples: `chapters/ch03/02_deploying_mongodb.md`, `chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md`. Bad example: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name).
-  - apps/memory/README.md: memory module entry page. It makes sense on its on, going through all the necessary steps to setup and run the code. With pointers to the guides to avoid duplicates and fill in the gaps where necessary.
-  - apps/harness/README.md: same rules as for the memory module, but scoped to the harness
+  - setup/ and chapters/chNN/ (one folder per book chapter): book scoped documentation; every guide reflects a step from the book, and every chapter has a folder, even with no code, and each chapters/chNN/README.md only holds the chapter's quick start, agent prompt, guides, code, commands and resources. All setup and usage docs live there, so readers run each step as the book reaches it. Optional guides carry a `bonus_` prefix. Good examples: `chapters/ch03/02_deploying_mongodb.md`, `chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md`. Bad example: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name).
+  - apps/memory/README.md and apps/harness/README.md: one paragraph on what the app does, a pointer to the root README's table of contents, and a "Give this to your agent" prompt. Nothing else. Good example: a 25-line README whose prompt runs the chapter Quick starts. Bad example: a configuration table or a command reference in the app README (it belongs in a chapter guide).
 
 # Running commands
 

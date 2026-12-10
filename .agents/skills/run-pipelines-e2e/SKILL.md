@@ -72,7 +72,7 @@ By default, use the "Paul Iusztin" user when testing.
    EOF
    ```
 
-   It must carry the same warning line and no-run message as the CLI; where the CLI names a file, the HTTP answer names no path — a `graphs://<token>.html.gz` link and "The link expires in about 5 minutes." The stdio entry (`tree-memory-local`) needs no header: it reads `TREE_USER_IDENTIFIER` from `.env`. `rag` registers 8 tools, `graphrag` 14 — `visualize_memory_structure` in both (no `max_hops` in `rag`).
+   It must carry the same warning line and no-run message as the CLI; where the CLI names a file, the HTTP answer names no path — a `graphs://<token>.html.gz` link and "The link expires in about 5 minutes." The stdio entry (`tree-memory-local`) needs no header: it reads `TREE_USER_IDENTIFIER` from `.env`. `visualize_memory_structure` is registered in both modes (no `max_hops` in `rag`).
 
    **The four tool-contract checks (ADR-008).** Every answer is JSON, so read the named field — not the prose:
 

@@ -57,10 +57,6 @@ The guides give the arguments each target needs.
 - `make memory-run-data-pipeline`
 - `make memory-check-db`
 
-## Reference
-
-- [`apps/memory/README.md`](../../apps/memory/README.md): the memory app's configuration, commands and deployments
-
 ## Resources
 
 Links for this chapter will be added here.

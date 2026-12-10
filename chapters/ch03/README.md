@@ -62,10 +62,6 @@ The guides give the arguments each target needs.
 - `make memory-atlas-up`
 - `make memory-deploy-prefect-setup-up`
 
-## Reference
-
-- [`apps/memory/README.md`](../../apps/memory/README.md): the memory app's configuration, commands and deployments
-
 ## Resources
 
 Links for this chapter will be added here.

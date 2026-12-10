@@ -18,6 +18,7 @@ _RAW_DROP = "memory." + "drop()"
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _MEMORY_README = _REPO_ROOT / "apps" / "memory" / "README.md"
+_MODE_GUIDE = _REPO_ROOT / "chapters" / "ch09" / "01_switching_memory_modes.md"
 _E2E_SKILL = _REPO_ROOT / ".agents" / "skills" / "run-pipelines-e2e" / "SKILL.md"
 
 
@@ -28,7 +29,7 @@ def test_the_mode_switch_docs_name_the_command() -> None:
 
 
 def test_no_reader_doc_names_the_retired_prod_token() -> None:
-    for path in (_MEMORY_README, _E2E_SKILL):
+    for path in (_MEMORY_README, _MODE_GUIDE, _E2E_SKILL):
         assert "CONFIRM=prod" not in path.read_text(encoding="utf-8")
 
 
@@ -47,6 +48,8 @@ def test_the_raw_mongosh_drop_is_gone_from_what_readers_follow() -> None:
             "apps/memory",
             ".agents",
             "README.md",
+            "chapters",
+            "setup",
             "docs/glossary.md",
         ],
         cwd=_REPO_ROOT,

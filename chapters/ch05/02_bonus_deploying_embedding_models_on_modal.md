@@ -109,11 +109,15 @@ Then deploy and test it with the same commands from step 2. Modal has the 8B mod
 
 **Preview a deploy with `DRY_RUN=yes`.** `make memory-deploy-model MODEL=<repo_id> DRY_RUN=yes` prints the `modal` command it would run and exits without deploying anything.
 
+**Force the serving path with `SERVING=endpoint|app`.** It applies to one command only and is never stored. A gated base model must be served with `SERVING=app`.
+
 **A dedicated endpoint takes minutes to provision.** `Qwen/Qwen3-Embedding-0.6B` took 1m53s in our run. The test command waits for it, for up to 30 minutes.
 
 **A cold model has `modal.warmup_deadline_s` to boot.** That is 600 seconds by default. A first deploy that downloads tens of GB of weights can take longer, so raise it for one command with `make memory-deploy-model-test MODEL=<repo_id> TREE_MODAL__WARMUP_DEADLINE_S=1200`.
 
 **A warm model has `modal.request_timeout_s` to answer.** That is 300 seconds by default, with no retries. A timeout here is never a cold start.
+
+**The first pipeline run warms the model.** A run whose model is on Modal waits for it before the first document, and fails with zero documents attempted if it never boots. The MCP server does not warm it, so the first search after an idle period waits for the boot.
 
 **`401`, `403`, or `GatedRepoError` from `huggingface.co` means a gated model.** You find it in `modal app logs ep-tree-<model>`. Accept the license on the model's Hugging Face page, set `HF_TOKEN` in `.env`, and deploy again.
 

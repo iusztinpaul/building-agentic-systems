@@ -93,6 +93,8 @@ def test_the_pre_adr_007_module_name_is_gone_from_the_code_and_its_docs() -> Non
             ".agents",
             "docs/glossary.md",
             "README.md",
+            "chapters",
+            "setup",
         ],
         cwd=_REPO_ROOT,
         capture_output=True,

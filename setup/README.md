@@ -78,7 +78,7 @@ make memory-whoami                                              # prints the cur
 
 Set `TREE_USER_IDENTIFIER` in `.env` to the same email: the local MCP server (used by the harness and Claude Code) resolves the user from it.
 
-Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`).
+Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`). Every `make memory-*` command runs as the current user. Pass `USER_IDENTIFIER=<email>` or `USER_ID=<oid>` to run one command as someone else.
 
 **4. You can inspect the data.** Connect mongosh or MongoDB Compass with this connection string:
 
@@ -94,6 +94,8 @@ Run them against the local environment (`make env-local`):
 
 ```bash
 make help           # lists all root targets
+make memory-help    # lists the memory app's targets
+make harness-help   # lists the harness's targets
 make tests          # unit suites of both apps; the harness half needs make harness-install first
 make format-check && make lint-check && make pre-commit
 ```

@@ -65,4 +65,4 @@ make memory-check-db
 
 ## Next Steps
 
-To deploy the MCP server, continue with [Deploying the MCP Server](04_deploying_mcp_server.md).
+To run the MCP server locally, continue with [Running the MCP Server](04_running_mcp_server.md).

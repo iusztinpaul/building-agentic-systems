@@ -157,6 +157,8 @@ make harness-dev                                                   # interactive
 PROMPT="what do I have on AI agents in memory?" make harness-run   # one-shot
 ```
 
+In the REPL, tools that write ask first: `[y]` allows the call once, `[a]` allows it for the session, and `[n]` denies it. The one-shot run allows them automatically.
+
 The harness reads [.mcp.json](../../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
 
 ## Next Steps

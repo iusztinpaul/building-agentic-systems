@@ -78,6 +78,8 @@ def test_the_retired_names_are_gone_outside_the_history() -> None:
             ".agents",
             "docs/glossary.md",
             "README.md",
+            "chapters",
+            "setup",
         ],
         cwd=_REPO_ROOT,
         capture_output=True,
