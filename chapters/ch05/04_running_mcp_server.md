@@ -11,7 +11,7 @@ make memory-serve-mcp                             # stdio
 make memory-serve-mcp TRANSPORT=streamable-http   # HTTP
 ```
 
-You rarely start it by hand: the repo-root [`.mcp.json`](../../.mcp.json) already declares it, so Claude Code and the harness spawn it on their own.
+You rarely start it by hand: the repo-root [`.mcp.json`](../../.mcp.json) already declares it, so Claude Code and the harness spawn it on their own. To connect the Claude desktop app to the deployed server, see [Optional: Claude Desktop App](05_deploying_mcp_server.md#optional-claude-desktop-app).
 
 ## 2. Who the Server Acts For
 

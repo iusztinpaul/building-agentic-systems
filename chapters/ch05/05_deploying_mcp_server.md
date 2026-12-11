@@ -35,21 +35,29 @@ Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, re
 
 ## Auth and Clients
 
-Auth is platform-level: Horizon OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then restart your client from a terminal in this repository, so direnv loads it:
+Auth is platform-level: Horizon OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
 
 ```bash
 TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 ```
 
-The Claude desktop app doesn't read direnv, so register the server once instead:
-
-```bash
-claude mcp add --scope local --transport http tree-memory https://<your-server-name>.fastmcp.app/mcp
-```
-
-In Claude Code, sign in with `/mcp`. Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
+In Claude Code, sign in with `/mcp`. To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app). Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
 
 **Keep Horizon Authentication enabled (Access mode never "Disabled").** With it disabled, any caller can impersonate any user. Giving someone access means two steps: invite them to the Horizon org, then run `make memory-signup USER_IDENTIFIER=<their Horizon account email>`. A service-account key carries no email, so its calls answer `configuration_error`.
+
+## Optional: Claude Desktop App
+
+The desktop app doesn't load direnv, so it can't read `TREE_MEMORY_CLOUD_URL`. Give it your server's address directly:
+
+- **Code tab:** run the command below once, from this repository. It overrides the `tree-memory` entry from `.mcp.json` on your machine only. Then, start a new session and sign in with `/mcp`.
+
+    ```bash
+    claude mcp add --scope local --transport http tree-memory https://<your-server-name>.fastmcp.app/mcp
+    ```
+
+- **Chats:** open **Customize** → **Connectors** → **Add** → **Add custom connector**, and paste `https://<your-server-name>.fastmcp.app/mcp`. This makes your memory available in any conversation, outside this repository.
+
+The local server, `tree-memory-local`, works in the Code tab without any of this.
 
 ## Remote Usage Notes
 
