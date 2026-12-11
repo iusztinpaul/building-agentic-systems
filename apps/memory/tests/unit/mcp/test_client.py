@@ -55,4 +55,4 @@ def test_client_configs_name_no_deployed_server(config: str) -> None:
     servers = json.loads((repo_root / config).read_text())["mcpServers"]
 
     assert servers["tree-memory"]["url"].startswith("${TREE_MEMORY_CLOUD_URL:-")
-    assert ".invalid/" in servers["tree-memory"]["url"]
+    assert "//set-tree-memory-cloud-url/" in servers["tree-memory"]["url"]

@@ -2,7 +2,7 @@
   "mcpServers": {
     "tree-memory": {
       "type": "http",
-      "url": "${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url.invalid/mcp}"
+      "url": "${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}"
     },
     "tree-memory-local": {
       "command": "uv",
