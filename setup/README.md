@@ -102,4 +102,4 @@ make format-check && make lint-check && make pre-commit
 
 ## Next Steps
 
-To run the data pipeline, continue with [Run It First](../chapters/ch02/01_run_it_first.md).
+To run the data pipeline, continue with [Running the data pipeline](../chapters/ch02/01_running_data_pipeline.md).

@@ -64,4 +64,13 @@ The guides give the arguments each target needs.
 
 ## Resources
 
-Links for this chapter will be added here.
+- [MongoDB Atlas](https://www.mongodb.com/products/platform/atlas-database): the managed MongoDB service
+- [MongoDB source code](https://github.com/mongodb/mongo): for hosting it yourself
+- [MongoDB Atlas provider for Terraform](https://registry.terraform.io/providers/mongodb/mongodbatlas/latest): managing Atlas as code
+- [MongoDB Atlas provider for Pulumi](https://www.pulumi.com/registry/packages/mongodbatlas/): managing Atlas as code
+- [MongoDB MCP server](https://github.com/mongodb-js/mongodb-mcp-server): giving your coding agent access to MongoDB
+- [Prefect Cloud](https://www.prefect.io/): the managed Prefect service
+- [Prefect source code](https://github.com/PrefectHQ/prefect): for hosting it yourself
+- [Prefect Managed](https://docs.prefect.io/v3/how-to-guides/deployment_infra/managed): running flows on Prefect's infrastructure, with its static outbound IPs
+- [Prefect work pools](https://docs.prefect.io/v3/concepts/work-pools): queues, priorities, and concurrency limits
+- [Ruff](https://github.com/astral-sh/ruff): the Python formatter and linter that CI runs

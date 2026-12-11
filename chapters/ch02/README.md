@@ -12,7 +12,7 @@ make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 make memory-check-db
 ```
 
-[Run It First](01_run_it_first.md) walks through what each command does.
+[Running the data pipeline](01_running_data_pipeline.md) walks through what each command does.
 
 ## Give this to your agent
 
@@ -39,7 +39,7 @@ Guide me through Chapter 2, "Ingesting Your Data", of the book "Agent Engineerin
 
 ## Guides
 
-1. [Run It First](01_run_it_first.md), section 2.2
+1. [Running the data pipeline](01_running_data_pipeline.md), section 2.2
 
 ## Code
 
@@ -59,4 +59,13 @@ The guides give the arguments each target needs.
 
 ## Resources
 
-Links for this chapter will be added here.
+- [arXiv metadata snapshot](https://huggingface.co/datasets/librarian-bots/arxiv-metadata-snapshot): the Hugging Face dataset behind the arXiv source
+- [arXiv monthly submissions](https://arxiv.org/stats/monthly_submissions): how fast arXiv grows
+- [Streaming datasets](https://huggingface.co/docs/datasets/en/stream): reading a Hugging Face dataset in chunks
+- [Prefect work pools](https://docs.prefect.io/v3/concepts/work-pools): how Prefect queues and runs work
+- [MongoDB Shell](https://www.mongodb.com/try/download/shell): the `mongosh` CLI
+- [MongoDB Compass](https://www.mongodb.com/try/download/compass): the GUI for inspecting your data
+- [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api): fetching YouTube captions in Python
+- [Bright Data Web Scraper API](https://docs.brightdata.com/scraping-automation/web-data-apis/web-scraper-api/overview): the managed scraping service
+- [Gemini video understanding](https://ai.google.dev/gemini-api/docs/video-understanding): transcribing videos without captions
+- [But what is a neural network?](https://www.youtube.com/watch?v=aircAruvnKk): the 3Blue1Brown video used in the cost example

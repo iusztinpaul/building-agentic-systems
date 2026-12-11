@@ -1,4 +1,4 @@
-# Run It First
+# Running the data pipeline
 
 The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes the local stack from [Local Setup](../../setup/README.md) is up.
 

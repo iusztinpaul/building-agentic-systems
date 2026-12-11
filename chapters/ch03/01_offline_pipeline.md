@@ -8,13 +8,17 @@ In our data layer, we will need both offline modes: backfill and cron jobs. The 
 
 ## Running the Backfill
 
-Web links go through Bright Data, so first set `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, and `BRIGHTDATA_SERP_ZONE` in `.env` (create a Web Unlocker zone named `tree_unlocker` and a SERP zone named `tree_serp` under **Web Access → Create API**), then recreate the worker so it picks them up with `make local-restart`.
+Custom web links from LinkedIn, X, Reddit, blogs and YouTube go through Bright Data, so first set `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, and `BRIGHTDATA_SERP_ZONE` in `.env` (create a Web Unlocker zone named `tree_unlocker` and a SERP zone named `tree_serp` under **Web Access → Create API**), then recreate the worker so it picks them up with `make local-restart`.
 
+Web Unlocker:
 ![Creating the `tree_unlocker` Web Unlocker zone](assets/2_3_2_brightdata_unlocker.png)
 
+SERP zone:
 ![Creating the `tree_serp` SERP zone](assets/2_3_2_brightdata_serp.png)
 
 To manually trigger the backfill for the sources defined in `sources/backfill.yaml`, we must run the command below, which spins up the Prefect flow runs, the coordinator, the workers, and the ETLs. That will ingest Substack articles, YouTube videos, arXiv papers, and custom web links from all the hardcoded URLs defined in the YAML file.
+
+TODO: Check if its SOURCE or SOURCE_FILE and fix docs + book.
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
@@ -30,6 +34,7 @@ make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"
 make memory-run-data-pipeline MODE=online SOURCE="/path/to/notes.md" TITLE="My notes" # one local file
 ```
 
+Which looks like this in Prefect:
 ![The backfill in the Prefect UI. One `data-etl-coordinator` run dispatches five `data-etl-worker` runs](assets/2_3_2_prefect_backfill.png)
 
 ## The Ingested Data

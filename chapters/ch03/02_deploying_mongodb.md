@@ -49,18 +49,21 @@ To make this work, you first have to create an account on Atlas via MongoDB's ma
 
 Next, the only manual steps you need to perform are to get the right credentials. To do so, you need to go to MongoDB's Atlas dashboard, create a project, then a service account, and ultimately add your IP to the allowed list. Each of these steps is documented officially by MongoDB:
 
-- [Manage projects](https://www.mongodb.com/docs/atlas/tutorial/manage-projects/) — create a project named `Tree` (or whatever you pass through `--project`). The script looks the project up by name and never creates one, so `make memory-atlas-up` fails without it.
-- [Service accounts overview](https://www.mongodb.com/docs/atlas/api/service-accounts-overview/) — Organization → **Identity & Access** → **Applications** → **Add new** → **Service Account**. Name it `tree-atlas` and copy the client ID and secret; the secret is shown exactly once. This form only grants organization roles, so grant the project role next.
-- Project → **Project Identity & Access** → **Invite to Project**: search for the service account by its client ID (its name doesn't match) and give it Project Owner, or the three narrower roles the script actually uses: Cluster Manager, Database Access Admin, and Network Access Manager. Without it, `atlas-up` fails with `401 NOT_IN_GROUP`.
-- [Configure IP access list entries](https://www.mongodb.com/docs/atlas/security/ip-access-list/) — add your IP to the **service account's API access list**. This is not the same list as the project IP access list that `atlas-up` manages. Instead it's used by the Admin API to manipulate the resources. Add the IP your terminal exits from, `curl -s https://checkip.amazonaws.com`; the console's "Use current IP" picks your browser's, which differs behind a VPN or proxy and ends in `403 IP_ADDRESS_NOT_ON_ACCESS_LIST`.
+1. [Manage projects](https://www.mongodb.com/docs/atlas/tutorial/manage-projects/) — create a project named `Tree` (or whatever you pass through `--project`). The script looks the project up by name and never creates one, so `make memory-atlas-up` fails without it.
 
-![Creating the `Tree` project](assets/3_2_3_atlas_project.png)
+    ![Creating the `Tree` project](assets/3_2_3_atlas_project.png)
 
-![Creating the `tree-atlas` service account](assets/3_2_3_atlas_service_account.png)
+2. [Service accounts overview](https://www.mongodb.com/docs/atlas/api/service-accounts-overview/) — Organization → **Identity & Access** → **Applications** → **Add new** → **Service Account**. Name it `tree-atlas` and copy the client ID and secret; the secret is shown exactly once. This form only grants organization roles, so grant the project role next.
 
-![Granting `tree-atlas` Project Owner from the project's Invite to Project dialog](assets/3_2_3_atlas_service_account_project_owner.png)
+    ![Creating the `tree-atlas` service account](assets/3_2_3_atlas_service_account.png)
 
-![Adding your terminal's IP to the service account's API access list](assets/3_2_3_atlas_api_access_list.png)
+3. Project → **Project Identity & Access** → **Invite to Project**: search for the service account by its client ID (its name doesn't match) and give it Project Owner, or the three narrower roles the script actually uses: Cluster Manager, Database Access Admin, and Network Access Manager. Without it, `atlas-up` fails with `401 NOT_IN_GROUP`.
+
+    ![Granting `tree-atlas` Project Owner from the project's Invite to Project dialog](assets/3_2_3_atlas_service_account_project_owner.png)
+
+4. [Configure IP access list entries](https://www.mongodb.com/docs/atlas/security/ip-access-list/) — add your IP to the **service account's API access list**. This is not the same list as the project IP access list that `atlas-up` manages. Instead it's used by the Admin API to manipulate the resources. Add the IP your terminal exits from, `curl -s https://checkip.amazonaws.com`; the console's "Use current IP" picks your browser's, which differs behind a VPN or proxy and ends in `403 IP_ADDRESS_NOT_ON_ACCESS_LIST`.
+
+    ![Adding your terminal's IP to the service account's API access list](assets/3_2_3_atlas_api_access_list.png)
 
 Next, you need to put the client ID and secret into `.env.prod` as the `MDB_MCP_API_CLIENT_ID` and `MDB_MCP_API_CLIENT_SECRET` env vars, which will be used by the script to create everything else. Note that even though we have `_MCP_` in the name, we don't use any MCP here. It's a constraint that comes from MongoDB, as they also provide an MCP server to interact with the cluster that requires these names, which we initially used as inspiration to create the script. So, even though you don't need their MCP server, if you install it, it will work.
 
@@ -97,7 +100,11 @@ Cluster tree state=IDLE
 mongodb+srv://tree.bxu1mim.mongodb.net
 ```
 
+This is how the cluster looks in MongoDB:
+
 ![The `tree` cluster in the Atlas console](assets/3_2_3_atlas_cluster.png)
+
+And the expected list of accepted IP addresses (Prefect's + your local one):
 
 ![The project IP access list after `atlas-up`: the six Prefect egress IPs plus your `ATLAS_ACCESS_CIDRS` entry (blurred)](assets/3_2_3_atlas_ip_access_list.png)
 

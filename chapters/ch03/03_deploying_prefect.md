@@ -125,6 +125,8 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
+TODO: Clarify that people need to fork the repository first, so the repository sits under their name! 
+
 For the `GITHUB_PAT`, either a **classic** PAT with the `repo` scope or a **fine-grained** PAT whose resource owner is the repository owner, with this repository selected and **Contents: Read-only**, works. For a public repository, a fine-grained PAT with **Public repositories (read-only)** access is enough. The setup script probes the token against the GitHub API before doing anything, because an unauthorized token otherwise surfaces as a cryptic `git clone ... exit code 128` deep inside the deployment build. The token is stored as a secret within the Prefect Cloud, so the CI/CD path never needs the PAT itself.
 
 ![The fine-grained `tree-github-pat` token with public read-only access](assets/3_3_1_github_pat.png)

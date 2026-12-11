@@ -66,4 +66,16 @@ The guides give the arguments each target needs.
 
 ## Resources
 
-Links for this chapter will be added here.
+- [You Said No MCP!](https://earendil.com/posts/you-said-no-mcp/): keeping tool output out of the context window
+- [Chunking Strategies to Improve LLM RAG Pipeline Performance](https://weaviate.io/blog/chunking-strategies-for-rag): Weaviate's chunking guide
+- [Evaluating Chunking Strategies for Retrieval](https://www.trychroma.com/research/evaluating-chunking): Chroma's chunking benchmark
+- [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval): Anthropic's method for adding document context to each chunk
+- [Voyage AI contextualized chunk embeddings](https://docs.voyageai.com/docs/contextualized-chunk-embeddings): document context inside the embedding model
+- [Voyage AI text embeddings](https://docs.voyageai.com/docs/embeddings): the embedding models used in the chapter
+- [MTEB leaderboard](https://huggingface.co/spaces/mteb/leaderboard): comparing embedding models
+- [OpenRouter embedding rankings](https://openrouter.ai/rankings/embeddings): which embedding models are used most
+- [Reciprocal Rank Fusion](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf): the paper behind hybrid search fusion
+- [Prefect Horizon](https://www.prefect.io/horizon): the managed service for hosting the MCP server
+- [Deploying to Prefect Horizon](https://gofastmcp.com/deployment/prefect-horizon): the FastMCP deployment docs
+- [Pi](https://pi.dev): the open-source harness
+- [Building Great Agent Skills: The Missing Manual](https://www.youtube.com/watch?v=UNzCG3lw6O0): the talk behind the skill checklist
