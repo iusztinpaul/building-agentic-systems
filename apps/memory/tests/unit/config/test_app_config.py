@@ -730,7 +730,7 @@ class TestQueryConfig:
     can sit. PROVISIONAL at 0.70 — re-pinned on voyage-4 by the two live
     queries in ``tasks/141``'s log (nonsense top=0.649, on-topic top=0.735, so
     the voyage-3.5 pin of 0.75 from ``tasks/125`` kept nothing on topic), and
-    Chapter 7's evals own it from here. Which is exactly why it is a knob.
+    Chapter 8's evals own it from here. Which is exactly why it is a knob.
     """
 
     def test_min_vector_score_default_override_and_bounds(self, tmp_path, monkeypatch):

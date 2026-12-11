@@ -1,8 +1,8 @@
 """Structural guards on the ``tree.memory`` package layout (ADR-006 §8, ADR-007 §7).
 
-The layout is not decoration: ``rag/`` is the complete Chapter-4 system a
+The layout is not decoration: ``rag/`` is the complete Chapter-5 system a
 reader must be able to read end to end without meeting the graph, and
-``graph/`` is exactly what Chapter 8 adds. Nothing at run time enforces that —
+``graph/`` is exactly what Chapter 9 adds. Nothing at run time enforces that —
 one convenience import from ``rag/chunking.py`` into ``graph/`` would quietly
 undo it and no test would go red. So the invariants are asserted here, on the
 source tree itself:
@@ -151,7 +151,7 @@ class TestTopLevelLayout:
 
 
 class TestRagNeverDependsOnGraph:
-    """``rag`` is Chapter 4 standalone: it may not reach up into the graph.
+    """``rag`` is Chapter 5 standalone: it may not reach up into the graph.
 
     Import direction is the one-way valve of the split. ``graph/retrieval.py``
     importing ``rag.search`` is by design; the reverse would mean a reader of
@@ -196,7 +196,7 @@ class TestClusteringNeverDependsOnGraph:
     import of ``graph/`` here would make the phase graphrag-flavoured and stop
     ``rag`` mode from drawing its own map (ADR-007 §7). The reverse guard —
     ``rag/`` importing ``clustering/`` — matters just as much: it would drag the
-    UMAP stack into the Chapter-4 read path.
+    UMAP stack into the Chapter-5 read path.
     """
 
     @pytest.mark.parametrize("path", _module_paths(_CLUSTERING_DIR), ids=_relative_id)

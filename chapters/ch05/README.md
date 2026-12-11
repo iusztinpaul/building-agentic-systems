@@ -35,9 +35,9 @@ Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG",
 
 ## Guides
 
-1. [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md), section 5.2.1
-2. Bonus: [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.4 (optional)
-3. [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.6
+1. [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md), section 5.2
+2. Bonus: [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
+3. [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
 4. [Running the MCP Server](04_running_mcp_server.md)
 5. [Deploying the MCP Server](05_deploying_mcp_server.md), section 5.4.4
 

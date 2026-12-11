@@ -39,7 +39,7 @@ Guide me through Chapter 2, "Ingesting Your Data", of the book "Agent Engineerin
 
 ## Guides
 
-1. [Run It First](01_run_it_first.md), section 2.2.1
+1. [Run It First](01_run_it_first.md), section 2.2
 
 ## Code
 

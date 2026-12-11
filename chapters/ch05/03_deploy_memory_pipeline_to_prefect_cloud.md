@@ -1,6 +1,6 @@
 # Deploying the Memory Pipeline to Prefect Cloud
 
-Guide on deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.6` of the book.
+Guide on deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.5` of the book.
 
 Deploying the memory pipelines is similar to what we did for the data pipelines in [Deploying Prefect](../ch03/03_deploying_prefect.md). We use the same script, the same `tree-managed` work pool, and the same `.env.prod` file. The only thing that changes is the `GROUPS` argument.
 

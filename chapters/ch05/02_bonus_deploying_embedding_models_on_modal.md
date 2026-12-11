@@ -1,6 +1,6 @@
 # Deploying Embedding Models on Modal
 
-Guide on serving an open-weight embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.4` of the book.
+Guide on serving an open-weight embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.3` of the book.
 
 For your first run, we still recommend Voyage AI, as described in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
 

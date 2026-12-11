@@ -9,11 +9,11 @@
 #   rag      — clean -> two-level chunk (parent/child) -> embed children ->
 #              load rows; retrieval is parent-document hybrid search
 #              (vector + text, RRF) over child chunks. Node rows only:
-#              no edges, no LLM entity extraction. (The Chapter-4 system.)
+#              no edges, no LLM entity extraction. (The Chapter-5 system.)
 #   graphrag — everything `rag` does PLUS structural edges (part_of, next),
 #              LLM entity extraction over parent chunks, entity resolution,
 #              dedup, `mentions` edges, and graph expansion at retrieval.
-#              (What Chapter 8 adds.)
+#              (What Chapter 9 adds.)
 
 memory:
   mode: rag
@@ -21,7 +21,7 @@ memory:
   #   strategy — the same splitter at both levels:
   #     recursive     markdown headings -> paragraphs -> sentences -> tokens,
   #                   greedily merged up to `size`; parents carry a heading_path.
-  #     fixed_tokens  plain sliding token window (the Chapter-4 first version).
+  #     fixed_tokens  plain sliding token window (the Chapter-5 first version).
   #   parent — retrieval + LLM-extraction unit, never embedded.
   #   child  — the embedded search unit; must stay smaller than the parent.
   # Env overrides work as usual, e.g. TREE_MEMORY__CHUNKING__CHILD__SIZE=128.
@@ -107,7 +107,7 @@ query:
   # Bar the VECTOR leg of the hybrid search must clear BEFORE fusion (the text
   # leg is gated by text_min_match_ratio below). Atlas normalises cosine to
   # (1 + cos) / 2, so this is an absolute similarity (the RRF score is not).
-  # PROVISIONAL and owned by Chapter 7's evals. Override with
+  # PROVISIONAL and owned by Chapter 8's evals. Override with
   # TREE_QUERY__MIN_VECTOR_SCORE=...
   # re-pinned on voyage-4, 2026-09 — tasks/141 Log: voyage-4 scores lower than
   # voyage-3.5 did, so 0.75 (tasks/125, on voyage-3.5) kept NOTHING for an
@@ -121,7 +121,7 @@ query:
   # dropped), K = max(1, ceil(ratio x M)) — e.g. "ReAct agent tool calling",
   # M = 4 → K = 2 at 0.5. 0.0 = any one term. No score bar on that leg. Every
   # text leg logs `text leg: N candidate(s), M query term(s),
-  # min_should_match=K`. PROVISIONAL and owned by Chapter 7's evals. Override
+  # min_should_match=K`. PROVISIONAL and owned by Chapter 8's evals. Override
   # with TREE_QUERY__TEXT_MIN_MATCH_RATIO=...
   # pinned live, 2026-10-09 — tasks/192 Log: local corpus 14 documents / 372
   # child chunks, 4 off-topic vs 6 on-topic queries, N = text candidates.
@@ -137,7 +137,7 @@ query:
   # Bound on embedding the QUERY (the vector leg's first step). Past it, or on
   # any embed error, the vector leg is unavailable and the query runs text_only
   # (ADR-008 §3) instead of waiting out the ingestion client's 240 s 429 backoff
-  # past Horizon's 170 s request cut. PROVISIONAL and owned by Chapter 7's
+  # past Horizon's 170 s request cut. PROVISIONAL and owned by Chapter 8's
   # evals. Override with TREE_QUERY__EMBEDDING_TIMEOUT_SECONDS=...
   embedding_timeout_seconds: 10
   # The no-query cap on EVERY whole-memory view, most-recent first

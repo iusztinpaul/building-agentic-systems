@@ -55,7 +55,7 @@ Each chapter folder has a `README.md` with a Quick start, a prompt for your agen
 | Setup | [Local Setup](setup/README.md) | [`setup/`](setup) |
 | Chapter 1: Designing Your Personal Assistant | No code | [`chapters/ch01/`](chapters/ch01) |
 | Chapter 2: Ingesting Your Data | [Run It First](chapters/ch02/01_run_it_first.md) | [`chapters/ch02/`](chapters/ch02) |
-| Chapter 3: Operating the Pipelines | [Offline Batch Processing](chapters/ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](chapters/ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](chapters/ch03/03_deploying_prefect.md) | [`chapters/ch03/`](chapters/ch03) |
+| Chapter 3: Running and Deploying Data Pipelines | [Offline Batch Processing](chapters/ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](chapters/ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](chapters/ch03/03_deploying_prefect.md) | [`chapters/ch03/`](chapters/ch03) |
 | Chapter 4: Agent Design Patterns | No code | [`chapters/ch04/`](chapters/ch04) |
 | Chapter 5: Building Your Personal Assistant With Agentic RAG | [Setting Up the Memory Pipeline](chapters/ch05/01_setup_memory_pipeline.md)<br>Bonus: [Deploying Embedding Models on Modal](chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md)<br>[Deploying the Memory Pipeline to Prefect Cloud](chapters/ch05/03_deploy_memory_pipeline_to_prefect_cloud.md)<br>[Running the MCP Server](chapters/ch05/04_running_mcp_server.md)<br>[Deploying the MCP Server](chapters/ch05/05_deploying_mcp_server.md) | [`chapters/ch05/`](chapters/ch05) |
 | Chapter 6: Implementing Your Custom Harness | [Running the Harness](chapters/ch06/01_running_the_harness.md)<br>Bonus: [Configuring Hooks](chapters/ch06/02_bonus_configuring_hooks.md) | [`chapters/ch06/`](chapters/ch06) |

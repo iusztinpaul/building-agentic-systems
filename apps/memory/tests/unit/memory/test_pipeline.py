@@ -338,7 +338,7 @@ class TestChunkingConfigIsPartOfTheCacheKey:
 
     The config used to be read via ``_live_app_config()`` INSIDE the task body
     while the ``INPUTS`` cache key was the ``Document`` alone, so a reader who
-    switched to the Chapter-4 fixed-window splitter, dropped ``memory`` and
+    switched to the Chapter-5 fixed-window splitter, dropped ``memory`` and
     re-ran got the recursive parents back from the cache.
     """
 
@@ -3109,7 +3109,7 @@ class TestWorkerPrewarm:
 
 @pytest.mark.usefixtures("fixed_two_by_three_chunking")
 class TestWorkerRagMode:
-    """``rag``: node rows only, no edges, no LLM (the Chapter-4 system)."""
+    """``rag``: node rows only, no edges, no LLM (the Chapter-5 system)."""
 
     async def test_writes_one_document_two_parent_and_six_child_rows(
         self, mocker, monkeypatch, test_database, ingested_document

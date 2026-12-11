@@ -1,7 +1,7 @@
 """
 Search one user's memory and print the ranked **Parent chunk**s as text.
 
-Runs **Parent-document retrieval** (``retrieve_parents``) — Chapter 4's
+Runs **Parent-document retrieval** (``retrieve_parents``) — Chapter 5's
 retrieval — and prints one block per parent: score, title — heading path, a
 300-char excerpt and the matched-children count. MODE-NEUTRAL: there is no mode
 branch, because parents and children are the same rows in ``rag`` and

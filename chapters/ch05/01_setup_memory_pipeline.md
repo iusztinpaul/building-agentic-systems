@@ -1,12 +1,12 @@
 # Setting Up the Memory Pipeline
 
-Quick start guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2.1` of the book.
+Quick start guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book.
 
 The data pipeline from Chapter 2 needed nothing beyond Docker. The memory pipeline is different: it embeds every child chunk, so an embedding model is mandatory. We use Voyage AI's `voyage-4`, which you access through your MongoDB Atlas account. This guide walks you through getting the key, a light run on the free tier, and the full run.
 
 ## 1. Get a Voyage API Key From MongoDB Atlas
 
-Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 2. In your Atlas project, select **AI Model APIs** in the navigation bar, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
+Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 3. In your Atlas project, select **AI Model APIs** in the navigation bar, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
 
 ![Creating the `tree-voyage` model API key in Atlas](assets/5_2_1_atlas_voyage_key.png)
 
