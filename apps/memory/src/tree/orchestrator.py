@@ -27,7 +27,10 @@ user). Trigger a deployment with, e.g.::
 import contextlib
 import io
 import logging
+import re
+import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from prefect import Flow, serve
@@ -52,7 +55,6 @@ from tree.observability import configure_opik
 logger = logging.getLogger(__name__)
 
 # Prefect Cloud managed-pool defaults (provisioned by deploy/prefect_pipelines_setup.py).
-GIT_URL = "https://github.com/iusztinpaul/building-agentic-systems.git"
 MANAGED_WORK_POOL = "tree-managed"
 # Secret block holding the GitHub PAT Prefect uses to clone this private repo.
 PAT_BLOCK_NAME = "tree-github-pat"
@@ -267,6 +269,33 @@ def serve_deployments(limit: int) -> None:
     serve(*build_deployments(), limit=limit)
 
 
+def github_repo() -> str:
+    """The ``<owner>/<repo>`` this checkout's ``origin`` remote points at.
+
+    Read from git so a fork deploys its own code with nothing to configure, on a
+    laptop and in the fork's CD alike. Accepts HTTPS and SSH remotes; any token
+    embedded in the remote URL is dropped.
+    """
+
+    result = subprocess.run(
+        ["git", "remote", "get-url", "origin"],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    match = re.search(
+        r"(?:^|[@/])(?:www\.)?github\.com[^:/]*(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$",
+        result.stdout.strip(),
+    )
+    if match is None:
+        raise RuntimeError(
+            "Cannot tell which GitHub repository to deploy from: the `origin` "
+            "remote is missing or is not on github.com. Check `git remote -v`."
+        )
+    return match.group(1)
+
+
 def deploy_cloud_pipelines(
     *,
     work_pool_name: str,
@@ -276,7 +305,7 @@ def deploy_cloud_pipelines(
 ) -> list[str]:
     """Deploy every pipeline to Prefect Cloud, bound to a Managed work pool.
 
-    Flow code is pulled from :data:`GIT_URL` at ``git_ref`` (a branch like ``main``
+    Flow code is pulled from :func:`github_repo` at ``git_ref`` (a branch like ``main``
     or a commit SHA) using the GitHub PAT in the :data:`PAT_BLOCK_NAME` Secret
     block; :class:`_GitRepoWithPipInstall` adds a ``pip install`` pull step so the
     managed run can import ``tree``. ``job_env`` is the managed-run environment
@@ -290,8 +319,10 @@ def deploy_cloud_pipelines(
     Synchronous: all the Prefect ``Flow``/``Secret`` helpers are sync in 3.6.
     """
 
+    url = f"https://github.com/{github_repo()}.git"
+    logger.info("Deploying the code of %s @ %s", url, git_ref)
     source = _GitRepoWithPipInstall(
-        url=GIT_URL,
+        url=url,
         **_git_ref_kwarg(git_ref),
         credentials={"access_token": Secret.load(PAT_BLOCK_NAME)},
     )

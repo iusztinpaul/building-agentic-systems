@@ -125,18 +125,14 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
-Prefect Cloud runs the code it clones from GitHub, not the one on your machine. So, before creating the token, fork the repository under your own GitHub account. From your existing clone, run:
+Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote. So, before creating the token, fork the repository under your own GitHub account, to deploy your own changes. From your existing clone, run:
 
 ```bash
 gh repo fork --remote                                          # your fork becomes `origin`, the book's repository `upstream`
 gh repo set-default <your-username>/building-agentic-systems   # `gh` commands now target your fork
 ```
 
-Then, set `GIT_URL` in [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py) to your fork, and push the change to its `main` branch. If you skip this step, your deployments keep running the code from the book's repository:
-
-```python
-GIT_URL = "https://github.com/<your-username>/building-agentic-systems.git"
-```
+From now on, whatever you push to the `main` branch of your fork is what Prefect Cloud runs.
 
 For the `GITHUB_PAT`, either a **classic** PAT with the `repo` scope or a **fine-grained** PAT whose resource owner is the repository owner, with this repository selected and **Contents: Read-only**, works. For a public repository, a fine-grained PAT with **Public repositories (read-only)** access is enough. The setup script probes the token against the GitHub API before doing anything, because an unauthorized token otherwise surfaces as a cryptic `git clone ... exit code 128` deep inside the deployment build. The token is stored as a secret within the Prefect Cloud, so the CI/CD path never needs the PAT itself.
 
@@ -178,6 +174,7 @@ Saved Secret block tree-github-pat (GitHub PAT)
 Seeded 14 runtime config store(s).
 Created prefect:managed work pool 'tree-managed'.
 Upserted limit 'voyage-embeddings' (2000 RPM).
+Deploying the code of https://github.com/<your-username>/building-agentic-systems.git @ main
 Deployed data-etl-worker to tree-managed
 Deployed online-pipeline to tree-managed
 Deployed offline-pipeline to tree-managed
