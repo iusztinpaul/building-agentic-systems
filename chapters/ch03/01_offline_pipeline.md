@@ -18,8 +18,6 @@ SERP zone:
 
 To manually trigger the backfill for the sources defined in `sources/backfill.yaml`, we must run the command below, which spins up the Prefect flow runs, the coordinator, the workers, and the ETLs. That will ingest Substack articles, YouTube videos, arXiv papers, and custom web links from all the hardcoded URLs defined in the YAML file.
 
-TODO: Check if its SOURCE or SOURCE_FILE and fix docs + book.
-
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```

@@ -125,7 +125,18 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
-TODO: Clarify that people need to fork the repository first, so the repository sits under their name! 
+Prefect Cloud runs the code it clones from GitHub, not the one on your machine. So, before creating the token, fork the repository under your own GitHub account. From your existing clone, run:
+
+```bash
+gh repo fork --remote                                          # your fork becomes `origin`, the book's repository `upstream`
+gh repo set-default <your-username>/building-agentic-systems   # `gh` commands now target your fork
+```
+
+Then, set `GIT_URL` in [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py) to your fork, and push the change to its `main` branch. If you skip this step, your deployments keep running the code from the book's repository:
+
+```python
+GIT_URL = "https://github.com/<your-username>/building-agentic-systems.git"
+```
 
 For the `GITHUB_PAT`, either a **classic** PAT with the `repo` scope or a **fine-grained** PAT whose resource owner is the repository owner, with this repository selected and **Contents: Read-only**, works. For a public repository, a fine-grained PAT with **Public repositories (read-only)** access is enough. The setup script probes the token against the GitHub API before doing anything, because an unauthorized token otherwise surfaces as a cryptic `git clone ... exit code 128` deep inside the deployment build. The token is stored as a secret within the Prefect Cloud, so the CI/CD path never needs the PAT itself.
 
@@ -139,7 +150,7 @@ Altogether, this is what `.env.prod` needs before the first run:
 | --- | --- |
 | `PREFECT_API_URL` | Your Cloud workspace API URL (not the local `127.0.0.1` default) |
 | `PREFECT_API_KEY` | Cloud API key, `pnu_...` |
-| `GITHUB_PAT` | Read access to clone this repo |
+| `GITHUB_PAT` | Read access to clone your fork |
 | `MONGO_SCHEME`, `MONGO_HOST`, `MONGO_PORT` | The Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) |
 | `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `MONGO_INITDB_DATABASE` | Database credentials + database name |
 | `GOOGLE_API_KEY`, `VOYAGE_API_KEY` | LLM + embedding models |
@@ -249,7 +260,7 @@ make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 
 ## Continuous Deployment
 
-[.github/workflows/cd.yml](../../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. It needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
+[.github/workflows/cd.yml](../../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. GitHub disables workflows on new forks, so first enable them from your fork's **Actions** tab. The workflow needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
 
 ```bash
 gh secret set PREFECT_API_URL --body "https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>"
