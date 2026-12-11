@@ -1,15 +1,18 @@
 # Deploying the MCP Server
 
+> Prefect renamed Horizon to [FastMCP Gateway](https://docs.horizon.prefect.io). It is the same service, so both names show up in its dashboard and docs.
+
 A quick note on what it takes to deploy the Tree FastMCP server to Prefect Horizon, from Chapter 5, section `5.4.4` of the book. It assumes the cloud stack from [Deploying MongoDB](../ch03/02_deploying_mongodb.md) and [Deploying Prefect](../ch03/03_deploying_prefect.md) is already up: the Atlas cluster, a signed-up user, and the Prefect Cloud pipelines with at least one indexing run.
 
 ## Order of Operations
 
 Each step depends on the previous one at boot time, except the sign-up: the server resolves the user per request, so a missing sign-up shows up at the first request, not at boot.
 
-1. **MongoDB Atlas** (`make memory-atlas-up`). Horizon publishes no static egress IPs and M0 supports no private endpoints, so add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` and re-run `atlas-up`, or the server can't reach the cluster. The database is then protected by SCRAM auth and TLS only.
+1. **MongoDB Atlas** (`make memory-atlas-up`). Horizon has static egress IPs only on its paid plans and M0 supports no private endpoints, so add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` and re-run `atlas-up`, or the server can't reach the cluster. The database is then protected by SCRAM auth and TLS only.
 2. **User sign-up** (`make memory-signup USER_IDENTIFIER=<email> NAME="<name>"`). The identifier must be the user's Horizon account email; a missing sign-up surfaces at the first request as `configuration_error`.
 3. **Prefect Cloud pipelines** (`make memory-deploy-prefect-setup-up`, then one indexing run). The indexing run creates the Atlas Search indexes. The MCP server only queries them, so search returns nothing until this run has happened.
-4. **Horizon.** Connect the GitHub repo and set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`. Every push to `main` redeploys, and every PR gets a preview deployment.
+4. **Horizon.** Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Pick a server name, which becomes your address: `https://<your-server-name>.fastmcp.app/mcp`. Set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`, add the environment variables below, and deploy. From then on, every push to your fork's `main` redeploys, and every PR gets a preview deployment.
+5. **Clients.** Point them to your server, as explained in [Auth and Clients](#auth-and-clients).
 
 ## Environment Variables
 
@@ -32,7 +35,19 @@ Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, re
 
 ## Auth and Clients
 
-Auth is platform-level: Horizon OAuth plus org membership, so the endpoint answers 401 without a bearer token. Claude Code connects through `.mcp.json` (`"type": "http", "url": "https://tree-memory.fastmcp.app/mcp"`) and signs in with `/mcp`. Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
+Auth is platform-level: Horizon OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then restart your client from a terminal in this repository, so direnv loads it:
+
+```bash
+TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
+```
+
+The Claude desktop app doesn't read direnv, so register the server once instead:
+
+```bash
+claude mcp add --scope local --transport http tree-memory https://<your-server-name>.fastmcp.app/mcp
+```
+
+In Claude Code, sign in with `/mcp`. Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
 
 **Keep Horizon Authentication enabled (Access mode never "Disabled").** With it disabled, any caller can impersonate any user. Giving someone access means two steps: invite them to the Horizon org, then run `make memory-signup USER_IDENTIFIER=<their Horizon account email>`. A service-account key carries no email, so its calls answer `configuration_error`.
 

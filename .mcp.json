@@ -2,7 +2,7 @@
   "mcpServers": {
     "tree-memory": {
       "type": "http",
-      "url": "https://tree-memory.fastmcp.app/mcp"
+      "url": "${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url.invalid/mcp}"
     },
     "tree-memory-local": {
       "command": "bash",

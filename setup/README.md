@@ -21,10 +21,10 @@ Later guides introduce the other API keys when they need them. `.env.example` do
 
 ## Installation
 
-All commands run from the repository root.
+First, [fork the repository](https://github.com/iusztinpaul/building-agentic-systems/fork) under your own GitHub account. When you deploy to the cloud in later chapters, Prefect pulls the code from your fork. Then, clone it. All commands run from the repository root.
 
 ```bash
-git clone https://github.com/iusztinpaul/building-agentic-systems.git && cd building-agentic-systems
+git clone https://github.com/<your-username>/building-agentic-systems.git && cd building-agentic-systems
 cp .env.example .env   # the defaults already point at the local Docker stack
 make memory-build      # builds the memory app (Python deps via uv)
 direnv allow           # once, and again whenever .envrc changes

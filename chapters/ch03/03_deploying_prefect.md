@@ -125,12 +125,14 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
-Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote. So, before creating the token, fork the repository under your own GitHub account, to deploy your own changes. From your existing clone, run:
+Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote, which is the fork you created in [Local Setup](../../setup/README.md#installation). Check it, and point the `gh` commands to it:
 
 ```bash
-gh repo fork --remote                                          # your fork becomes `origin`, the book's repository `upstream`
-gh repo set-default <your-username>/building-agentic-systems   # `gh` commands now target your fork
+git remote get-url origin                                      # must print your fork
+gh repo set-default <your-username>/building-agentic-systems
 ```
+
+If you cloned the book's repository directly, run `gh repo fork --remote` first. Your fork becomes `origin`, and the book's repository becomes `upstream`.
 
 From now on, whatever you push to the `main` branch of your fork is what Prefect Cloud runs.
 
