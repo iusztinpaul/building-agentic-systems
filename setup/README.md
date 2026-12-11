@@ -21,10 +21,10 @@ Later guides introduce the other API keys when they need them. `.env.example` do
 
 ## Installation
 
-All commands run from the repository root.
+First, [fork the repository](https://github.com/iusztinpaul/building-agentic-systems/fork) under your own GitHub account. When you deploy to the cloud in later chapters, Prefect pulls the code from your fork. Then, clone it. All commands run from the repository root.
 
 ```bash
-git clone https://github.com/iusztinpaul/building-agentic-systems.git && cd building-agentic-systems
+git clone https://github.com/<your-username>/building-agentic-systems.git && cd building-agentic-systems
 cp .env.example .env   # the defaults already point at the local Docker stack
 make memory-build      # builds the memory app (Python deps via uv)
 direnv allow           # once, and again whenever .envrc changes
@@ -51,7 +51,7 @@ The whole local stack is baked into a single [docker-compose.yml](../docker-comp
 2. **mongodb-init** is a one-shot container that after the replica set is online it creates the admin user, and exits.
 3. **mongot** is MongoDB's search engine that provides the vector index, running along with the database. We will use it within the memory layer to index our data.
 4. **prefect-server** is the Prefect control plane. It exposes the dashboard on port 4200 (accessible at http://127.0.0.1:4200/dashboard). It only orchestrates, it never executes the actual pipeline code.
-5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](3_3_1_deploying_prefect.md#serving-the-prefect-deployments)).
+5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](../chapters/ch03/03_deploying_prefect.md#serving-the-prefect-deployments)).
 
 You can kick off the entire local infrastructure by running `make local-start`, which will call Docker Compose to do the heavy lifting. Running this will kick off the Prefect deployments within the `prefect-worker` Docker container. In case you want to run it directly locally, to avoid rebuilding the Docker image, you can also start the Prefect worker by running `make memory-serve-workflows`, which will run `uv run python -m tree.orchestrator` directly on the host. When doing so, just make sure to turn off the `prefect-worker` Docker container by commenting it out within the `docker-compose.yml` file or manually shutting it down.
 
@@ -78,7 +78,7 @@ make memory-whoami                                              # prints the cur
 
 Set `TREE_USER_IDENTIFIER` in `.env` to the same email: the local MCP server (used by the harness and Claude Code) resolves the user from it.
 
-Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`).
+Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`). Every `make memory-*` command runs as the current user. Pass `USER_IDENTIFIER=<email>` or `USER_ID=<oid>` to run one command as someone else.
 
 **4. You can inspect the data.** Connect mongosh or MongoDB Compass with this connection string:
 
@@ -94,10 +94,12 @@ Run them against the local environment (`make env-local`):
 
 ```bash
 make help           # lists all root targets
+make memory-help    # lists the memory app's targets
+make harness-help   # lists the harness's targets
 make tests          # unit suites of both apps; the harness half needs make harness-install first
 make format-check && make lint-check && make pre-commit
 ```
 
 ## Next Steps
 
-To run the data pipeline, continue with [Run It First](2_2_1_run_it_first.md).
+To run the data pipeline, continue with [Running the data pipeline](../chapters/ch02/01_running_data_pipeline.md).

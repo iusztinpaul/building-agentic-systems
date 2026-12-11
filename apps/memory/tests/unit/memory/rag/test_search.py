@@ -650,7 +650,7 @@ class TestMinVectorScore:
     @pytest.fixture(autouse=True)
     def pinned_knob(self, mocker) -> None:
         """Pin the bar to ``_MIN_VECTOR_SCORE`` so retuning the provisional
-        default (Chapter 7 evals) cannot silently change what these tests
+        default (Chapter 8 evals) cannot silently change what these tests
         assert."""
 
         mocker.patch(

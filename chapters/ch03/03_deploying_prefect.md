@@ -1,6 +1,6 @@
 # Deploying Prefect
 
-This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) is up and `make env-status` prints `prod`.
+This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
 ## Serving the Prefect Deployments
 
@@ -8,7 +8,7 @@ Prefect's `run_deployment` function can only dispatch deployments registered wit
 
 In our use case, we will use the `serve()` logic just to start a local server that executes the registered Prefect deployments for development purposes. But you can just as well run it on any reserved machine you have access to, as long as it can reach the cloud Prefect control plane that orchestrates it.
 
-**The local serve entrypoint, from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py):**
+**The local serve entrypoint, from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py):**
 
 ```python
 from prefect import serve
@@ -36,7 +36,7 @@ Within the `_active_deployment_specs` function we load all our Prefect deploymen
 
 Within `_DEPLOYMENT_SPECS` we define all your deployment specs, where a `_DeploymentSpec` is a wrapper over a Prefect flow, packaging important metadata such as the flow's name, tags and optional scheduling parameters. We scheduled the end-to-end `offline-pipeline` deployment to run every night at 03:00 UTC via the `"0 3 * * *"` cron job (`prefect.offline_cron` in the YAML), and the `dream-consolidation-all-users` deployment an hour later at 04:00 UTC. The offline schedule ships paused (`prefect.offline_cron_active: false`): it is still registered, just inactive, so flipping the flag to `true` and deploying again turns it on. Dream consolidates the knowledge graph, so it is activated only in `graphrag` mode; in `rag` mode only the other 4 deployments are registered. Via the `TAGS_DATA_OFFLINE`/`TAGS_ONLINE_PIPELINE`/`TAGS_OFFLINE_PIPELINE` constants we flag the deployments as data-pipeline / memory-pipeline + offline/online, to easily filter the runs within Prefect.
 
-**The topology registry, from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py):**
+**The topology registry, from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py):**
 
 ```python
 from prefect import Flow
@@ -100,11 +100,11 @@ _DEPLOYMENT_SPECS: list[_DeploymentSpec] = [
 
 The `data-etl-worker` and `memory-extract-etl-worker` deployments are the per-user workers fanned out by the coordinators, while `online-pipeline` and `offline-pipeline` are the end-to-end entrypoints that run data + memory in one go — they are also key at understanding the difference between the two execution models in practice. Note that `data_etl_coordinator` is *not* a deployment of its own: `offline_pipeline` calls it as an inline subflow, and memory indexing is likewise an inline subflow — its own phase of `offline_pipeline`, run after extraction. That's by design — it avoids a useless serialization/deserialization step plus a deployment slot. In this chapter we only exercise the data half (`data-etl-worker`, driven by the coordinator inside `offline-pipeline`); the memory deployments arrive in Chapter 5.
 
-Via the [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) config, we can control `runner_global_limit: 6` which defines how many flow runs we can run concurrently at a time. A flow run is an invocation of any of the deployments we defined above. Note that the 5-deployment limit exists only when deploying to Prefect Cloud. As the Prefect engine is open-source, when deploying locally or on a self-managed solution, you don't have it.
+Via the [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) config, we can control `runner_global_limit: 6` which defines how many flow runs we can run concurrently at a time. A flow run is an invocation of any of the deployments we defined above. Note that the 5-deployment limit exists only when deploying to Prefect Cloud. As the Prefect engine is open-source, when deploying locally or on a self-managed solution, you don't have it.
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](0_0_0_local_setup.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](../../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
 ## Prefect Cloud: The Pipelines, Hosted
 
@@ -125,6 +125,17 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
+Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote, which is the fork you created in [Local Setup](../../setup/README.md#installation). Check it, and point the `gh` commands to it:
+
+```bash
+git remote get-url origin                                      # must print your fork
+gh repo set-default <your-username>/building-agentic-systems
+```
+
+If you cloned the book's repository directly, run `gh repo fork --remote` first. Your fork becomes `origin`, and the book's repository becomes `upstream`.
+
+From now on, whatever you push to the `main` branch of your fork is what Prefect Cloud runs.
+
 For the `GITHUB_PAT`, either a **classic** PAT with the `repo` scope or a **fine-grained** PAT whose resource owner is the repository owner, with this repository selected and **Contents: Read-only**, works. For a public repository, a fine-grained PAT with **Public repositories (read-only)** access is enough. The setup script probes the token against the GitHub API before doing anything, because an unauthorized token otherwise surfaces as a cryptic `git clone ... exit code 128` deep inside the deployment build. The token is stored as a secret within the Prefect Cloud, so the CI/CD path never needs the PAT itself.
 
 ![The fine-grained `tree-github-pat` token with public read-only access](assets/3_3_1_github_pat.png)
@@ -137,14 +148,14 @@ Altogether, this is what `.env.prod` needs before the first run:
 | --- | --- |
 | `PREFECT_API_URL` | Your Cloud workspace API URL (not the local `127.0.0.1` default) |
 | `PREFECT_API_KEY` | Cloud API key, `pnu_...` |
-| `GITHUB_PAT` | Read access to clone this repo |
-| `MONGO_SCHEME`, `MONGO_HOST`, `MONGO_PORT` | The Atlas cluster from [Deploying MongoDB](3_2_3_deploying_mongodb.md) |
+| `GITHUB_PAT` | Read access to clone your fork |
+| `MONGO_SCHEME`, `MONGO_HOST`, `MONGO_PORT` | The Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) |
 | `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `MONGO_INITDB_DATABASE` | Database credentials + database name |
 | `GOOGLE_API_KEY`, `VOYAGE_API_KEY` | LLM + embedding models |
 | `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` | Crawling and scraping |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_PROJECT_NAME` | Observability |
 
-Now, by running the [apps/memory/deploy/prefect_pipelines_setup.py](../apps/memory/deploy/prefect_pipelines_setup.py) script, we can create, update, or tear down a Prefect work pool containing all our deployments registered within `_DEPLOYMENT_SPECS` (from [apps/memory/src/tree/orchestrator.py](../apps/memory/src/tree/orchestrator.py)). The pool is a **managed** one, meaning Prefect hosts the workers, so flow runs execute without a self-hosted `serve` process of our own (the tradeoffs are in [docs/notes/prefect-execution-topologies.md](../docs/notes/prefect-execution-topologies.md)).
+Now, by running the [apps/memory/deploy/prefect_pipelines_setup.py](../../apps/memory/deploy/prefect_pipelines_setup.py) script, we can create, update, or tear down a Prefect work pool containing all our deployments registered within `_DEPLOYMENT_SPECS` (from [apps/memory/src/tree/orchestrator.py](../../apps/memory/src/tree/orchestrator.py)). The pool is a **managed** one, meaning Prefect hosts the workers, so flow runs execute without a self-hosted `serve` process of our own (the tradeoffs are in [docs/notes/prefect-execution-topologies.md](../../docs/notes/prefect-execution-topologies.md)).
 
 Before running the script, we must ensure that we have a user within our database by running the `make memory-signup` command. Additionally, through the `GROUPS` argument, we control whether we spin up only the data deployments, only the memory deployments, or all of them. At the moment we aim to deploy just the data pipelines.
 
@@ -156,7 +167,7 @@ make memory-deploy-prefect-setup-down GROUPS=data
 make memory-deploy-prefect-setup-status
 ```
 
-Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the MCP server to Horizon with authentication on, every request is identified by the email of the Horizon account that sent it, so a user signed up under any other identifier (a handle like `paul`, or someone else's email) is never found and every tool call answers `configuration_error`.
+Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the MCP server to FastMCP Gateway (formerly Prefect Horizon) with authentication on, every request is identified by the email of the FastMCP Gateway account that sent it, so a user signed up under any other identifier (a handle like `paul`, or someone else's email) is never found and every tool call answers `configuration_error`.
 
 Outputs:
 
@@ -165,6 +176,7 @@ Saved Secret block tree-github-pat (GitHub PAT)
 Seeded 14 runtime config store(s).
 Created prefect:managed work pool 'tree-managed'.
 Upserted limit 'voyage-embeddings' (2000 RPM).
+Deploying the code of https://github.com/<your-username>/building-agentic-systems.git @ main
 Deployed data-etl-worker to tree-managed
 Deployed online-pipeline to tree-managed
 Deployed offline-pipeline to tree-managed
@@ -240,14 +252,14 @@ To sum up, to deploy the whole stack and run the backfill, you need to run the f
 ```bash
 make env-prod
 make memory-atlas-up
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own Horizon account email
+make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own FastMCP Gateway account email
 make memory-deploy-prefect-setup-up GROUPS=data
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```
 
 ## Continuous Deployment
 
-[.github/workflows/cd.yml](../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. It needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
+[.github/workflows/cd.yml](../../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. GitHub disables workflows on new forks, so first enable them from your fork's **Actions** tab. The workflow needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
 
 ```bash
 gh secret set PREFECT_API_URL --body "https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>"
@@ -258,4 +270,4 @@ To apply them manually from your machine, run `make memory-deploy-prefect` on `m
 
 ## Next Steps
 
-To build the memory, continue with [Setting Up the Memory Pipeline](5_2_1_setup_memory_pipeline.md).
+To build the memory, continue with [Setting Up the Memory Pipeline](../ch05/01_setup_memory_pipeline.md).

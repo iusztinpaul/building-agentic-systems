@@ -8,7 +8,7 @@ never fail on memory.
 
 Wired in the repo-root ``.claude/settings.json`` (``timeout: 60``, since
 ``SessionEnd`` hooks otherwise share a 1.5 s budget). Point it at the cloud
-server by passing ``tree-memory`` instead — see ``apps/memory/README.md``.
+server by passing ``tree-memory`` instead — see ``chapters/ch05/04_running_mcp_server.md``.
 
 Usage:
     echo '{"session_id":"abc","transcript_path":"/path/to/transcript.jsonl"}' \\

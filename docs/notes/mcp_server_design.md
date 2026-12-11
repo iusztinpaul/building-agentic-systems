@@ -1,19 +1,19 @@
-# MCP server design — stateless visuals and request-scoped users on Prefect Horizon
+# MCP server design — stateless visuals and request-scoped users on FastMCP Gateway (formerly Prefect Horizon)
 
 Design note on why the `tree-memory` visualization download broke once the FastMCP server moved
-from a local stdio process to Prefect Horizon, and the three changes that follow from it: graph files
+from a local stdio process to FastMCP Gateway, and the three changes that follow from it: graph files
 in MongoDB with a TTL, a single-copy UI payload, and a per-request user identity.
 
 Grounding: `apps/memory/src/tree/mcp/{viz_app,tools,graph_tools,dashboard_app,server}.py`,
 ADR-005, ADR-007, ADR-013 §2–§3, FastMCP 3.2.0 source (`fastmcp/server/context.py`,
-`fastmcp/server/server.py`), and the docs quoted inline (Horizon, FastMCP, MCP 2025-11-25, MCP Apps
+`fastmcp/server/server.py`), and the docs quoted inline (FastMCP Gateway, FastMCP, MCP 2025-11-25, MCP Apps
 2026-01-26).
 
 ---
 
 ## The symptom
 
-A Codex client called `visualize_memory_embeddings(as_html_file=true)` against Horizon, got back a
+A Codex client called `visualize_memory_embeddings(as_html_file=true)` against FastMCP Gateway, got back a
 server path (`/tmp/.tree/graphs/embedding-map-20261005-140316.html`) plus a `graphs://` resource link,
 and failed twice on `read_mcp_resource(uri="graphs://embedding-map-20261005-140316.html")` with
 `Error reading resource '…'` — FastMCP's masked error for an exception raised inside a resource
@@ -21,14 +21,14 @@ template (`fastmcp/server/server.py:1337`, `mask_error_details` on).
 
 ## Why it happened — the design assumed a local, single-process, single-user server
 
-Every assumption below holds for `make memory-mcp` over stdio and breaks on Horizon.
+Every assumption below holds for `make memory-mcp` over stdio and breaks on FastMCP Gateway.
 
 ### 1. Large bytes travel through MCP messages
 
 - The file branch hands the client a server-side file to pull back through `resources/read`. On
   `main` that resource is the whole HTML as `text/html`: 11.4 MB for a 17,306-chunk map
   (ADR-013 context).
-- Horizon caps every MCP message: "Request and response size | 6 MB each | MCP requests and
+- FastMCP Gateway caps every MCP message: "Request and response size | 6 MB each | MCP requests and
   responses through the gateway … There is no streaming; to move a large file, upload it to external
   object storage out of band and pass a URL or reference" (https://docs.horizon.prefect.io/limits).
   The cap comes from AWS Lambda's synchronous invocation limit; base64 and JSON overhead eat into it.
@@ -43,7 +43,7 @@ Every assumption below holds for `make memory-mcp` over stdio and breaks on Hori
 
 - The file branch writes `/tmp/.tree/graphs/<slug>-<stamp>.html` during `tools/call`, and
   `graph_file` (`viz_app.py:230`) reads it back during a LATER `resources/read`.
-- Horizon gives no such guarantee: "Do not rely on files written during one request being available
+- FastMCP Gateway gives no such guarantee: "Do not rely on files written during one request being available
   to another request", "No affinity guarantee | A later request may be handled by a different
   instance", local filesystem "Ephemeral"
   (https://docs.horizon.prefect.io/platform/compute-model, https://docs.horizon.prefect.io/limits).
@@ -82,17 +82,17 @@ Tools on the file path: `visualize_memory_structure`, `visualize_memory_embeddin
   `initialize`, a UI-capable client (Claude Desktop) may be treated as text-only and pushed onto the
   fragile file path. **Verified (task 196):** on stateless streamable-http the MCP SDK builds a fresh
   `ServerSession(stateless=True)` per request whose `client_params` stay `None`, so the two-state check
-  ALWAYS picked the file branch on Horizon, whatever the client advertised — and the host, which mounts
+  ALWAYS picked the file branch on FastMCP Gateway, whatever the client advertised — and the host, which mounts
   the iframe from `tools/list`'s `_meta.ui.resourceUri` regardless, showed "No graph data in tool
   result.". The gate is now three-state (`viz_app._ui_capability`): an unknown capability answers the
-  payload block AND the `graphs://` link. Persisting the capabilities per Horizon `mcp-session-id` is
+  payload block AND the `graphs://` link. Persisting the capabilities per FastMCP Gateway `mcp-session-id` is
   `tasks/197-persist-mcp-client-capabilities-per-horizon-session.md`.
 
 ### 5. One user is pinned at boot
 
 - `server.py` resolved a CLI user flag or `TREE_USER_IDENTIFIER` ONCE at boot and every tool reads that
   `_SERVER_USER_ID` (`server.py:3`, `server.py:65`). Every caller of a deployment shares one memory.
-- Locally that is one person, one process. On Horizon, with one shared bearer token, anyone holding
+- Locally that is one person, one process. On FastMCP Gateway, with one shared bearer token, anyone holding
   the token reads, searches and ingests into the same user's memory, and graph files carry no owner.
 
 ---
@@ -142,24 +142,24 @@ Fixes problem 5 and gives Idea 1 its owner.
   search, query and ingest all scope by its result.
 - **Input — a generic user identifier** (email or handle), looked up case-insensitively in
   `User.identifier`. Decided in planning (ADR-014): exactly one source per transport, no fallback.
-  - HTTP: ONLY Horizon's `horizon-actor-email` header, which the gateway injects after authenticating
+  - HTTP: ONLY FastMCP Gateway's `horizon-actor-email` header, which the gateway injects after authenticating
     an organization member (and strips when a client forges it). A local HTTP client sets it itself.
-    An earlier draft used a custom client header; it was dropped because Horizon already supplies a
+    An earlier draft used a custom client header; it was dropped because FastMCP Gateway already supplies a
     verified identity.
   - stdio: ONLY `TREE_USER_IDENTIFIER` from `.env`.
   - Missing or unknown → `configuration_error`, never a default user.
-- **Trust model:** verified on Horizon (the gateway's authenticated actor), a claim locally. Horizon
+- **Trust model:** verified on FastMCP Gateway (the gateway's authenticated actor), a claim locally. FastMCP Gateway
   authentication must stay enabled. See `mcp_server_auth.md`.
 - **Long run:** public self-serve sign-up means our own OAuth (a FastMCP auth provider) with the
   seam reading the token's email instead of the header. Only the seam's body changes.
 
 ## Open checks before planning
 
-1. Which exact `horizon-actor-email` value and case does Horizon send for our account?
-2. Does a Claude Desktop call on Horizon get the inline view or the file? (problem 4 — answered by
+1. Which exact `horizon-actor-email` value and case does FastMCP Gateway send for our account?
+2. Does a Claude Desktop call on FastMCP Gateway get the inline view or the file? (problem 4 — answered by
    task 196: the file, always, until the three-state gate; see §4)
 3. Does the inline view render on Claude Desktop with `structured_content` removed? (Idea 2 — the
-   empty iframe seen on Horizon was problem 4, not this; the post-merge [HUMAN] check on task 196
+   empty iframe seen on FastMCP Gateway was problem 4, not this; the post-merge [HUMAN] check on task 196
    closes it)
-4. The real exception behind the masked "Error reading resource" in the Horizon server logs — expected
+4. The real exception behind the masked "Error reading resource" in the FastMCP Gateway server logs — expected
    `FileNotFoundError` (problem 2) or `ValueError` for a `.html` name on `main`.

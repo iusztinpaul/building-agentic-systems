@@ -159,7 +159,7 @@ mcp = FastMCP(
 # rather than the canonical package name ``tree.mcp.server``. The tool modules
 # imported just below register on ``mcp`` via ``from tree.mcp.server import mcp``;
 # without this alias that import would execute a SECOND, fresh copy of this file
-# as ``tree.mcp.server`` and register all 14 tools on a DIFFERENT ``FastMCP``
+# as ``tree.mcp.server`` and register every tool on a DIFFERENT ``FastMCP``
 # instance than the one Horizon serves — the deployed server then advertises 0
 # tools (it always worked locally, where every caller already reaches this module
 # through the package import). Aliasing this module as ``tree.mcp.server`` makes

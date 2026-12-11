@@ -62,7 +62,14 @@ jobs:
         # prod back to it, so only the tip of main deploys. A newer commit has
         # its own CI run, and its CD deploys it once green (a red tip deploys
         # nothing: pin by hand with `GIT_REF=<sha> make memory-deploy-prefect`).
+        #
+        # A fork that deploys nothing has neither Prefect secret: skip, so its
+        # pushes don't fail. Only one of the two set is a mistake and still fails.
         run: |
+          if [ -z "$PREFECT_API_URL$PREFECT_API_KEY" ]; then
+            echo "::notice::Skipped: no PREFECT_API_URL / PREFECT_API_KEY repository secrets."
+            exit 0
+          fi
           tip=$(git ls-remote origin refs/heads/main | cut -f1)
           if [ "$tip" != "$GIT_REF" ]; then
             echo "::notice::Skipped: $GIT_REF is no longer the tip of main ($tip)."

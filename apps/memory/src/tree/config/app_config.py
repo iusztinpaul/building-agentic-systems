@@ -322,7 +322,7 @@ class QueryConfig(BaseModel):
     one. ``0.70`` is PROVISIONAL — re-pinned on voyage-4, 2026-09 (``tasks/141``
     Log): the model scores lower than voyage-3.5, for which ``tasks/125`` pinned
     0.75, and at 0.75 an ON-TOPIC query kept nothing (top=0.735) while nonsense
-    peaked at 0.649. Owned by Chapter 7's evals; override per shell with
+    peaked at 0.649. Owned by Chapter 8's evals; override per shell with
     ``TREE_QUERY__MIN_VECTOR_SCORE=...``.
 
     ``text_min_match_ratio`` is the TEXT leg's **Minimum match ratio**
@@ -332,7 +332,7 @@ class QueryConfig(BaseModel):
     ``0.5`` is PROVISIONAL — pinned live, 2026-10-09 (``tasks/192`` Log): the
     lowest 0.1 step at which 4 off-topic queries keep 0 text candidates and 6
     on-topic ones keep at least 1 (at 0.4 "dark photon vector-like fermions"
-    still kept 6 rows on "vector" + "like"). Owned by Chapter 7's evals;
+    still kept 6 rows on "vector" + "like"). Owned by Chapter 8's evals;
     override per shell with ``TREE_QUERY__TEXT_MIN_MATCH_RATIO=...``.
 
     ``embedding_timeout_seconds`` bounds embedding the QUERY, the first step of
@@ -341,7 +341,7 @@ class QueryConfig(BaseModel):
     client, whose 429 backoff alone waits 240 s, past Horizon's 170 s request
     cut, so without the bound the call dies before it can degrade. ``10`` is
     PROVISIONAL (a warm Voyage call answers in well under 1 s). Owned by
-    Chapter 7's evals; override per shell with
+    Chapter 8's evals; override per shell with
     ``TREE_QUERY__EMBEDDING_TIMEOUT_SECONDS=...``.
     """
 
@@ -471,7 +471,7 @@ class ChunkingConfig(BaseModel):
 
     ``strategy`` picks the SAME splitting algorithm for both levels:
 
-    * ``fixed_tokens`` — the Chapter-4 sliding token window.
+    * ``fixed_tokens`` — the Chapter-5 sliding token window.
     * ``recursive`` — markdown headings -> blank-line paragraphs -> sentences ->
       raw tokens, greedily merged up to ``size`` (the default; it keeps a
       section's prose together and gives every parent a ``heading_path``).
@@ -615,10 +615,10 @@ class MemoryConfig(BaseModel):
 
     * ``rag`` — clean -> two-level chunk -> embed children -> load rows, plus
       parent-document hybrid retrieval. Node rows only: no edges, no LLM
-      entity extraction. (The Chapter-4 system.)
+      entity extraction. (The Chapter-5 system.)
     * ``graphrag`` — the rag stages PLUS structural edges, LLM entity
       extraction over parent chunks, resolution, dedup, ``mentions`` edges and
-      graph expansion at retrieval. (What Chapter 8 adds.)
+      graph expansion at retrieval. (What Chapter 9 adds.)
 
     ``default.yaml`` ships ``rag`` (task 170); the code default — used
     only when the ``memory`` section is absent — stays ``graphrag``. Read ONCE

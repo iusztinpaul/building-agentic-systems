@@ -24,7 +24,7 @@ _RETIRED_NAMES = (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
-_MEMORY_GUIDE = _REPO_ROOT / "guides" / "5_2_1_setup_memory_pipeline.md"
+_MEMORY_GUIDE = _REPO_ROOT / "chapters" / "ch05" / "01_setup_memory_pipeline.md"
 _MEMORY_SKILL = _REPO_ROOT / ".agents" / "skills" / "tree-memory" / "SKILL.md"
 _E2E_SKILL = _REPO_ROOT / ".agents" / "skills" / "run-pipelines-e2e" / "SKILL.md"
 # The tree-memory skill is a facade for the agent, which reaches the structure
@@ -78,6 +78,8 @@ def test_the_retired_names_are_gone_outside_the_history() -> None:
             ".agents",
             "docs/glossary.md",
             "README.md",
+            "chapters",
+            "setup",
         ],
         cwd=_REPO_ROOT,
         capture_output=True,

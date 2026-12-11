@@ -54,6 +54,15 @@ def get_cloud_client() -> Client:
                 headers={"horizon-actor-email": "<your signed-up identifier>"},
             )
         )
+
+    Raises ``ValueError`` when ``TREE_MEMORY_CLOUD_URL`` is not set: every
+    deployment has its own address, so there is no default server.
     """
+
+    if not settings.tree_memory_cloud_url:
+        raise ValueError(
+            "Set TREE_MEMORY_CLOUD_URL to the address of your deployed MCP "
+            "server, e.g. https://<your-server-name>.fastmcp.app/mcp."
+        )
 
     return Client(settings.tree_memory_cloud_url, auth="oauth")

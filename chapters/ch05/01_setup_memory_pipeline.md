@@ -1,12 +1,12 @@
 # Setting Up the Memory Pipeline
 
-Quick start guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2.1` of the book.
+Quick start guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book.
 
 The data pipeline from Chapter 2 needed nothing beyond Docker. The memory pipeline is different: it embeds every child chunk, so an embedding model is mandatory. We use Voyage AI's `voyage-4`, which you access through your MongoDB Atlas account. This guide walks you through getting the key, a light run on the free tier, and the full run.
 
 ## 1. Get a Voyage API Key From MongoDB Atlas
 
-Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 2. In your Atlas project, select **AI Model APIs** in the navigation bar, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
+Voyage AI is part of MongoDB, so you create the key inside the same Atlas account you set up in Chapter 3. In your Atlas project, select **AI Model APIs** in the navigation bar, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows the key only once, so store it right away.
 
 ![Creating the `tree-voyage` model API key in Atlas](assets/5_2_1_atlas_voyage_key.png)
 
@@ -29,7 +29,7 @@ make local-restart
 
 Without a payment method, Voyage caps your key at **3 requests per minute and 10K tokens per minute**. That is enough for `sources/light.yaml` (the ~10 Substack articles from Chapter 2), but not for the full backfill.
 
-Our pipelines respect that cap through `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml). The repository ships with the paid value active and the free one commented out. On a free key, swap them:
+Our pipelines respect that cap through `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml). The repository ships with the paid value active and the free one commented out. On a free key, swap them:
 
 ```yaml
 concurrency:
@@ -79,7 +79,7 @@ make memory-deploy-prefect-setup-up
 
 For reference, with Tier 1 limits and 4 extraction shards on Prefect Cloud, the memory pipeline processed the 10,022 backfill documents in about 8 minutes, embedding 15,276 child chunks. On the free tier, the 10K tokens/minute cap alone would stretch those ~3M tokens over about 5 hours.
 
-**Alternative: host your own embedding model.** If you prefer not to add a payment method, you can serve an open-source embedding model on Modal instead. We cover it in [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
+**Alternative: host your own embedding model.** If you prefer not to add a payment method, you can serve an open-source embedding model on Modal instead. We cover it in [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md).
 
 ## 4. Running the Full Offline Pipeline
 
@@ -106,7 +106,7 @@ Optionally, run it over the listen sources too (the RSS feeds the nightly cron p
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
 
-Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
+Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
 
 To confirm the memory landed, run `make memory-check-db`. After the backfill, the `memory` collection should hold one row per document, parent chunk, and child chunk (35,402 rows in our run).
 
@@ -157,8 +157,10 @@ make harness-dev                                                   # interactive
 PROMPT="what do I have on AI agents in memory?" make harness-run   # one-shot
 ```
 
-The harness reads [.mcp.json](../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
+In the REPL, tools that write ask first: `[y]` allows the call once, `[a]` allows it for the session, and `[n]` denies it. The one-shot run allows them automatically.
+
+The harness reads [.mcp.json](../../.mcp.json) and spawns the `tree-memory` MCP server on its own, so the memory tools (`search_memory`, `visualize_memory_structure`, ...) are available from the first prompt.
 
 ## Next Steps
 
-To host your own embedding model, continue with [Deploying Embedding Models on Modal](5_2_4_deploying_embedding_models_on_modal.md).
+To host your own embedding model, continue with [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md).

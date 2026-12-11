@@ -2076,7 +2076,7 @@ async def _run_extraction_worker_body(
     )
 
     if mode == "rag":
-        # Chapter-4 system: node rows only. No LLM call, no edges — the
+        # Chapter-5 system: node rows only. No LLM call, no edges — the
         # hierarchy lives in ``parent_id`` on the rows we just wrote.
         summary = WriteSummary(
             documents_processed=len(docs),

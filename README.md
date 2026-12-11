@@ -1,70 +1,135 @@
-# Tree: Your Rooted Personal Assistant
+# Agent Engineering
 
 [![CI](https://img.shields.io/github/actions/workflow/status/iusztinpaul/building-agentic-systems/ci.yml?branch=main&label=ci)](https://github.com/iusztinpaul/building-agentic-systems/actions)
 [![License](https://img.shields.io/github/license/iusztinpaul/building-agentic-systems)](LICENSE)
 
-Build a personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
+This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning).
 
-[How it works](#how-it-works) · [Guides](#guides) · [Repo layout](#repo-layout) · [Questions](#questions-and-contributing)
+[Give this to your agent](#give-this-to-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
-## What Tree is
+![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
 
-Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
+*The system you build by the end of the book.*
 
-- **Memory** (`apps/memory/`) — a Python app that ingests documents from multiple sources (Substack, arXiv, files, conversations), turns them into memory (chunk rows in `rag` mode, plus an LLM-extracted knowledge graph in `graphrag`), indexes it for hybrid text + vector + graph search on MongoDB, and exposes the whole thing over a FastMCP server.
-- **Harness** (`apps/harness/`) — a minimal TypeScript coding-agent (`tree` CLI, Bun + Ink) that spawns the memory's MCP server automatically and lets you query, explore, and write to the graph in natural language.
+> **The book is not released yet.** The cover, the link to the book at Manning, and the ISBN will be added here at release.
 
-The goal: a personal assistant whose memory is a graph you own, queryable by any MCP-aware client (the bundled harness, Claude Code, Claude Desktop, Cursor, …).
+In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
 
-## How it works
+- **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
+- **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
 
-```mermaid
-flowchart LR
-  S[Sources] --> D[Data pipeline] --> DOC[(documents)]
-  DOC --> M[Memory pipeline] --> MEM[(memory)]
-  MEM --> MCP[MCP server] --> H[Harness / any MCP client]
+## Give this to your agent
+
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter folder has its own prompt and a Quick start with the commands.
+
+```text
+Help me install, set up, and run the code of the book "Agent Engineering":
+https://github.com/iusztinpaul/building-agentic-systems
+
+1. Clone the repository if I am not already in it, and read README.md and AGENTS.md.
+2. Follow setup/README.md step by step: check the prerequisites on my machine, tell me
+   what is missing and how to install it, then run the installation and start the local
+   Docker stack.
+3. Ask me which chapter I am reading. Open that chapter's folder (chapters/ch01 to
+   chapters/ch12), read its README.md, and run its Quick start with me. Then walk me
+   through its guides in order.
+4. Before each command, tell me in one sentence what it does. After it, check that it
+   worked before moving on.
+5. When a step needs an API key or an account, stop and tell me where to get it and which
+   variable to set in .env. Never ask me to paste a secret into the chat, and never print
+   the contents of .env.
+6. Use the local environment (make env-local). Do not deploy anything to the cloud or
+   spend money unless I ask for it.
+7. If something fails, read the error, check the guide again, and fix the cause before
+   retrying.
 ```
 
-- **Data pipeline** — Prefect flows that normalize every source into the `documents` MongoDB collection.
-- **Memory pipeline** — cleans, chunks, and embeds the documents into the `memory` collection, then builds the text + vector search indexes.
-- **MCP server** — FastMCP tools that search, visualize, and write to the memory.
-- **Harness** — the `tree` agent that drives those tools in natural language.
+## Table of contents
 
-Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and Prefect Horizon.
+> **Tip:** Start with [Local Setup](setup/README.md). Every other guide assumes you went through it once.
 
-## Guides
+Each chapter folder has a `README.md` with a Quick start, a prompt for your agent, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional.
 
-All the setup and run instructions live in [`guides/`](guides), numbered after the book's sections. Start with Local Setup.
+| Chapter | Guides | Full details |
+| --- | --- | --- |
+| Setup | [Local Setup](setup/README.md) | [`setup/`](setup) |
+| Chapter 1: Designing Your Personal Assistant | No code | [`chapters/ch01/`](chapters/ch01) |
+| Chapter 2: Ingesting Your Data | [Run the data pipeline](chapters/ch02/01_running_data_pipeline.md) | [`chapters/ch02/`](chapters/ch02) |
+| Chapter 3: Running and Deploying Data Pipelines | [Offline Batch Processing](chapters/ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](chapters/ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](chapters/ch03/03_deploying_prefect.md) | [`chapters/ch03/`](chapters/ch03) |
+| Chapter 4: Agent Design Patterns | No code | [`chapters/ch04/`](chapters/ch04) |
+| Chapter 5: Building Your Personal Assistant With Agentic RAG | [Setting Up the Memory Pipeline](chapters/ch05/01_setup_memory_pipeline.md)<br>Bonus: [Deploying Embedding Models on Modal](chapters/ch05/02_bonus_deploying_embedding_models_on_modal.md)<br>[Deploying the Memory Pipeline to Prefect Cloud](chapters/ch05/03_deploy_memory_pipeline_to_prefect_cloud.md)<br>[Running the MCP Server](chapters/ch05/04_running_mcp_server.md)<br>[Deploying the MCP Server](chapters/ch05/05_deploying_mcp_server.md) | [`chapters/ch05/`](chapters/ch05) |
+| Chapter 6: Implementing Your Custom Harness | [Running the Harness](chapters/ch06/01_running_the_harness.md)<br>Bonus: [Configuring Hooks](chapters/ch06/02_bonus_configuring_hooks.md) | [`chapters/ch06/`](chapters/ch06) |
+| Chapter 7: Adding Observability | Not released yet | [`chapters/ch07/`](chapters/ch07) |
+| Chapter 8: Evaluating Your Personal Assistant | Not released yet | [`chapters/ch08/`](chapters/ch08) |
+| Chapter 9: Enhancing the Personal Assistant with a Unified Memory | [Switching Memory Modes](chapters/ch09/01_switching_memory_modes.md) | [`chapters/ch09/`](chapters/ch09) |
+| Chapter 10: Training Open-Weight Models | Not released yet | [`chapters/ch10/`](chapters/ch10) |
+| Chapter 11: Deploying Open-Weight Models | [Deploying LLMs on Modal](chapters/ch11/01_deploying_llms_on_modal.md) | [`chapters/ch11/`](chapters/ch11) |
+| Chapter 12: Operating AI Systems in Production | Not released yet | [`chapters/ch12/`](chapters/ch12) |
 
-| Guide | Read it when |
+### One system, not one folder per chapter
+
+The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
+
+Instead, the code is organized into deep modules that run by themselves:
+
+- While you read a chapter, you run only the modules of that chapter, even though the rest of the code sits next to them.
+- The modules are separated logically and structurally, so they are easy to operate, run, navigate, and play with.
+- At the same time, you see the whole system unfold as you progress through the book.
+
+## Prerequisites
+
+You need Python 3.14+ with uv, Docker with Docker Compose, GNU Make, and direnv. The harness also needs Bun. [Local Setup](setup/README.md#prerequisites) has the full list and the installation steps.
+
+Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and FastMCP Gateway (formerly Prefect Horizon). The guides introduce each API key when a chapter needs it.
+
+## Hardware requirements
+
+The code runs on a conventional laptop, with no GPU. The heavy computation, the LLMs and the embedding models, runs behind APIs:
+
+| API | Used for |
 | --- | --- |
-| [Local Setup](guides/0_0_0_local_setup.md) | you just cloned the repo: install, start the local Docker stack, run the first checks and the tests |
-| [Run It First](guides/2_2_1_run_it_first.md) | you want a first run of the data pipeline, with no API keys |
-| [Offline Batch Processing](guides/2_3_2_offline_pipeline.md) | you want to run the backfill or turn on the nightly cron |
-| [Deploying MongoDB](guides/3_2_3_deploying_mongodb.md) | you want to switch between environments or create the MongoDB Atlas cluster |
-| [Deploying Prefect](guides/3_3_1_deploying_prefect.md) | you want to deploy the pipelines to Prefect Cloud and keep them in sync through CD |
-| [Setting Up the Memory Pipeline](guides/5_2_1_setup_memory_pipeline.md) | you want to build, visualize, and query the memory, from the CLI or the harness |
-| [Deploying Embedding Models on Modal](guides/5_2_4_deploying_embedding_models_on_modal.md) | you want to host your own embedding model |
-| [Deploying the Memory Pipeline to Prefect Cloud](guides/5_2_6_deploy_memory_pipeline_to_prefect_cloud.md) | you want to run the memory pipeline in the cloud |
-| [Deploying the MCP Server](guides/5_4_4_deploying_mcp_server.md) | you want to deploy the MCP server to Prefect Horizon |
+| [Voyage AI](https://www.voyageai.com/) | The embedding model |
+| [Gemini](https://ai.google.dev/) | The LLM of the memory layer |
+| [Claude](https://www.anthropic.com/api) | The LLM of the harness |
+| [Modal](https://modal.com/) | Hosting open-source models yourself |
+| [OpenRouter](https://openrouter.ai/) | Using open-source models directly, without hosting them |
+
+> **Note:** The Claude and OpenRouter integrations are not in the code yet. Until they land, the harness runs on Gemini with the same `GOOGLE_API_KEY` as the memory layer.
 
 ## Repo layout
 
 This is a monorepo. Each app owns its own build files; cross-app concerns stay at the root.
 
-- `apps/memory/` — Python app (uv + Prefect + FastMCP). Reference: [`apps/memory/README.md`](apps/memory/README.md) (configuration, every Prefect deployment, the MCP tool catalogue).
-- `apps/harness/` — TypeScript agent (Bun + Ink). Reference: [`apps/harness/README.md`](apps/harness/README.md) (modes, tools, permissions, sub-agents, hooks, sessions).
-- `guides/` — setup and run instructions.
-- `sources/` — the data-ingestion source files.
-- `docker/` — shared infra (MongoDB replica-set config, `mongot` search config).
-- `docker-compose.yml` — spins up MongoDB + mongot + Prefect server + a Prefect worker.
-- `.mcp.json` — declares the `tree-memory` MCP server so the harness (and any other MCP client) can spawn it.
-- `.env` — shared secrets and infra settings (see `.env.example`).
-- `Makefile` — thin root that delegates per-app (`make memory-<t>` / `make harness-<t>`) and owns infra + aggregate targets.
+- `apps/memory/`: Python app (uv + Prefect + FastMCP).
+- `apps/harness/`: TypeScript agent (Bun + Ink).
+- `setup/`: the local setup guide.
+- `chapters/`: run instructions, one folder per book chapter (`ch01/` to `ch12/`).
+- `sources/`: the data-ingestion source files.
+- `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).
+- `docker-compose.yml`: spins up MongoDB + mongot + Prefect server + a Prefect worker.
+- `.mcp.json`: declares the `tree-memory` MCP server so the harness (and any other MCP client) can spawn it.
+- `.env`: shared secrets and infra settings (see `.env.example`).
+- `Makefile`: thin root that delegates per-app (`make memory-<t>` / `make harness-<t>`) and owns infra + aggregate targets.
 
-## Questions and contributing
+## Questions, feedback, and contributing
 
-Open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues) for questions and bugs. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues) for questions, feedback, and bugs. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Citation
+
+The citation will be added here when the book is released.
+
+```bibtex
+@book{agent-engineering,
+  author    = {Paul Iusztin and Maxime Labonne},
+  title     = {Agent Engineering},
+  publisher = {Manning},
+  year      = {TBD},
+  isbn      = {TBD},
+  url       = {TBD},
+  github    = {https://github.com/iusztinpaul/building-agentic-systems}
+}
+```
 
 ## License
 

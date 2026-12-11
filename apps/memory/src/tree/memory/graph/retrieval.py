@@ -306,7 +306,7 @@ async def query_memory(
     collection = client[database][MEMORY_COLLECTION]
 
     # graphrag reads the hits and IGNORES the **Search mode**: ``QueryResult``
-    # is Chapter 8's contract and stays unchanged (ADR-008 §3).
+    # is Chapter 9's contract and stays unchanged (ADR-008 §3).
     hits = (
         await hybrid_search(
             collection, query, embedding_model, user_id, limit=top_k, node_filter={}
