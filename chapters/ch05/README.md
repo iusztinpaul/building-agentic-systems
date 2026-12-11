@@ -75,7 +75,7 @@ The guides give the arguments each target needs.
 - [MTEB leaderboard](https://huggingface.co/spaces/mteb/leaderboard): comparing embedding models
 - [OpenRouter embedding rankings](https://openrouter.ai/rankings/embeddings): which embedding models are used most
 - [Reciprocal Rank Fusion](https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf): the paper behind hybrid search fusion
-- [Prefect Horizon](https://www.prefect.io/horizon): the managed service for hosting the MCP server
-- [Deploying to Prefect Horizon](https://gofastmcp.com/deployment/prefect-horizon): the FastMCP deployment docs
+- [FastMCP Gateway](https://www.prefect.io/fastmcp): the managed service for hosting the MCP server, formerly Prefect Horizon
+- [Deploying to FastMCP Gateway](https://gofastmcp.com/docs/deployment/fastmcp-gateway): the FastMCP deployment docs
 - [Pi](https://pi.dev): the open-source harness
 - [Building Great Agent Skills: The Missing Manual](https://www.youtube.com/watch?v=UNzCG3lw6O0): the talk behind the skill checklist

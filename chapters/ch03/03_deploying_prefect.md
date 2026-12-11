@@ -167,7 +167,7 @@ make memory-deploy-prefect-setup-down GROUPS=data
 make memory-deploy-prefect-setup-status
 ```
 
-Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the MCP server to Horizon with authentication on, every request is identified by the email of the Horizon account that sent it, so a user signed up under any other identifier (a handle like `paul`, or someone else's email) is never found and every tool call answers `configuration_error`.
+Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the MCP server to FastMCP Gateway (formerly Prefect Horizon) with authentication on, every request is identified by the email of the FastMCP Gateway account that sent it, so a user signed up under any other identifier (a handle like `paul`, or someone else's email) is never found and every tool call answers `configuration_error`.
 
 Outputs:
 
@@ -252,7 +252,7 @@ To sum up, to deploy the whole stack and run the backfill, you need to run the f
 ```bash
 make env-prod
 make memory-atlas-up
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own Horizon account email
+make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own FastMCP Gateway account email
 make memory-deploy-prefect-setup-up GROUPS=data
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```

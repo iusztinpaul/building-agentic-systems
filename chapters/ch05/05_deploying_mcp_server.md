@@ -1,29 +1,27 @@
 # Deploying the MCP Server
 
-> Prefect renamed Horizon to [FastMCP Gateway](https://docs.horizon.prefect.io). It is the same service, so both names show up in its dashboard and docs.
-
-A quick note on what it takes to deploy the Tree FastMCP server to Prefect Horizon, from Chapter 5, section `5.4.4` of the book. It assumes the cloud stack from [Deploying MongoDB](../ch03/02_deploying_mongodb.md) and [Deploying Prefect](../ch03/03_deploying_prefect.md) is already up: the Atlas cluster, a signed-up user, and the Prefect Cloud pipelines with at least one indexing run.
+A quick note on what it takes to deploy the Tree FastMCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes the cloud stack from [Deploying MongoDB](../ch03/02_deploying_mongodb.md) and [Deploying Prefect](../ch03/03_deploying_prefect.md) is already up: the Atlas cluster, a signed-up user, and the Prefect Cloud pipelines with at least one indexing run.
 
 ## Order of Operations
 
 Each step depends on the previous one at boot time, except the sign-up: the server resolves the user per request, so a missing sign-up shows up at the first request, not at boot.
 
-1. **MongoDB Atlas** (`make memory-atlas-up`). Horizon has static egress IPs only on its paid plans and M0 supports no private endpoints, so add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` and re-run `atlas-up`, or the server can't reach the cluster. The database is then protected by SCRAM auth and TLS only.
-2. **User sign-up** (`make memory-signup USER_IDENTIFIER=<email> NAME="<name>"`). The identifier must be the user's Horizon account email; a missing sign-up surfaces at the first request as `configuration_error`.
+1. **MongoDB Atlas** (`make memory-atlas-up`). FastMCP Gateway has static egress IPs only on its paid plans and M0 supports no private endpoints, so add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` and re-run `atlas-up`, or the server can't reach the cluster. The database is then protected by SCRAM auth and TLS only.
+2. **User sign-up** (`make memory-signup USER_IDENTIFIER=<email> NAME="<name>"`). The identifier must be the user's FastMCP Gateway account email; a missing sign-up surfaces at the first request as `configuration_error`.
 3. **Prefect Cloud pipelines** (`make memory-deploy-prefect-setup-up`, then one indexing run). The indexing run creates the Atlas Search indexes. The MCP server only queries them, so search returns nothing until this run has happened.
-4. **Horizon.** Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Pick a server name, which becomes your address: `https://<your-server-name>.fastmcp.app/mcp`. Set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`, add the environment variables below, and deploy. From then on, every push to your fork's `main` redeploys, and every PR gets a preview deployment.
+4. **FastMCP Gateway.** Sign in at [horizon.prefect.io](https://horizon.prefect.io) (the old name stays in its addresses) with GitHub, give its GitHub App access to your fork, and select it. Pick a server name, which becomes your address: `https://<your-server-name>.fastmcp.app/mcp`. Set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`, add the environment variables below, and deploy. From then on, every push to your fork's `main` redeploys, and every PR gets a preview deployment.
 5. **Clients.** Point them to your server, as explained in [Auth and Clients](#auth-and-clients).
 
 ## Environment Variables
 
-Horizon reads its environment from its own dashboard (Settings → Environment), not from `.env.prod`. On top of the credentials from `.env.example`, it needs two Horizon-specific values:
+FastMCP Gateway reads its environment from its own dashboard (Settings → Environment), not from `.env.prod`. On top of the credentials from `.env.example`, it needs two FastMCP Gateway-specific values:
 
 | Variable | Why |
 | --- | --- |
-| `MCP_SKIP_INDEX_BOOTSTRAP=true` | Creating indexes and waiting for mongot to sync takes minutes, which blows Horizon's 60s readiness window. |
+| `MCP_SKIP_INDEX_BOOTSTRAP=true` | Creating indexes and waiting for mongot to sync takes minutes, which blows FastMCP Gateway's 60s readiness window. |
 | `TREE_WORKING_DIR=/tmp/.tree` | The install dir is read-only. Deep-search session files go here (graph downloads live in Mongo). |
 
-Do not set `TREE_USER_IDENTIFIER` on Horizon: it is ignored there. Optional: `TREE_MCP__GRAPH_FILE_TTL_SECONDS` sets how long a download link stays readable (default 300).
+Do not set `TREE_USER_IDENTIFIER` on FastMCP Gateway: it is ignored there. Optional: `TREE_MCP__GRAPH_FILE_TTL_SECONDS` sets how long a download link stays readable (default 300).
 
 The **Add variable** dialog accepts a pasted `.env` file (⌘V / Ctrl+V), which adds every key at once. So the sync routine is:
 
@@ -31,11 +29,11 @@ The **Add variable** dialog accepts a pasted `.env` file (⌘V / Ctrl+V), which 
 2. Paste it into **Add variable**, scoped to **Production**.
 3. **Redeploy.** New values apply only on the next deployment, so a rotated key does nothing until you push or redeploy.
 
-Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, redeploy, then re-run the smoke test below. Bad example: rotate the key in `.env.prod` only. Horizon keeps the stale key, every ingest fails with a Prefect `401 Unauthorized`, and the tool answers `configuration_error` naming `PREFECT_API_KEY`.
+Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, redeploy, then re-run the smoke test below. Bad example: rotate the key in `.env.prod` only. FastMCP Gateway keeps the stale key, every ingest fails with a Prefect `401 Unauthorized`, and the tool answers `configuration_error` naming `PREFECT_API_KEY`.
 
 ## Auth and Clients
 
-Auth is platform-level: Horizon OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
+Auth is platform-level: FastMCP Gateway OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
 
 ```bash
 TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
@@ -43,7 +41,7 @@ TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 
 In Claude Code, sign in with `/mcp`. To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app). Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
 
-**Keep Horizon Authentication enabled (Access mode never "Disabled").** With it disabled, any caller can impersonate any user. Giving someone access means two steps: invite them to the Horizon org, then run `make memory-signup USER_IDENTIFIER=<their Horizon account email>`. A service-account key carries no email, so its calls answer `configuration_error`.
+**Keep FastMCP Gateway Authentication enabled (Access mode never "Disabled").** With it disabled, any caller can impersonate any user. Giving someone access means two steps: invite them to the FastMCP Gateway org, then run `make memory-signup USER_IDENTIFIER=<their FastMCP Gateway account email>`. A service-account key carries no email, so its calls answer `configuration_error`.
 
 ## Optional: Claude Desktop App
 
@@ -66,7 +64,7 @@ The local server, `tree-memory-local`, works in the Code tab without any of this
 
 ## Smoke Test After Each Deploy
 
-Call every tool against the `tree-memory` server, then check Horizon's two log views:
+Call every tool against the `tree-memory` server, then check FastMCP Gateway's two log views:
 
 - **Traffic Logs** list each MCP request with its status and duration. Click a red row to see the JSON-RPC error.
 - **Deployments → View server logs** shows the Python tracebacks behind those errors.
@@ -75,4 +73,4 @@ Minimum pass: `search_memory` returns `outcome: "found"`, and `ingest_file` retu
 
 ## Teardown
 
-In reverse order: delete the Horizon server (UI), then `make memory-deploy-prefect-setup-down`, then `make memory-atlas-down`.
+In reverse order: delete the FastMCP Gateway server (UI), then `make memory-deploy-prefect-setup-down`, then `make memory-atlas-down`.

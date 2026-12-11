@@ -18,7 +18,7 @@ You rarely start it by hand: the repo-root [`.mcp.json`](../../.mcp.json) alread
 The server resolves the user on every request:
 
 - **Over stdio** it reads `TREE_USER_IDENTIFIER` from `.env`. Set it to the email you signed up with in [Local Setup](../../setup/README.md#first-checks).
-- **Over HTTP** it reads the `horizon-actor-email` header, which Prefect Horizon sets in production. A request without it answers `configuration_error`.
+- **Over HTTP** it reads the `horizon-actor-email` header, which FastMCP Gateway sets in production. A request without it answers `configuration_error`.
 
 ## 3. Search and Scrape the Web From the CLI
 

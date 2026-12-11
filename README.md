@@ -80,7 +80,7 @@ Instead, the code is organized into deep modules that run by themselves:
 
 You need Python 3.14+ with uv, Docker with Docker Compose, GNU Make, and direnv. The harness also needs Bun. [Local Setup](setup/README.md#prerequisites) has the full list and the installation steps.
 
-Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and Prefect Horizon. The guides introduce each API key when a chapter needs it.
+Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and FastMCP Gateway (formerly Prefect Horizon). The guides introduce each API key when a chapter needs it.
 
 ## Hardware requirements
 
