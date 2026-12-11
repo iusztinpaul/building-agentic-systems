@@ -14,7 +14,7 @@ Each step depends on the previous one at boot time, except the sign-up: the serv
 
 ## Environment Variables
 
-FastMCP Gateway reads its environment from its own dashboard (Settings → Environment), not from `.env.prod`. On top of the credentials from `.env.example`, it needs two FastMCP Gateway-specific values:
+FastMCP Gateway reads its environment from its own dashboard (Settings → Environment), not from `.env.prod`. Add the values to the Production tab only: PR previews then fail to start, which is expected and leaves your live server untouched. On top of the credentials from `.env.example`, it needs two FastMCP Gateway-specific values:
 
 | Variable | Why |
 | --- | --- |
