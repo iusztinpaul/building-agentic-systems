@@ -159,12 +159,16 @@ Now, by running the [apps/memory/deploy/prefect_pipelines_setup.py](../../apps/m
 
 Before running the script, we must ensure that we have a user within our database by running the `make memory-signup` command. Additionally, through the `GROUPS` argument, we control whether we spin up only the data deployments, only the memory deployments, or all of them. At the moment we aim to deploy just the data pipelines.
 
+Create the user:
+
 ```bash
 make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+```
+
+Deploy the data pipelines:
+
+```bash
 make memory-deploy-prefect-setup-up GROUPS=data
-make memory-deploy-prefect-setup-update GROUPS=data
-make memory-deploy-prefect-setup-down GROUPS=data
-make memory-deploy-prefect-setup-status
 ```
 
 Replace `pauliusztin@decodingai.com` with **your own email**. When we deploy the MCP server to FastMCP Gateway (formerly Prefect Horizon) with authentication on, every request is identified by the email of the FastMCP Gateway account that sent it, so a user signed up under any other identifier (a handle like `paul`, or someone else's email) is never found and every tool call answers `configuration_error`.
@@ -189,11 +193,26 @@ After running the setup-up command, you should see within your Prefect Cloud das
 
 ![The `data-etl-worker`, `offline-pipeline`, and `online-pipeline` deployments in Prefect Cloud after `setup-up GROUPS=data`](assets/3_3_1_prefect_cloud.png)
 
-**Check:** verify the user and the deployments exist:
+To apply later changes to the deployments, run:
 
 ```bash
-make memory-whoami                       # prints the current user (id, identifier, name)
-make memory-deploy-prefect-setup-status  # work pool + each deployment's binding
+make memory-deploy-prefect-setup-update GROUPS=data
+```
+
+To delete them, see [Teardown](#teardown).
+
+**Check:** verify the user and the deployments exist:
+
+Print the current user (id, identifier, name):
+
+```bash
+make memory-whoami
+```
+
+Print the work pool and the deployments bound to it:
+
+```bash
+make memory-deploy-prefect-setup-status
 ```
 
 The status command must list the `tree-managed` work pool with each deployment bound to it. A missing deployment means `setup-up` didn't finish.
@@ -249,13 +268,35 @@ A non-zero `users` and `documents` count means the user was successfully created
 
 To sum up, to deploy the whole stack and run the backfill, you need to run the following 5 commands, in this order:
 
-```bash
-make env-prod
-make memory-atlas-up
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # your own FastMCP Gateway account email
-make memory-deploy-prefect-setup-up GROUPS=data
-make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
-```
+1. Switch to production:
+
+    ```bash
+    make env-prod
+    ```
+
+2. Create the Atlas cluster:
+
+    ```bash
+    make memory-atlas-up
+    ```
+
+3. Create your user, with your own FastMCP Gateway account email:
+
+    ```bash
+    make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+    ```
+
+4. Deploy the data pipelines:
+
+    ```bash
+    make memory-deploy-prefect-setup-up GROUPS=data
+    ```
+
+5. Run the backfill:
+
+    ```bash
+    make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
+    ```
 
 ## Continuous deployment
 

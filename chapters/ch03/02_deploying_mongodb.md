@@ -10,10 +10,22 @@ Thus, what we want is a single command that easily switches between environments
 
 In our use case, we created a couple of Make commands that switch between environments:
 
+Switch to the local environment:
+
 ```bash
 make env-local
+```
+
+Switch to production:
+
+```bash
 make env-prod
-make env-status # print the current active environment
+```
+
+Print the active environment:
+
+```bash
+make env-status
 ```
 
 These switch between two files: `.env` and `.env.prod`. Both follow the interface defined in `.env.example` and are easily extensible to a staging environment.
@@ -34,14 +46,27 @@ If it prints `local`, every command that follows in this section runs against yo
 
 ## MongoDB Atlas: the warehouse, managed
 
-To deploy a MongoDB cluster to MongoDB Atlas, we created a Python script at [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py), callable via a couple of Make commands that allow us to easily create, update, or destroy the cluster.
+To deploy a MongoDB cluster to MongoDB Atlas, we created a Python script at [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py), callable via a couple of Make commands that allow us to easily create, update, or destroy the cluster. Run them only after you set up the credentials below.
+
+Create the cluster:
 
 ```bash
-make memory-atlas-up            # Creates a new MongoDB Atlas cluster.
-make memory-atlas-update        # Updates the cluster specifications.
-make memory-atlas-down          # Destroys the cluster.
-make memory-atlas-status        # Print the cluster state and connection strings.
+make memory-atlas-up
 ```
+
+Update its specifications:
+
+```bash
+make memory-atlas-update
+```
+
+Print its state and connection strings:
+
+```bash
+make memory-atlas-status
+```
+
+To delete it, see [Teardown](#teardown).
 
 Within the [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py) script, to keep it simple, we avoided using infrastructure-as-code tools such as Terraform or Pulumi. Thus, we used Atlas's API via vanilla Python scripting to interface with the cluster. For ad-hoc, interactive work, the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/) is handier (e.g. `atlas clusters list`), but it authenticates separately through `atlas auth login`.
 
@@ -125,9 +150,16 @@ MONGO_HOST=tree.bxu1mim.mongodb.net      # NOT mongodb+srv://tree.bxu1mim.mongod
 
 **Check:** verify the cluster is up and reachable before moving on:
 
+The cluster must show `state=IDLE`, along with its connection strings:
+
 ```bash
-make memory-atlas-status  # cluster state=IDLE + connection strings
-make memory-check-db      # connects with your .env.prod credentials; exits non-zero on failure
+make memory-atlas-status
+```
+
+Connect with your `.env.prod` credentials:
+
+```bash
+make memory-check-db
 ```
 
 `state=IDLE` means the cluster is provisioned and healthy (`CREATING` means Atlas is still working). A passing `check-db` proves the `MONGO_HOST` and credentials in `.env.prod` are correct by actually connecting.

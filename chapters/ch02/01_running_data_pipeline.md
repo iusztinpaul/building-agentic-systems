@@ -4,12 +4,29 @@ The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes the 
 
 Before going through the code, let's run the whole data pipeline once to build up the intuition. `sources/light.yaml` is a light config containing only ~10 Substack articles, with plain GET requests, no API keys, so the first run needs nothing beyond a simple Docker setup.
 
-All four commands run from the repository root. Point the environment to the local Docker infrastructure, start it (MongoDB, the Prefect server, and a worker that serves all pipelines), create your user (every document is tenant-scoped), and trigger the pipeline.
+Run all the commands from the repository root.
+
+Point the environment to the local Docker infrastructure:
 
 ```bash
 make env-local
+```
+
+Start it. This brings up MongoDB, the Prefect server, and a worker that serves all the pipelines:
+
+```bash
 make local-start
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # use YOUR OWN email
+```
+
+Create your user, as every document belongs to one. Use **your own email**:
+
+```bash
+make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+```
+
+Run the pipeline:
+
+```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 ```
 

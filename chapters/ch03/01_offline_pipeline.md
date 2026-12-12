@@ -26,13 +26,26 @@ Note that the run executes on Prefect's workers (even when running locally). Thu
 
 You can also ingest ad-hoc URLs without touching the YAML files, either as a batch or one source on demand:
 
+One or more URLs, separated by spaces. You can combine them with `SOURCE_FILE`:
+
 ```bash
-make memory-run-data-pipeline URI="https://news.site/post"                           # combinable with SOURCE_FILE
-make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"     # one URL
-make memory-run-data-pipeline MODE=online SOURCE="/path/to/notes.md" TITLE="My notes" # one local file
+make memory-run-data-pipeline URI="https://news.site/post"
 ```
 
-Which looks like this in Prefect:
+One URL, through the online pipeline:
+
+```bash
+make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"
+```
+
+One local file:
+
+```bash
+make memory-run-data-pipeline MODE=online SOURCE="/path/to/notes.md" TITLE="My notes"
+```
+
+The backfill looks like this in Prefect:
+
 ![The backfill in the Prefect UI. One `data-etl-coordinator` run dispatches five `data-etl-worker` runs](assets/2_3_2_prefect_backfill.png)
 
 ## The ingested data
