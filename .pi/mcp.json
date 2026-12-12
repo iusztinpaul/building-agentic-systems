@@ -1,8 +1,17 @@
 {
   "mcpServers": {
     "tree-memory": {
-      "type": "http",
-      "url": "${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}"
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--env-file",
+        ".env",
+        "sh",
+        "-c",
+        "exec uvx fastmcp-remote==4.2.8 \"${TREE_MEMORY_CLOUD_URL:?set it in .env}\""
+      ],
+      "timeout": 300
     },
     "tree-memory-local": {
       "command": "uv",

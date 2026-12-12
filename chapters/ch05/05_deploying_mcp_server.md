@@ -33,13 +33,18 @@ Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, re
 
 ## Auth and Clients
 
-Auth is platform-level: FastMCP Gateway OAuth plus org membership, so the endpoint answers 401 without a bearer token. The `tree-memory` entry from [`.mcp.json`](../../.mcp.json) (Claude Code) and [`.pi/mcp.json`](../../.pi/mcp.json) (Pi) reads your server's address from the environment. Add it to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
+Auth is platform-level: FastMCP Gateway OAuth plus org membership, so the endpoint answers 401 without a bearer token. Claude Code and Pi are already configured to connect to your server. Add its address to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
 
 ```bash
 TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 ```
 
-In Claude Code, sign in with `/mcp`. To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app). Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
+- **Claude Code** ([`.mcp.json`](../../.mcp.json)): sign in with `/mcp`.
+- **Pi** ([`.pi/mcp.json`](../../.pi/mcp.json)): trust the project when asked. Your browser opens to sign in on the first connection.
+
+To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app).
+
+Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
 
 **Keep FastMCP Gateway Authentication enabled (Access mode never "Disabled").** With it disabled, any caller can impersonate any user. Giving someone access means two steps: invite them to the FastMCP Gateway org, then run `make memory-signup USER_IDENTIFIER=<their FastMCP Gateway account email>`. A service-account key carries no email, so its calls answer `configuration_error`.
 

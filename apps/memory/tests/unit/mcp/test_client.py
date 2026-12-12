@@ -49,10 +49,22 @@ def test_cloud_client_requires_the_readers_own_url(
         client_module.get_cloud_client()
 
 
-@pytest.mark.parametrize("config", [".mcp.json", ".pi/mcp.json"])
-def test_client_configs_name_no_deployed_server(config: str) -> None:
+def _servers(config: str) -> dict[str, dict]:
     repo_root = Path(__file__).resolve().parents[5]
-    servers = json.loads((repo_root / config).read_text())["mcpServers"]
+    return json.loads((repo_root / config).read_text())["mcpServers"]
 
-    assert servers["tree-memory"]["url"].startswith("${TREE_MEMORY_CLOUD_URL:-")
-    assert "//set-tree-memory-cloud-url/" in servers["tree-memory"]["url"]
+
+def test_claude_code_reads_the_deployed_server_from_the_environment() -> None:
+    url = _servers(".mcp.json")["tree-memory"]["url"]
+
+    assert url.startswith("${TREE_MEMORY_CLOUD_URL:-")
+    assert "//set-tree-memory-cloud-url/" in url
+
+
+def test_pi_reads_the_deployed_server_from_the_environment() -> None:
+    """Pi rejects variables in ``url``, so a stdio bridge reads the address instead."""
+
+    server = _servers(".pi/mcp.json")["tree-memory"]
+
+    assert "url" not in server
+    assert "${TREE_MEMORY_CLOUD_URL:?" in server["args"][-1]
