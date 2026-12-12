@@ -32,11 +32,15 @@ Ingest a local file:
 /tree-memory Using the tree-memory-local server, ingest the file data/notes/owning-your-context-layer.md
 ```
 
+The agent reports the file's `source_uri` and a `flow_run_id`, which means the ingestion started in the background. Follow it at http://127.0.0.1:4200/dashboard. The file becomes searchable only after that run finishes.
+
 Ingest an article:
 
 ```text
 /tree-memory Using the tree-memory-local server, ingest https://www.anthropic.com/engineering/contextual-retrieval
 ```
+
+You get the same kind of answer. If the article is already in your memory, the agent says it's a duplicate and nothing runs.
 
 Search the memory:
 
@@ -44,11 +48,15 @@ Search the memory:
 /tree-memory Using the tree-memory-local server, what do I know about context layers?
 ```
 
+The agent answers in its own words, cites each claim as `[1]`, `[2]`, and ends with a list of references. The note you ingested above should be among them.
+
 See how the memory is structured:
 
 ```text
 /tree-memory Using the tree-memory-local server, show me the structure of my memory for "context engineering"
 ```
+
+An interactive graph opens in your browser, linking each matching document to its parent and child chunks.
 
 See the embedding map:
 
@@ -56,7 +64,7 @@ See the embedding map:
 /tree-memory Using the tree-memory-local server, show me the embedding map of my memory
 ```
 
-Ingestion runs in the background, so a new file or article becomes searchable only after its Prefect run finishes. Follow it at http://127.0.0.1:4200/dashboard. The embedding map shows new content only after the next `make memory-run-clustering-pipeline`.
+A 2D map opens in your browser, where every dot is a child chunk and every color is a cluster. The answer starts with a warning that some chunks don't have a 2D embedding: these are the ones you just ingested. They show up after the next `make memory-run-clustering-pipeline`.
 
 ## 4. Store your Claude Code sessions
 
