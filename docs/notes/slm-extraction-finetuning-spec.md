@@ -1,4 +1,4 @@
-# SLM Extraction — Input/Output Schema
+# SLM extraction — input/output schema
 
 A small model reads **one text chunk** and returns **one JSON object** `{nodes, edges}` describing the
 entities and relationships in it. The ontology it must follow is handed to the model **in the system

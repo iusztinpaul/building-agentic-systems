@@ -1,4 +1,4 @@
-# ADR-010: The Document Natural Key Is `(user_id, source_uri)`
+# ADR-010: The document natural key is `(user_id, source_uri)`
 
 - **Status:** Accepted — supersedes [001](001_data_model_ontology.md) §2 Consequences and §4 on ONE point: the `documents` unique key. Every other ADR-001 decision stands.
 - **Date:** 2026-10-01

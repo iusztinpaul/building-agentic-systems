@@ -1,4 +1,4 @@
-# MCP Facade Skill — Dos and Don'ts
+# MCP facade skill — dos and don'ts
 
 Lessons from rewriting `.agents/skills/tree-memory`, the skill that sits in front of Tree's MCP server.
 

@@ -1,8 +1,8 @@
-# Chapter 11: Deploying Open-Weight Models
+# Chapter 11: Deploying open-weight models
 
 ## Quick start
 
-Serve a small open-weight LLM on Modal, test it, and stop it. It needs Modal set up, as shown in [Deploying Embedding Models on Modal](../ch05/02_bonus_deploying_embedding_models_on_modal.md#1-set-up-modal).
+Serve a small open-weight LLM on Modal, test it, and stop it. It needs Modal set up, as shown in [Deploying embedding models on Modal](../ch05/02_bonus_deploying_embedding_models_on_modal.md#1-set-up-modal).
 
 ```bash
 make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M

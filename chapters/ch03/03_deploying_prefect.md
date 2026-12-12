@@ -2,7 +2,7 @@
 
 This is the guide used to deploy the Prefect pipelines to Prefect Cloud from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
-## Serving the Prefect Deployments
+## Serving the Prefect deployments
 
 Prefect's `run_deployment` function can only dispatch deployments registered with Prefect. `_active_deployment_specs` returns the list of registered Prefect flows, coupled with other metadata such as their names, tags, and cron rules. Transforming a flow into a Prefect deployment is as easy as calling `flow.to_deployment(...)`. The next step is to register the deployment in a place where it can be executed. Via the `serve()` command, you can easily transform any machine into a worker that executes the registered Prefect deployments. This is the equivalent of having a remote function that can execute the code within the flow.
 
@@ -104,9 +104,9 @@ Via the [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/co
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local Setup](../../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
+Locally, these deployments are served by the `prefect-worker` container started by `make local-start` (see [Local setup](../../setup/README.md)), and are visible in the local dashboard at http://127.0.0.1:4200/dashboard.
 
-## Prefect Cloud: The Pipelines, Hosted
+## Prefect Cloud: the pipelines, hosted
 
 To create the Prefect deployments, you first need to create an account and workspace at Prefect Cloud (https://app.prefect.cloud). Similar to the MongoDB setup, we automated most of the process, while you only need to set up a few credentials.
 
@@ -125,7 +125,7 @@ PREFECT_API_URL=https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<
 PREFECT_API_KEY=pnu_...
 ```
 
-Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote, which is the fork you created in [Local Setup](../../setup/README.md#installation). Check it, and point the `gh` commands to it:
+Prefect Cloud runs the code it clones from GitHub, not the one on your machine. The setup script picks up the repository from your clone's `origin` remote, which is the fork you created in [Local setup](../../setup/README.md#installation). Check it, and point the `gh` commands to it:
 
 ```bash
 git remote get-url origin                                      # must print your fork
@@ -215,7 +215,7 @@ The status command must list the `tree-managed` work pool with each deployment b
 
 </details>
 
-## Running the Backfill in the Cloud
+## Running the backfill in the cloud
 
 The last step is to run the backfill within the cloud environment. If everything is set up correctly, just by pointing to the `.env.prod` file instead of the local `.env`, we can continue executing the exact same commands, as they will automatically switch from the local Docker setup to the cloud one:
 
@@ -257,7 +257,7 @@ make memory-deploy-prefect-setup-up GROUPS=data
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```
 
-## Continuous Deployment
+## Continuous deployment
 
 [.github/workflows/cd.yml](../../.github/workflows/cd.yml) keeps the Prefect Cloud deployments in sync with `main`: on every push, after CI passes, it runs the same script as `make memory-deploy-prefect`, which updates the deployment definitions pinned to that commit. GitHub disables workflows on new forks, so first enable them from your fork's **Actions** tab. The workflow needs only the Prefect Cloud credentials, added once as GitHub repository secrets:
 
@@ -268,6 +268,6 @@ gh secret set PREFECT_API_KEY --body "pnu_..."
 
 To apply them manually from your machine, run `make memory-deploy-prefect` on `make env-prod`.
 
-## Next Steps
+## Next steps
 
-To build the memory, continue with [Setting Up the Memory Pipeline](../ch05/01_setup_memory_pipeline.md).
+To build the memory, continue with [Setting up the memory pipeline](../ch05/01_setup_memory_pipeline.md).

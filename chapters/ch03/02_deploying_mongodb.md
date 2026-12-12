@@ -2,7 +2,7 @@
 
 This is the guide used to deploy the MongoDB database to MongoDB Atlas from Chapter 3, section `3.2 Deploying the database to MongoDB Atlas` of the book.
 
-## Managing Environment Variables
+## Managing environment variables
 
 When working only locally, it's easy to keep all your environment variables in a single `.env` file. But as you keep adding environments, such as a staging or production one, you want to easily switch between the MongoDB, Prefect, or other credentials specific to that environment without manually overriding the `.env` file or commenting out what you don't need. That is cumbersome, not very secure, and you can easily introduce bugs by mixing credentials from different environments. The process became even more important when we started using coding agents for all our projects.
 
@@ -32,7 +32,7 @@ make env-status  # must print: "Env target: prod (.env.prod)"
 
 If it prints `local`, every command that follows in this section runs against your local Docker stack instead of the cloud deployment. Run `make env-prod` to fix.
 
-## MongoDB Atlas: The Warehouse, Managed
+## MongoDB Atlas: the warehouse, managed
 
 To deploy a MongoDB cluster to MongoDB Atlas, we created a Python script at [apps/memory/deploy/atlas_cluster.py](../../apps/memory/deploy/atlas_cluster.py), callable via a couple of Make commands that allow us to easily create, update, or destroy the cluster.
 
@@ -158,6 +158,6 @@ If `sample_mflix` shows up, drop it from the Atlas console (**Data Explorer** â†
 
 </details>
 
-## Next Steps
+## Next steps
 
 To deploy the pipelines, continue with [Deploying Prefect](03_deploying_prefect.md).

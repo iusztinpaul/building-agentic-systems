@@ -1,10 +1,10 @@
-# Deploying Embedding Models on Modal
+# Deploying embedding models on Modal
 
 Guide on serving an open-weight embedding model on Modal as an alternative to Voyage AI, from Chapter 5, section `5.2.3` of the book.
 
-For your first run, we still recommend Voyage AI, as described in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
+For your first run, we still recommend Voyage AI, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md). Switch to Modal when you want to host the embedding model yourself, on your own GPU.
 
-## Supported Models
+## Supported models
 
 Every model is one entry under `modal.embedding_models` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml). The repository ships with two:
 
@@ -15,7 +15,7 @@ Every model is one entry under `modal.embedding_models` in [apps/memory/src/tree
 
 Any other Hugging Face model works by [adding one entry](#adding-another-model), as we show for `Qwen/Qwen3-Embedding-8B`.
 
-## 1. Set Up Modal
+## 1. Set up Modal
 
 Create an account at [Modal](https://modal.com/) and log in the CLI, once:
 
@@ -36,14 +36,19 @@ A new token accepts no environment, so open it, go to **Environments**, and turn
 
 The CLI login authorizes the deployment, while the proxy token authenticates every request to the model. For a gated or private Hugging Face model, also set `HF_TOKEN`.
 
-## 2. Deploy the Model
+## 2. Deploy the model
+
+Serve the model on Modal:
 
 ```bash
 make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B
-make memory-deploy-model-test MODEL=Qwen/Qwen3-Embedding-0.6B
 ```
 
-The first command serves the model on Modal. The second one waits for it to boot, then checks its health, dimensions, ranking, and that it rejects requests without the token. It must end with `Smoke test passed`.
+Or serve the model and test if everything works. The command below waits for it to boot, then checks its health, dimensions, ranking, and that it rejects requests without the token. It must end with `Smoke test passed`.
+
+```bash
+make memory-deploy-model-test MODEL=Qwen/Qwen3-Embedding-0.6B
+```
 
 The model scales to zero when idle, so the first request after a pause waits a few minutes for the GPU to boot. To stop it, and stop paying for it:
 
@@ -51,7 +56,7 @@ The model scales to zero when idle, so the first request after a pause waits a f
 make memory-deploy-model-stop MODEL=Qwen/Qwen3-Embedding-0.6B
 ```
 
-## 3. Switch the Memory From Voyage to Modal
+## 3. Switch the memory from Voyage to Modal
 
 Point the memory at the deployed model in `default.yaml`:
 
@@ -74,20 +79,39 @@ make memory-serve-workflows
 
 Vectors from different models are not comparable. If you already embedded your memory with Voyage, reset the vectors before indexing again:
 
-```bash
-make memory-reset-embeddings               # dry run: only counts
-make memory-reset-embeddings CONFIRM=yes   # removes the vectors
-```
-
-Now run the pipeline as usual, as described in [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md):
+Dry run only counts:
 
 ```bash
-make memory-run-pipeline SOURCE_FILE="sources/light.yaml"   # fresh memory
-make memory-run-indexing-pipeline                           # after a reset
-make memory-run-clustering-pipeline                         # after a reset, if you use the embedding map
+make memory-reset-embeddings
 ```
 
-## Adding Another Model
+Actually remove the embeddings:
+
+```bash
+make memory-reset-embeddings CONFIRM=yes
+```
+
+Now run the pipeline as usual, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
+
+Compute a fresh memory:
+
+```bash
+make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
+```
+
+After a reset, index the data:
+
+```bash
+make memory-run-indexing-pipeline
+```
+
+After a reset, run the clustering, if you use the embedding map:
+
+```bash
+make memory-run-clustering-pipeline
+```
+
+## Adding another model
 
 Add an entry under `modal.embedding_models`, for example for `Qwen/Qwen3-Embedding-8B`:
 
@@ -123,7 +147,7 @@ Then deploy and test it with the same commands from step 2. Modal has the 8B mod
 
 </details>
 
-## How the Deployment Script Works
+## How the deployment script works
 
 The `make memory-deploy-model` command calls [apps/memory/scripts/modal_model.py](../../apps/memory/scripts/modal_model.py), which reads the model's entry from the YAML and first tries to deploy it through Modal's dedicated endpoints. If Modal supports the model, as it does for the Qwen3 embedding models, Modal picks the GPU, the inference engine, and its flags, and we write no serving code.
 
@@ -131,6 +155,6 @@ If Modal doesn't support the model, the script falls back to our own Modal app f
 
 The trade-off is control versus effort. The endpoints need only the model's name, but you get Modal's recipe as it is. The custom app works with any model, but you own the configuration: the GPU, the memory, the context length, and the vLLM flags the model needs, all set within its YAML entry. Either way, the memory talks to the model through the same interface, so nothing else changes. We cover open-weight models in depth later in the book.
 
-## Next Steps
+## Next steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md).
+To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md).

@@ -1,8 +1,8 @@
-# Chapter 2: Ingesting Your Data
+# Chapter 2: Ingesting your data
 
 ## Quick start
 
-Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Local Setup](../../setup/README.md).
+Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Local setup](../../setup/README.md).
 
 ```bash
 make env-local
@@ -19,7 +19,7 @@ make memory-check-db
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 2, "Ingesting Your Data", of the book "Agent Engineering".
+Guide me through Chapter 2, "Ingesting your data", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch02/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,

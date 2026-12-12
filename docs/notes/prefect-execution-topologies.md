@@ -1,4 +1,4 @@
-# Prefect execution topologies — Hybrid vs Push vs Managed vs local serve
+# Prefect execution topologies — hybrid vs push vs managed vs local serve
 
 Handoff note on **how a triggered job actually reaches a running container** in Prefect,
 across the three production options Prefect offers plus the local dev path — and which one

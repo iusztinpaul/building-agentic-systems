@@ -1,4 +1,4 @@
-# Chapter 9: Enhancing the Personal Assistant with a Unified Memory
+# Chapter 9: Enhancing the personal assistant with a unified memory
 
 ## Quick start
 
@@ -13,7 +13,7 @@ make memory-run-pipeline
 
 ## Guides
 
-1. [Switching Memory Modes](01_switching_memory_modes.md)
+1. [Switching memory modes](01_switching_memory_modes.md)
 
 ## Code
 

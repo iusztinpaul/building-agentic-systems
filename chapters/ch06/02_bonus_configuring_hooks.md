@@ -1,15 +1,15 @@
-# Configuring Hooks
+# Configuring hooks
 
-An optional guide for Chapter 6 on running your own shell commands around the harness's actions. It assumes the harness runs, as shown in [Running the Harness](01_running_the_harness.md).
+An optional guide for Chapter 6 on running your own shell commands around the harness's actions. It assumes the harness runs, as shown in [Running the harness](01_running_the_harness.md).
 
-## 1. Where Hooks Live
+## 1. Where hooks live
 
 Hooks are read from two files, and the project file runs first:
 
 - `./.tree/settings.json`: the project's hooks.
 - `~/.tree/settings.json`: your hooks for every project.
 
-## 2. An Example
+## 2. An example
 
 Each of the four events takes a list of hooks. `matcher` narrows a tool hook to a tool and an argument prefix:
 
@@ -24,7 +24,7 @@ Each of the four events takes a list of hooks. `matcher` narrows a tool hook to 
 }
 ```
 
-## 3. What a Hook Can Do
+## 3. What a hook can do
 
 A hook receives the event as JSON on stdin.
 

@@ -1,4 +1,4 @@
-# ADR-006: Modular Memory — Vanilla RAG Mode and GraphRAG Mode over One `memory` Collection
+# ADR-006: Modular memory — vanilla RAG mode and GraphRAG mode over one `memory` collection
 
 - **Status:** Accepted — §8 layout extended and §5 tool sets amended by [007](007_embedding_clusters_and_explicit_offline_phases.md) (`clustering/`, `visualize/`; `visualize_memory_embeddings` in both modes) — §3 amended and §5 YAML default flipped to `rag` by task 170 (`person:self` graphrag-only) — §5 tool sets amended by task 173: `visualize_memory_structure` registers in both modes (`rag` 8 tools, `graphrag` 14; six graph-only); rag `search_memory` keeps `(query, top_k)` — §4 amended by task 175: `embedding` stored as BSON float32 `binData`; pending = field absent/null, not `[]`.
 - **Date:** 2026-09-05

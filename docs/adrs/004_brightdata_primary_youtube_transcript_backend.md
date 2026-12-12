@@ -1,4 +1,4 @@
-# ADR-004: Bright Data as Primary YouTube Transcript Backend, Gemini as Fallback
+# ADR-004: Bright Data as primary YouTube transcript backend, Gemini as fallback
 
 - **Status:** Accepted
 - **Date:** 2026-07-24

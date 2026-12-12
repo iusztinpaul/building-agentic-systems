@@ -1,4 +1,4 @@
-# ADR-003: Source Definitions as Operator Data
+# ADR-003: Source definitions as operator data
 
 - **Status:** Accepted
 - **Date:** 2026-06-27

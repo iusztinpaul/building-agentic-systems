@@ -1,4 +1,4 @@
-# ADR-002: Pipeline Concurrency and Cross-Flow Voyage Rate-Limiting
+# ADR-002: Pipeline concurrency and cross-flow Voyage rate-limiting
 
 - **Status:** Accepted — §3's single-trailing-index rule (and its #066 restatement) superseded by [007](007_embedding_clusters_and_explicit_offline_phases.md): indexing is an explicit phase of `offline-pipeline`, no longer triggered by the extraction coordinator; every other decision stands — §1's per-POST `voyage-embeddings` slot acquire FAILS OPEN since [013](013_horizon_scale_mcp_surface.md) §5 (task 178): an unreachable limiter warns once and the call proceeds; Voyage's 429 backoff remains the quota guard.
 - **Date:** 2026-05-21
@@ -648,7 +648,7 @@ shared Voyage budget.
    `voyage-embeddings` GCL from `app_config.concurrency`. Raising the cap after a
    payment method is added is: edit `voyage_rpm`, re-run the target — no code change.
 
-## §6 — Intra-run concurrency
+## §6 — intra-run concurrency
 
 §1–§5 govern how runs relate to each other. This section documents the concurrency
 shipped *within* a single `memory_extraction` run (#057/#058/#059). All three changes

@@ -1,10 +1,10 @@
-# Tree — Your Rooted Personal Assistant
+# Tree — your rooted personal assistant
 
 A personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
 
 Code used to support the "Agent Engineering" book written by Paul Iusztin and Maxime Labonne published by Manning.
 
-# Key Principles You Will Respect All Over Your Work
+# Key principles you will respect all over your work
 
 - Always prioritize removing instructions over adding more.
 - Whenever you add a new rule within the memory (such as AGENTS.md), resources or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Good examples: "a 200-token chunk size", "sub-100ms latency". Bad examples: "a powerful architecture", "a robust pipeline".
@@ -17,7 +17,7 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
   3. **Escape hatch.** Operators may override any YAML key via `TREE_<SECTION>__<KEY>` env vars — e.g. `TREE_EXTRACTION__DEDUP__AUTO_MERGE_THRESHOLD=0.99`. Mechanism: `_apply_env_overrides` in `app_config.py`. For emergency one-shot ops use; new knobs should not be documented in `.env.example`.
 - **Entry-point scripts** (`apps/memory/scripts/`, `apps/memory/deploy/`): no business logic — load it from `apps/memory/src/tree/` and write only the glue code to call it. Must call `init_logger()` from `tree.logging` at module level to configure logging.
 
-# Key Software Design Choices
+# Key software design choices
 
 - All dates are timezone aware (UTC by default). We don't accept naive datetime objects.
 - Always add types to function/method parameters and return types — even when they return `None`.
@@ -89,6 +89,6 @@ When a feature is done and ready for PR, ALWAYS run:
 
 NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite, and e2e verification happens by running the real pipelines instead.
 
-# Developing New Features & Bug Fixes
+# Developing new features & bug fixes
 
 This project uses the **squid** agent-team plugin — follow its processes one-to-one. Direct chat for trivial edits; for one or a few groomed tasks use `/squid-implement-task`; to plan a whole feature use `/squid-plan` then `/squid-implement-night`. Bugs go through `/squid-triage-issue`, structural changes through `/squid-refactor`; `/squid-review` and `/squid-review-ci` run as standalone gates.

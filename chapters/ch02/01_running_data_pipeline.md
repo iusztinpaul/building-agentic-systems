@@ -1,6 +1,6 @@
 # Running the data pipeline
 
-The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes the local stack from [Local Setup](../../setup/README.md) is up.
+The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes the local stack from [Local setup](../../setup/README.md) is up.
 
 Before going through the code, let's run the whole data pipeline once to build up the intuition. `sources/light.yaml` is a light config containing only ~10 Substack articles, with plain GET requests, no API keys, so the first run needs nothing beyond a simple Docker setup.
 
@@ -27,6 +27,6 @@ Still, for future steps, we recommend using either their [mongosh CLI](https://w
 mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 ```
 
-## Next Steps
+## Next steps
 
-To run the backfill, continue with [Offline Batch Processing: Backfills and Crons](../ch03/01_offline_pipeline.md).
+To run the backfill, continue with [Offline batch processing: backfills and crons](../ch03/01_offline_pipeline.md).

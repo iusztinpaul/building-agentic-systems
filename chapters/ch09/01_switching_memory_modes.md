@@ -1,8 +1,8 @@
-# Switching Memory Modes
+# Switching memory modes
 
-The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It assumes you ran the memory pipeline from [Setting Up the Memory Pipeline](../ch05/01_setup_memory_pipeline.md).
+The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It assumes you ran the memory pipeline from [Setting up the memory pipeline](../ch05/01_setup_memory_pipeline.md).
 
-## 1. The Two Modes
+## 1. The two modes
 
 `memory.mode` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) decides how much of the memory pipeline runs:
 

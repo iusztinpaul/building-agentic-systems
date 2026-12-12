@@ -1,19 +1,19 @@
-# The Modern TypeScript Stack: Bun + Biome + tsc
+# The modern TypeScript stack: Bun + Biome + tsc
 
 A decision-oriented reference for picking TypeScript tooling on small to medium projects. Captures the trade-offs behind choosing **Bun**, **Biome**, and (sometimes) **Turborepo** over the legacy Node + npm + ESLint + Prettier + Jest + webpack sprawl.
 
 ---
 
-## Table of Contents
+## Table of contents
 
 1. [TL;DR](#1-tldr)
 2. [Bun](#2-bun)
 3. [Biome](#3-biome)
 4. [Turborepo](#4-turborepo)
-5. [Bun vs uv — the Python Parallel](#5-bun-vs-uv--the-python-parallel)
-6. [The Minimal Stack for Small to Medium Projects](#6-the-minimal-stack-for-small-to-medium-projects)
-7. [Do I Still Need Node Installed?](#7-do-i-still-need-node-installed)
-8. [When to Grow the Stack](#8-when-to-grow-the-stack)
+5. [Bun vs uv — the Python parallel](#5-bun-vs-uv--the-python-parallel)
+6. [The minimal stack for small to medium projects](#6-the-minimal-stack-for-small-to-medium-projects)
+7. [Do I still need Node installed?](#7-do-i-still-need-node-installed)
+8. [When to grow the stack](#8-when-to-grow-the-stack)
 
 ---
 
@@ -115,7 +115,7 @@ Real-world data points: opencode (20+ packages, desktop + web + CLI + SDK) → T
 
 ---
 
-## 5. Bun vs uv — the Python Parallel
+## 5. Bun vs uv — the Python parallel
 
 People coming from Python often ask if Bun is "the Node equivalent of uv." **Spiritually yes, mechanically no** — the scopes differ significantly.
 
@@ -146,7 +146,7 @@ People coming from Python often ask if Bun is "the Node equivalent of uv." **Spi
 
 ---
 
-## 6. The Minimal Stack for Small to Medium Projects
+## 6. The minimal stack for small to medium projects
 
 ```
 bun      → run, install, test, bundle, TS execution, workspaces
@@ -176,7 +176,7 @@ tsc      → typecheck (invoked as `bun tsc --noEmit`)
 
 ---
 
-## 7. Do I Still Need Node Installed?
+## 7. Do I still need Node installed?
 
 **Short answer: no.** Bun ships its own JavaScript engine and is fully standalone:
 
@@ -200,7 +200,7 @@ That's it. `bun run`, `bun install`, `bun test` all work without Node anywhere o
 
 ---
 
-## 8. When to Grow the Stack
+## 8. When to grow the stack
 
 The Bun + Biome + tsc core covers most projects for a long time. Signs you need more:
 

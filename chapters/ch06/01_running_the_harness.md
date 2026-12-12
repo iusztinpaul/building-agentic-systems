@@ -1,8 +1,8 @@
-# Running the Harness
+# Running the harness
 
-The guide for Chapter 6 on running `tree`, the coding-agent harness. It assumes [Local Setup](../../setup/README.md) is done.
+The guide for Chapter 6 on running `tree`, the coding-agent harness. It assumes [Local setup](../../setup/README.md) is done.
 
-## 1. Install It
+## 1. Install it
 
 The harness needs Bun and a `GOOGLE_API_KEY` in `.env`. `ripgrep` is optional and powers its `grep` tool.
 
@@ -12,7 +12,7 @@ make harness-install
 
 The memory tools also need the local stack and the memory app: `make local-start` and `make memory-build`. Without them, the harness still runs with its native tools only.
 
-## 2. Run It
+## 2. Run it
 
 | Command | What it does |
 | --- | --- |
@@ -29,14 +29,14 @@ In the REPL, `/help` lists the slash commands, `/clear` resets the conversation,
 
 In the REPL, tools that write ask first: `[y]` allows the call once, `[a]` allows that pattern for the session, and `[n]` denies it. The one-shot run allows them automatically.
 
-## 4. Memory Tools
+## 4. Memory tools
 
-At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the `tree-memory` MCP server, so the memory tools are available from the first prompt. [Running the MCP Server](../ch05/04_running_mcp_server.md) covers the server itself.
+At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the `tree-memory` MCP server, so the memory tools are available from the first prompt. [Running the MCP server](../ch05/04_running_mcp_server.md) covers the server itself.
 
 ## 5. Sessions
 
 Every session is saved as a JSONL transcript under `~/.tree/projects/<cwd-hash>/`, so you can read or resume it later.
 
-## Next Steps
+## Next steps
 
-To run your own scripts around the agent's actions, continue with [Configuring Hooks](02_bonus_configuring_hooks.md).
+To run your own scripts around the agent's actions, continue with [Configuring hooks](02_bonus_configuring_hooks.md).

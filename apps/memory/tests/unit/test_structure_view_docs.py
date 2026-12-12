@@ -29,21 +29,22 @@ _MEMORY_SKILL = _REPO_ROOT / ".agents" / "skills" / "tree-memory" / "SKILL.md"
 _E2E_SKILL = _REPO_ROOT / ".agents" / "skills" / "run-pipelines-e2e" / "SKILL.md"
 # The tree-memory skill is a facade for the agent, which reaches the structure
 # through the MCP tool — the CLI surfaces are operator docs, so it is not listed.
-_DOCS = [_MEMORY_GUIDE, _E2E_SKILL]
 
 
 def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("path", _DOCS, ids=lambda p: str(p.relative_to(_REPO_ROOT)))
 @pytest.mark.parametrize(
-    "needle",
+    ("path", "needle"),
     [
-        "make memory-visualize-structure",
-        "make memory-search",
-        "visualize_memory_structure",
+        (_MEMORY_GUIDE, "make memory-visualize-structure"),
+        (_MEMORY_GUIDE, "make memory-search"),
+        (_E2E_SKILL, "make memory-visualize-structure"),
+        (_E2E_SKILL, "make memory-search"),
+        (_E2E_SKILL, "visualize_memory_structure"),
     ],
+    ids=lambda v: str(v.relative_to(_REPO_ROOT)) if isinstance(v, Path) else v,
 )
 def test_every_operator_doc_names_the_structure_surfaces(
     path: Path, needle: str

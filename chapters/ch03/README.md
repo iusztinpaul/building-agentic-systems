@@ -1,4 +1,4 @@
-# Chapter 3: Running and Deploying Data Pipelines
+# Chapter 3: Running and deploying data pipelines
 
 ## Quick start
 
@@ -10,14 +10,14 @@ make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"
 make memory-check-db
 ```
 
-[Offline Batch Processing](01_offline_pipeline.md) covers the API keys the backfill needs. The two deployment guides move the same pipeline to the cloud.
+[Offline batch processing](01_offline_pipeline.md) covers the API keys the backfill needs. The two deployment guides move the same pipeline to the cloud.
 
 ## Give this to your agent
 
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 3, "Running and Deploying Data Pipelines", of the book "Agent Engineering".
+Guide me through Chapter 3, "Running and deploying data pipelines", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch03/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
@@ -37,7 +37,7 @@ Guide me through Chapter 3, "Running and Deploying Data Pipelines", of the book 
 
 ## Guides
 
-1. [Offline Batch Processing: Backfills and Crons](01_offline_pipeline.md), section 3.1.2
+1. [Offline batch processing: backfills and crons](01_offline_pipeline.md), section 3.1.2
 2. [Deploying MongoDB](02_deploying_mongodb.md), section 3.2
 3. [Deploying Prefect](03_deploying_prefect.md), section 3.3
 

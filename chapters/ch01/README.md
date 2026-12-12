@@ -1,10 +1,10 @@
-# Chapter 1: Designing Your Personal Assistant
+# Chapter 1: Designing your personal assistant
 
 There is no code in this chapter.
 
 ## Getting the most out of this book
 
-- Go through [Local Setup](../../setup/README.md) once. Every guide assumes it.
+- Go through [Local setup](../../setup/README.md) once. Every guide assumes it.
 - Follow the chapter folders in order. Each `README.md` starts with a Quick start, then lists the chapter's guides, code and commands.
 - Run the code while you read. Each chapter's Quick start takes a few commands on a laptop.
 - The code is one system, not one folder per chapter. Run only the modules of the chapter you are reading, as explained in the [root README](../../README.md#one-system-not-one-folder-per-chapter).

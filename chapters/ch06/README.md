@@ -1,8 +1,8 @@
-# Chapter 6: Implementing Your Custom Harness
+# Chapter 6: Implementing your custom harness
 
 ## Quick start
 
-Ask the harness about your memory. It needs a `GOOGLE_API_KEY` in `.env` and the local stack from [Local Setup](../../setup/README.md).
+Ask the harness about your memory. It needs a `GOOGLE_API_KEY` in `.env` and the local stack from [Local setup](../../setup/README.md).
 
 ```bash
 make harness-install
@@ -15,7 +15,7 @@ make harness-dev
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 6, "Implementing Your Custom Harness", of the book "Agent Engineering".
+Guide me through Chapter 6, "Implementing your custom harness", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch06/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
@@ -35,8 +35,8 @@ Guide me through Chapter 6, "Implementing Your Custom Harness", of the book "Age
 
 ## Guides
 
-1. [Running the Harness](01_running_the_harness.md)
-2. Bonus: [Configuring Hooks](02_bonus_configuring_hooks.md) (optional)
+1. [Running the harness](01_running_the_harness.md)
+2. Bonus: [Configuring hooks](02_bonus_configuring_hooks.md) (optional)
 
 ## Code
 

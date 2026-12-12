@@ -1,4 +1,4 @@
-# Local Setup
+# Local setup
 
 The standard local setup for the repository: install the tools, configure the environment, start the local Docker infrastructure, and run the first checks. Every other guide assumes you went through it once.
 
@@ -33,7 +33,7 @@ make harness-install   # optional: builds the harness (TypeScript deps via Bun)
 
 `direnv` only works after you add its [hook](https://direnv.net/docs/hook.html) to your shell, e.g. `echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc`.
 
-## Starting the Local Infrastructure
+## Starting the local infrastructure
 
 Point the environment to the local infrastructure and start it:
 
@@ -43,7 +43,7 @@ make env-status   # must print the local target (.env)
 make local-start
 ```
 
-## The Local Stack Behind `make local-start`
+## The local stack behind `make local-start`
 
 The whole local stack is baked into a single [docker-compose.yml](../docker-compose.yml) found at the repository root. Within it we have 5 services powered as different Docker images:
 
@@ -59,7 +59,7 @@ Any key from [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/
 
 To stop everything, run `make local-stop`.
 
-## First Checks
+## First checks
 
 **1. The database is reachable.** `make memory-check-db` connects with the credentials from `.env` and lists the document count of every collection. It exits non-zero on failure.
 
@@ -88,7 +88,7 @@ mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 
 ![Inspecting the local database in MongoDB Compass](assets/0_0_0_mongodb_compass.png)
 
-## QA and Tests
+## QA and tests
 
 Run them against the local environment (`make env-local`):
 
@@ -100,6 +100,6 @@ make tests          # unit suites of both apps; the harness half needs make harn
 make format-check && make lint-check && make pre-commit
 ```
 
-## Next Steps
+## Next steps
 
 To run the data pipeline, continue with [Running the data pipeline](../chapters/ch02/01_running_data_pipeline.md).

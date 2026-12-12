@@ -1,4 +1,4 @@
-# ADR-001: Data Model and Ontology for the Knowledge-Graph Memory
+# ADR-001: Data model and ontology for the knowledge-graph memory
 
 - **Status:** Accepted — Decision §1 collection name (`knowledge_graph`) superseded by [006](006_rag_graphrag_memory_modes.md) (renamed `memory`); the `documents` unique key named in §2 Consequences and §4 superseded by [010](010_document_natural_key.md) (`(user_id, source_uri)`, `source_type` dropped from the key); §3 self-node creation scoped to `graphrag` by [006](006_rag_graphrag_memory_modes.md) (task 170); every other decision stands
 - **Date:** 2026-05-16
@@ -16,7 +16,7 @@ The `neo4j-agent-memory` reference project demonstrated a workable POLE+O ontolo
 
 Current code grounding the decisions: `apps/memory/src/tree/entities/knowledge_graph.py` (single polymorphic `KnowledgeGraphEntry`), `apps/memory/src/tree/entities/ontology.py` (closed enums + `NODE_PROPERTIES` / `EDGE_CONSTRAINTS` dicts), `apps/memory/src/tree/entities/documents.py` (`Document` model with `SourceType.CONVERSATION`).
 
-## Decision Summary
+## Decision summary
 
 - **One mutable `knowledge_graph` collection** holds both nodes and edges as polymorphic rows; upsert semantics via deterministic string `_id`s.
 - **Multi-tenancy is dual-enforced**: `_id` embeds `user_id` for DB-level correctness, and every row also carries an indexed `user_id` field for fast filtered reads.
@@ -40,7 +40,7 @@ Current code grounding the decisions: `apps/memory/src/tree/entities/knowledge_g
 - **`MentionsProperties`** carries `confidence`, `start_pos`, `end_pos` to support mention-highlighting UX.
 - **Embedding model + dimension are pinned in `tree.config.settings`** as the single source of truth — `KnowledgeGraphEntry.embedding`, the mongot vector index config, and any query-time validation all read from there.
 
-## Detailed Decisions
+## Detailed decisions
 
 ### 1. Storage model — single `knowledge_graph` collection, polymorphic rows
 

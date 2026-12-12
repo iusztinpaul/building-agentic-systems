@@ -1,4 +1,4 @@
-# Chapter 4: Agent Design Patterns
+# Chapter 4: Agent design patterns
 
 There is no code in this chapter.
 

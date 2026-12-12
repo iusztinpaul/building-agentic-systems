@@ -1,8 +1,8 @@
-# Chapter 5: Building Your Personal Assistant With Agentic RAG
+# Chapter 5: Building your personal assistant with agentic RAG
 
 ## Quick start
 
-Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
+Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting up the memory pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
@@ -15,7 +15,7 @@ make memory-visualize-structure
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG", of the book "Agent Engineering".
+Guide me through Chapter 5, "Building your personal assistant with agentic RAG", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch05/README.md.
 2. Check that the local setup from setup/README.md is done on my machine. If it is not,
@@ -35,11 +35,11 @@ Guide me through Chapter 5, "Building Your Personal Assistant With Agentic RAG",
 
 ## Guides
 
-1. [Setting Up the Memory Pipeline](01_setup_memory_pipeline.md), section 5.2
-2. Bonus: [Deploying Embedding Models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
-3. [Deploying the Memory Pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
-4. [Running the MCP Server](04_running_mcp_server.md)
-5. [Deploying the MCP Server](05_deploying_mcp_server.md), section 5.4.4
+1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
+2. Bonus: [Deploying embedding models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
+3. [Deploying the memory pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
+4. [Running the MCP server](04_running_mcp_server.md)
+5. [Deploying the MCP server](05_deploying_mcp_server.md), section 5.4.4
 
 ## Code
 
