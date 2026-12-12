@@ -36,10 +36,13 @@ Guide me through Chapter 5, "Building your personal assistant with agentic RAG",
 ## Guides
 
 1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
-2. Bonus: [Deploying embedding models on Modal](02_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
-3. [Deploying the memory pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
-4. [Running the MCP server](04_running_mcp_server.md)
-5. [Deploying the MCP server](05_deploying_mcp_server.md), section 5.4.4
+2. [Running the memory pipeline](02_running_memory_pipeline.md), section 5.2
+3. Bonus: [Deploying embedding models on Modal](03_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
+4. [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
+5. [Running the MCP server](05_running_mcp_server.md)
+6. Bonus: [Running the MCP server from Pi](06_bonus_running_mcp_server_from_pi.md) (optional)
+7. [Deploying the MCP server](07_deploying_mcp_server.md), section 5.4.4
+8. Bonus: [Searching and scraping the web from the CLI](08_bonus_searching_the_web.md) (optional)
 
 ## Code
 
@@ -47,7 +50,7 @@ Guide me through Chapter 5, "Building your personal assistant with agentic RAG",
 - [`apps/memory/src/tree/memory/rag/`](../../apps/memory/src/tree/memory/rag): chunking, indexing, and hybrid search
 - [`apps/memory/src/tree/mcp/`](../../apps/memory/src/tree/mcp): the MCP server and its tools
 - [`apps/memory/deploy/modal_vllm_embedding.py`](../../apps/memory/deploy/modal_vllm_embedding.py): the Modal embedding service
-- [`.mcp.json`](../../.mcp.json): the MCP server entries
+- [`.mcp.json`](../../.mcp.json) and [`.pi/mcp.json`](../../.pi/mcp.json): the MCP server entries for Claude Code and Pi
 - [`.agents/skills/tree-memory/`](../../.agents/skills/tree-memory): the memory skill for the harness
 
 ## Commands

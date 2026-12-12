@@ -268,6 +268,14 @@ gh secret set PREFECT_API_KEY --body "pnu_..."
 
 To apply them manually from your machine, run `make memory-deploy-prefect` on `make env-prod`.
 
+## Teardown
+
+To delete the data deployments from Prefect Cloud, run the command below. Without `GROUPS`, it deletes every deployment and the work pool. Your data stays in Atlas.
+
+```bash
+make memory-deploy-prefect-setup-down GROUPS=data
+```
+
 ## Next steps
 
 To build the memory, continue with [Setting up the memory pipeline](../ch05/01_setup_memory_pipeline.md).

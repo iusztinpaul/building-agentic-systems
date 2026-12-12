@@ -1,6 +1,6 @@
 # Switching memory modes
 
-The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It assumes you ran the memory pipeline from [Setting up the memory pipeline](../ch05/01_setup_memory_pipeline.md).
+The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It assumes you ran the memory pipeline from [Running the memory pipeline](../ch05/02_running_memory_pipeline.md).
 
 ## 1. The two modes
 

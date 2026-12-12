@@ -158,6 +158,14 @@ If `sample_mflix` shows up, drop it from the Atlas console (**Data Explorer** â†
 
 </details>
 
+## Teardown
+
+To delete the cluster, run the command below. It **permanently deletes all its data**, so the script asks you to confirm first.
+
+```bash
+make memory-atlas-down
+```
+
 ## Next steps
 
 To deploy the pipelines, continue with [Deploying Prefect](03_deploying_prefect.md).

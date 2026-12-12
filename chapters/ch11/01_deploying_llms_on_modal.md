@@ -1,6 +1,6 @@
 # Deploying LLMs on Modal
 
-The guide for Chapter 11 on serving an open-weight LLM on Modal and sending the memory's LLM calls to it. It assumes Modal is set up, as shown in [Deploying embedding models on Modal](../ch05/02_bonus_deploying_embedding_models_on_modal.md#1-set-up-modal).
+The guide for Chapter 11 on serving an open-weight LLM on Modal and sending the memory's LLM calls to it. It assumes Modal is set up, as shown in [Deploying embedding models on Modal](../ch05/03_bonus_deploying_embedding_models_on_modal.md#1-set-up-modal).
 
 ## 1. Deploy and test
 
@@ -28,4 +28,4 @@ A GPU bills while the model is up:
 make memory-deploy-model-stop MODEL=LiquidAI/LFM2.5-350M
 ```
 
-The Modal gotchas at the end of [Deploying embedding models on Modal](../ch05/02_bonus_deploying_embedding_models_on_modal.md) apply to LLMs too.
+The Modal gotchas at the end of [Deploying embedding models on Modal](../ch05/03_bonus_deploying_embedding_models_on_modal.md) apply to LLMs too.

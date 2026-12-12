@@ -11,7 +11,7 @@ The memory pipeline embeds every child chunk, so two things must be in place, as
 - `VOYAGE_API_KEY` holds its real value in `.env.prod`. An empty one is seeded blank, with only a warning.
 - `voyage_rpm` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) matches your Voyage tier (`3` on a free key, `2000` with a payment method). The setup script creates the `voyage-embeddings` rate limit from it.
 
-On top of Voyage embedding models, we also support hosting your own open-weight models, such as `voyage-4-nano` or `Qwen3-Embedding` (0.6B or 8B), on Modal. You can also configure any other model from Hugging Face. Still, for simplicity, we recommend Voyage for your first deployment. See the full guide at [Deploying embedding models on Modal](02_bonus_deploying_embedding_models_on_modal.md).
+On top of Voyage embedding models, we also support hosting your own open-weight models, such as `voyage-4-nano` or `Qwen3-Embedding` (0.6B or 8B), on Modal. You can also configure any other model from Hugging Face. Still, for simplicity, we recommend Voyage for your first deployment. See the full guide at [Deploying embedding models on Modal](03_bonus_deploying_embedding_models_on_modal.md).
 
 ## Deploying with `GROUPS`
 
@@ -36,11 +36,8 @@ The other commands take `GROUPS` the same way:
 
 ```bash
 make memory-deploy-prefect-setup-update GROUPS=memory
-make memory-deploy-prefect-setup-down GROUPS=memory
 make memory-deploy-prefect-setup-status
 ```
-
-Note that `...-down GROUPS=memory` also deletes `online-pipeline` and `offline-pipeline`, as they belong to both groups. The next `...-up` puts them back.
 
 ## Running the memory pipeline in the cloud
 
@@ -70,6 +67,14 @@ make memory-run-indexing-pipeline
 make memory-check-db
 ```
 
+## Teardown
+
+To delete the memory deployments from Prefect Cloud, run the command below. It also deletes `online-pipeline` and `offline-pipeline`, as they belong to both groups. The next `...-up` puts them back. Your data stays in Atlas.
+
+```bash
+make memory-deploy-prefect-setup-down GROUPS=memory
+```
+
 ## Next steps
 
-To run the MCP server locally, continue with [Running the MCP server](04_running_mcp_server.md).
+To run the MCP server locally, continue with [Running the MCP server](05_running_mcp_server.md).

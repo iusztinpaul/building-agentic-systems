@@ -17,7 +17,7 @@ Any other Hugging Face model works by [adding one entry](#adding-another-model),
 
 ## 1. Set up Modal
 
-Create an account at [Modal](https://modal.com/) and log in the CLI, once:
+Create an account at [Modal](https://modal.com/), whose free Starter plan includes [$30 of compute every month](https://modal.com/pricing), and log in the CLI, once:
 
 ```bash
 uv --directory apps/memory run modal setup
@@ -91,7 +91,7 @@ Actually remove the embeddings:
 make memory-reset-embeddings CONFIRM=yes
 ```
 
-Now run the pipeline as usual, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
+Now run the pipeline as usual, as described in [Running the memory pipeline](02_running_memory_pipeline.md).
 
 Compute a fresh memory:
 
@@ -157,4 +157,4 @@ The trade-off is control versus effort. The endpoints need only the model's name
 
 ## Next steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](03_deploy_memory_pipeline_to_prefect_cloud.md).
+To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md).
