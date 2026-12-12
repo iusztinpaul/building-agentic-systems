@@ -49,22 +49,12 @@ def test_cloud_client_requires_the_readers_own_url(
         client_module.get_cloud_client()
 
 
-def _servers(config: str) -> dict[str, dict]:
+@pytest.mark.parametrize("config", [".mcp.json", ".pi/mcp.json"])
+def test_client_configs_read_the_deployed_server_from_env_prod(config: str) -> None:
     repo_root = Path(__file__).resolve().parents[5]
-    return json.loads((repo_root / config).read_text())["mcpServers"]
+    servers = json.loads((repo_root / config).read_text())["mcpServers"]
+    args = servers["tree-memory"]["args"]
 
-
-def test_claude_code_reads_the_deployed_server_from_the_environment() -> None:
-    url = _servers(".mcp.json")["tree-memory"]["url"]
-
-    assert url.startswith("${TREE_MEMORY_CLOUD_URL:-")
-    assert "//set-tree-memory-cloud-url/" in url
-
-
-def test_pi_reads_the_deployed_server_from_the_environment() -> None:
-    """Pi rejects variables in ``url``, so a stdio bridge reads the address instead."""
-
-    server = _servers(".pi/mcp.json")["tree-memory"]
-
-    assert "url" not in server
-    assert "${TREE_MEMORY_CLOUD_URL:?" in server["args"][-1]
+    assert args[args.index("--env-file") + 1] == ".env.prod"
+    assert '"$TREE_MEMORY_CLOUD_URL"' in args[-1]
+    assert "fastmcp.app" not in json.dumps(servers)

@@ -33,16 +33,13 @@ Good example: rotate `PREFECT_API_KEY` in Prefect Cloud, paste the new value, re
 
 ## Auth and Clients
 
-Auth is platform-level: FastMCP Gateway OAuth plus org membership, so the endpoint answers 401 without a bearer token. Claude Code and Pi are already configured to connect to your server. Add its address to both `.env` and `.env.prod`, then start your client from a terminal in this repository, so direnv loads it:
+Auth is platform-level: FastMCP Gateway OAuth plus org membership, so the endpoint answers 401 without a bearer token. Claude Code ([`.mcp.json`](../../.mcp.json)) and Pi ([`.pi/mcp.json`](../../.pi/mcp.json)) are already configured to connect to your server. Add its address to `.env.prod`:
 
 ```bash
 TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 ```
 
-- **Claude Code** ([`.mcp.json`](../../.mcp.json)): sign in with `/mcp`.
-- **Pi** ([`.pi/mcp.json`](../../.pi/mcp.json)): trust the project when asked. Your browser opens to sign in on the first connection.
-
-To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app).
+Then, start your client from this repository. Your browser opens to sign in on the first connection, and later ones reuse that sign-in. To use the desktop app instead of the CLI, see [Optional: Claude Desktop App](#optional-claude-desktop-app).
 
 Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A personal API key (`Authorization: Bearer fmcp_…`) resolves to the same actor email as the OAuth session.
 
@@ -50,17 +47,8 @@ Python clients use `tree.mcp.client.get_cloud_client` (`auth="oauth"`). A person
 
 ## Optional: Claude Desktop App
 
-The desktop app doesn't load direnv, so it can't read `TREE_MEMORY_CLOUD_URL`. Give it your server's address directly:
-
-- **Code tab:** run the command below once, from this repository. It overrides the `tree-memory` entry from `.mcp.json` on your machine only. Then, start a new session and sign in with `/mcp`.
-
-    ```bash
-    claude mcp add --scope local --transport http tree-memory https://<your-server-name>.fastmcp.app/mcp
-    ```
-
+- **Code tab:** open this repository in it. It uses the same `.mcp.json` as the CLI, so there is nothing else to set up.
 - **Chats:** open **Customize** → **Connectors** → **Add** → **Add custom connector**, and paste `https://<your-server-name>.fastmcp.app/mcp`. This makes your memory available in any conversation, outside this repository.
-
-The local server, `tree-memory-local`, works in the Code tab without any of this.
 
 ## Remote Usage Notes
 
