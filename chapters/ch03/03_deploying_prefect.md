@@ -17,6 +17,8 @@ Locally, the `prefect-worker` container from `make local-start` serves them all.
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
+The local worker runs at most 6 flow runs at a time. To change it, set `concurrency.runner_global_limit` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
+
 ## Prefect Cloud: the pipelines, hosted
 
 ### 1. Create the credentials
@@ -123,10 +125,18 @@ After you change the deployments, such as their schedule, push to `main` and app
 make memory-deploy-prefect-setup-update GROUPS=data
 ```
 
+To run another branch than `main`, or one commit (its full SHA), pin the deployments to it. The status command then prints the new `ref`:
+
+```bash
+make memory-deploy-prefect GROUPS=data GIT_REF=<branch-or-commit>
+```
+
 <details>
 <summary><strong>Prefect Cloud gotchas</strong></summary>
 
 **The free tier allows one work pool per workspace.** If the workspace already has one from another project, delete it or use a new workspace.
+
+**The free tier allows 5 deployments.** We use 4, plus a fifth one in the `graphrag` mode from Chapter 9, so there is no room for other projects' deployments.
 
 **Never run `make memory-serve-workflows` on `make env-prod`.** It overwrites the cloud deployments, which then show up as `work_pool=<none — clobbered, re-run up>` in the status. Run `make memory-deploy-prefect-setup-up` to restore them.
 
@@ -183,6 +193,14 @@ gh secret set PREFECT_API_KEY
 ```
 
 Expected outcome: after the next push to `main`, the **CD** workflow passes, and `make memory-deploy-prefect-setup-status` prints `ref=commit:<sha>` instead of `ref=branch:main`.
+
+To run the same update by hand, use the command below on `make env-prod`. It deploys the code from `main`:
+
+```bash
+make memory-deploy-prefect
+```
+
+Expected output, at the end: `Applied 4 Prefect deployment(s) on tree-managed @ main: ...`.
 
 ## Teardown
 

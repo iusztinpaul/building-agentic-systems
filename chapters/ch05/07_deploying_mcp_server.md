@@ -87,6 +87,10 @@ Start `pi`. Your browser opens to sign in on the first connection.
 
 - **Chats:** open **Customize** → **Connectors** → **Add** → **Add custom connector**, and paste the address. This makes your memory available in any conversation, outside this repository.
 
+### Optional: Python clients
+
+Use a personal FastMCP Gateway API key, `fmcp_...`, as the bearer token. A service-account key carries no email, so its calls fail with `configuration_error`.
+
 ### Giving access to someone else
 
 Invite them to your FastMCP Gateway organization, then sign them up with the same email. It prints `Created user ...`:
@@ -129,7 +133,7 @@ See how the memory is structured:
 /tree-memory Using the cloud tree-memory server, show me the structure of my memory for "context engineering"
 ```
 
-Expected outcome: a download link that expires after about 5 minutes. The agent saves it as an HTML file you can open in your browser.
+Expected outcome: a download link that expires after about 5 minutes. The agent saves it as an HTML file you can open in your browser. To keep the links for longer, set `TREE_MCP__GRAPH_FILE_TTL_SECONDS` (default `300`) in FastMCP Gateway and redeploy.
 
 See the embedding map, with the same outcome:
 

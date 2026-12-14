@@ -46,7 +46,7 @@ Create an account on [MongoDB](https://www.mongodb.com/). The free M0 tier, with
 
     ![Creating the `tree-atlas` service account](assets/3_2_3_atlas_service_account.png)
 
-3. Give it access to the project, from Project → **Project Identity & Access** → **Invite to Project**. Search for it by its client ID, not its name, and select **Project Owner**. Otherwise, the script fails with `401 NOT_IN_GROUP`.
+3. Give it access to the project, from Project → **Project Identity & Access** → **Invite to Project**. Search for it by its client ID, not its name, and select **Project Owner**, or only the three roles the script uses: **Cluster Manager**, **Database Access Admin**, and **Network Access Manager**. Otherwise, the script fails with `401 NOT_IN_GROUP`.
 
     ![Granting `tree-atlas` Project Owner from the project's Invite to Project dialog](assets/3_2_3_atlas_service_account_project_owner.png)
 
@@ -148,6 +148,8 @@ make memory-atlas-up ATLAS_ARGS="--cluster tree-staging --tier M10 --provider AW
 ```
 
 To change an existing cluster, pass the same arguments to `make memory-atlas-update`.
+
+For ad-hoc work, such as `atlas clusters list`, use the official [MongoDB Atlas CLI](https://www.mongodb.com/docs/atlas/cli/current/). It has its own login, `atlas auth login`.
 
 <details>
 <summary><strong>MongoDB Atlas gotchas</strong></summary>

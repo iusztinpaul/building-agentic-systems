@@ -63,6 +63,8 @@ Process the pending documents into the memory:
 make memory-run-memory-pipeline
 ```
 
+To process only specific documents, add their ids, as in `DOC_IDS="<id>,<id2>"`.
+
 Embed the chunks that miss a vector:
 
 ```bash
@@ -74,6 +76,8 @@ Optionally, ingest the RSS feeds from `sources/listen.yaml`, the ones the nightl
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
+
+The pipeline splits the pending documents into 4 shards, processed in parallel. To change it, set `extraction.num_shards` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
 
 ## 3. Visualizing the memory
 
