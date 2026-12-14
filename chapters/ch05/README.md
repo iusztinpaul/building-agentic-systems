@@ -12,7 +12,7 @@ make memory-visualize-structure
 
 Expected outcome: the run ends with `Done. Flow completed successfully.`, the search prints the best matching chunks, and the structure of your memory opens in your browser.
 
-The first command embeds every document that isn't in the memory yet. If you ran the Chapter 3 backfill, that means ~10,000 of them, so first read [A light run](02_running_memory_pipeline.md#1-a-light-run).
+Duplicates are not ingested again. If you ran the Chapter 3 backfill, the first command also embeds its ~10,000 documents, which takes about 10 minutes on Tier 1.
 
 ## Give this to your agent
 

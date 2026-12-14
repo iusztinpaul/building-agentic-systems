@@ -2,13 +2,9 @@
 
 The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
+> **Note:** Duplicates are not ingested again. If you already ran the light run or the full backfill, the pipeline skips what is already in and processes only the rest. Thus, if you ran the Chapter 3 backfill but not the memory pipeline, the first run embeds all of its ~10,000 documents, which takes about 10 minutes on Tier 1.
+
 ## 1. A light run
-
-The memory pipeline processes **every document that isn't in the memory yet**, not only the ones from `SOURCE_FILE`. Thus, if you ran the backfill from Chapter 3, this run embeds all of its documents too. To keep it light, which we recommend on a free key, switch to a second user, whose memory starts empty. It prints `Set current user -> id=<user-id>`:
-
-```bash
-make memory-signup USER_IDENTIFIER=light@example.com
-```
 
 Run the whole pipeline (data → ingestion → indexing) over the 10 Substack articles from Chapter 2:
 
@@ -26,12 +22,6 @@ Done. Flow completed successfully.
 ```
 
 `embedded=0` is expected: the ingestion already embedded the chunks, and indexing only fills in the missing ones. On a free key, the run takes longer, and the logs show `429 Too Many Requests` errors, which the pipeline retries by itself.
-
-Switch back to your own user, which prints the same line:
-
-```bash
-make memory-set-current-user USER_IDENTIFIER=pauliusztin@decodingai.com
-```
 
 ## 2. Running the full offline pipeline
 
