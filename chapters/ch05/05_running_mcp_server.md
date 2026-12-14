@@ -1,16 +1,16 @@
 # Running the MCP server
 
-The guide for Chapter 5 on running the Tree MCP server locally and using it from Claude Code. It assumes the local stack from [Local setup](../../setup/README.md) is up and that you ran the memory pipeline from [Running the memory pipeline](02_running_memory_pipeline.md).
+The guide for running the Tree MCP server locally and using it from Claude Code, from Chapter 5. It assumes the local stack is up and that you went through [Running the memory pipeline](02_running_memory_pipeline.md).
 
 ## 1. Choose the environment and the user
 
-If you come from the cloud guides, switch back to the local environment. Otherwise, the local server connects to your production database:
+If you come from the cloud guides, switch back to the local environment. Otherwise, the local server connects to your production database. It prints `Env target: local (.env)`:
 
 ```bash
 make env-local
 ```
 
-The local server reads the user from `TREE_USER_IDENTIFIER` in `.env`. Set it to the email you signed up with in [Local setup](../../setup/README.md#first-checks):
+Check that `TREE_USER_IDENTIFIER` in `.env` is the email you signed up with in [Local setup](../../setup/README.md#first-checks):
 
 ```bash
 TREE_USER_IDENTIFIER=<your-email>
@@ -18,19 +18,32 @@ TREE_USER_IDENTIFIER=<your-email>
 
 ## 2. Connect Claude Code
 
-You don't have to start the server yourself. The repo-root [`.mcp.json`](../../.mcp.json) declares it as `tree-memory-local`, and Claude Code starts it over stdio, as a subprocess. Open Claude Code from the repository root:
+Open Claude Code from the repository root. It starts the server by itself, as declared in [`.mcp.json`](../../.mcp.json):
 
 ```bash
 claude
 ```
 
-Accept the project's MCP servers when asked, then run `/mcp`. `tree-memory-local` must show as connected. `tree-memory` is the deployed server, which fails to connect until you go through [Deploying the MCP server](07_deploying_mcp_server.md).
+Accept the project's MCP servers when asked, then run `/mcp`.
 
-To check that the server starts outside of Claude Code, run `make memory-serve-mcp` and stop it with `Ctrl+C`.
+Expected outcome: `tree-memory-local` shows as connected. `tree-memory` is the deployed server, which fails to connect until you go through [Deploying the MCP server](07_deploying_mcp_server.md).
+
+If `tree-memory-local` fails, start it outside of Claude Code to see the error. Stop it with `Ctrl+C`:
+
+```bash
+make memory-serve-mcp
+```
+
+Expected output, among the logs:
+
+```text
+MCP server ready (database=tree, ...)
+Starting MCP server 'Tree Memory' with transport 'stdio'
+```
 
 ## 3. Use the memory
 
-The [`tree-memory`](../../.agents/skills/tree-memory/SKILL.md) skill teaches the agent which memory tools to call and in what order. Call it with `/tree-memory`, followed by what you want. Paste these prompts one at a time:
+The [`tree-memory`](../../.agents/skills/tree-memory/SKILL.md) skill teaches the agent how to use the memory tools. Paste these prompts one at a time:
 
 Ingest a local file:
 
@@ -38,15 +51,13 @@ Ingest a local file:
 /tree-memory Using the tree-memory-local server, ingest the file data/notes/owning-your-context-layer.md
 ```
 
-The agent reports the file's `source_uri` and a `flow_run_id`, which means the ingestion started in the background. Follow it at http://127.0.0.1:4200/dashboard. The file becomes searchable only after that run finishes.
+Expected outcome: a `source_uri` and a `flow_run_id`. The ingestion runs in the background, and the file becomes searchable after its run finishes at http://127.0.0.1:4200/dashboard. If the file is already in the memory, the agent reports a duplicate and runs nothing.
 
-Ingest an article:
+Ingest an article, with the same outcome:
 
 ```text
 /tree-memory Using the tree-memory-local server, ingest https://www.anthropic.com/engineering/contextual-retrieval
 ```
-
-You get the same kind of answer. If the article is already in your memory, the agent says it's a duplicate and nothing runs.
 
 Search the memory:
 
@@ -54,7 +65,7 @@ Search the memory:
 /tree-memory Using the tree-memory-local server, what do I know about context layers?
 ```
 
-The agent answers in its own words, cites each claim as `[1]`, `[2]`, and ends with a list of references. The note you ingested above should be among them.
+Expected outcome: an answer with citations, such as `[1]`, and a list of references that includes the note you ingested.
 
 See how the memory is structured:
 
@@ -62,7 +73,7 @@ See how the memory is structured:
 /tree-memory Using the tree-memory-local server, show me the structure of my memory for "context engineering"
 ```
 
-An interactive graph opens in your browser, linking each matching document to its parent and child chunks.
+Expected outcome: an interactive graph opens in your browser, linking each matching document to its parent and child chunks.
 
 See the embedding map:
 
@@ -70,14 +81,11 @@ See the embedding map:
 /tree-memory Using the tree-memory-local server, show me the embedding map of my memory
 ```
 
-A 2D map opens in your browser, where every dot is a child chunk and every color is a cluster. The answer starts with a warning that some chunks don't have a 2D embedding: these are the ones you just ingested. They show up after the next `make memory-run-clustering-pipeline`.
+Expected outcome: a 2D map opens in your browser, where every dot is a child chunk and every color is a cluster. The answer also warns you that the chunks you just ingested aren't on the map. They show up after the next `make memory-run-clustering-pipeline`.
 
 ## 4. Store your Claude Code sessions
 
-The repo-root `.claude/settings.json` wires Claude Code's `SessionEnd` hook to [`apps/memory/scripts/hook_session_end.py`](../../apps/memory/scripts/hook_session_end.py). When a session ends, it stores the session's text in the memory through the local MCP server.
-
-- It skips transcripts under 200 words and never fails your session: it always exits 0.
-- To turn it off, set `"disableAllHooks": true` in `.claude/settings.local.json`.
+When a Claude Code session ends in this repository, a hook from `.claude/settings.json` stores its text in your local memory, if it has at least 200 words. To turn it off, set `"disableAllHooks": true` in `.claude/settings.local.json`.
 
 ## Next steps
 

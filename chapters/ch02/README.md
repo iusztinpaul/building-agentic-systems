@@ -12,7 +12,7 @@ make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 make memory-check-db
 ```
 
-[Running the data pipeline](01_running_data_pipeline.md) walks through what each command does.
+Expected outcome: the run ends with `Done. Flow completed successfully.`, and the last command prints `tree.documents: 214 docs`. [Running the data pipeline](01_running_data_pipeline.md) goes through it step by step.
 
 ## Give this to your agent
 

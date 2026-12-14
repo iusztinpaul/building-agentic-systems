@@ -1,83 +1,122 @@
 # Running the memory pipeline
 
-Guide on running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
+The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
 ## 1. A light run
 
-Run the whole pipeline (data → ingestion → indexing) over the light sources (the ~10 Substack articles from Chapter 2). It works on a free key too:
+The memory pipeline processes **every document that isn't in the memory yet**, not only the ones from `SOURCE_FILE`. Thus, if you ran the backfill from Chapter 3, this run embeds all of its documents too. To keep it light, which we recommend on a free key, switch to a second user, whose memory starts empty. It prints `Set current user -> id=<user-id>`:
 
 ```bash
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # skip if you signed up in Chapter 2; use YOUR OWN email
+make memory-signup USER_IDENTIFIER=light@example.com
+```
+
+Run the whole pipeline (data → ingestion → indexing) over the 10 Substack articles from Chapter 2:
+
+```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
 ```
 
-On a free key, expect it to be slow. Voyage will answer some requests with `429 Too Many Requests`, the HTTP error for going over the rate limit. The pipeline waits and retries automatically, so a `429` in the logs is not a failure.
+Expected output, at the end of the logs, after about 1 minute on Tier 1:
+
+```text
+data: shards=1 succeeded=1 failed=0 items_failed=0
+extraction: user_id=<user-id> shards=4 succeeded=4 failed=0
+indexing: user_id=<user-id> embedded=0
+Done. Flow completed successfully.
+```
+
+`embedded=0` is expected: the ingestion already embedded the chunks, and indexing only fills in the missing ones. On a free key, the run takes longer, and the logs show `429 Too Many Requests` errors, which the pipeline retries by itself.
+
+Switch back to your own user, which prints the same line:
+
+```bash
+make memory-set-current-user USER_IDENTIFIER=pauliusztin@decodingai.com
+```
 
 ## 2. Running the full offline pipeline
 
-We recommend [adding a payment method](01_setup_memory_pipeline.md#3-recommended-add-a-payment-method) before the full run.
-
-First, let's build the intuition by running the two phases one at a time. Process the documents from the warehouse into the memory:
-
-```bash
-make memory-run-memory-pipeline
-```
-
-Then index them:
-
-```bash
-make memory-run-indexing-pipeline
-```
-
-To process only specific documents, pass their ids: `make memory-run-memory-pipeline DOC_IDS="<id>[,<id2>]"`.
-
-Or run the whole offline pipeline end-to-end (data -> ingestion -> indexing) over the backfill sources:
+We recommend [adding a payment method](01_setup_memory_pipeline.md#3-recommended-add-a-payment-method) first. On Tier 1, the full run takes about 10 minutes:
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```
 
-The Make command triggers the same coordinator-worker pattern implemented with Prefect that we explained in detail in Chapter 2. Each shard processes N documents independently in parallel (`extraction.num_shards` in the YAML). This time the logic is ten times simpler, as each source is normalized to the same document structure. Thus, we have only one unified workflow.
+Expected output, at the end of the logs:
 
-Optionally, run it over the listen sources too (the RSS feeds the nightly cron polls):
+```text
+data: shards=5 succeeded=5 failed=0 items_failed=0
+extraction: user_id=<user-id> shards=4 succeeded=4 failed=0
+indexing: user_id=<user-id> embedded=0
+Done. Flow completed successfully.
+```
+
+Check that the memory landed:
+
+```bash
+make memory-check-db
+```
+
+Expected output, where `tree.memory` holds the documents, the parent chunks, and the child chunks:
+
+```text
+tree.documents: 10230 docs
+tree.memory: 35371 docs
+```
+
+Your numbers will differ a little, depending on what you ingested.
+
+You can also run the two memory phases one at a time. They skip what is already done, so now both finish in seconds, with `shards=0` and `embedded=0`.
+
+Process the pending documents into the memory:
+
+```bash
+make memory-run-memory-pipeline
+```
+
+Embed the chunks that miss a vector:
+
+```bash
+make memory-run-indexing-pipeline
+```
+
+Optionally, ingest the RSS feeds from `sources/listen.yaml`, the ones the nightly schedule polls once you [turn it on](../ch03/01_offline_pipeline.md). It ends with `Done. Flow completed successfully.`:
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
 
-Once the nightly schedule is on, you don't have to run `listen.yaml` by hand: the scheduled offline pipeline loads it every night at 3 AM UTC and carries it through ingestion, indexing, and clustering. The repository ships with that schedule **paused**, so it never runs (or spends tokens) until you opt in. To turn it on, set `prefect.offline_cron_active: true` in [apps/memory/src/tree/config/default.yaml](../../apps/memory/src/tree/config/default.yaml) and deploy again (a push to `main`, or `make memory-deploy-prefect-setup-up`).
-
-To confirm the memory landed, run `make memory-check-db`.
-
 ## 3. Visualizing the memory
 
-The best way to see the results of the ingestion is by visualizing all the clustered embeddings projected into a 2D space. First, we need to cluster the data:
+Cluster the embeddings, which takes 2 to 3 minutes:
 
 ```bash
 make memory-run-clustering-pipeline
 ```
 
-Next, to visualize it:
+Expected output, at the end of the logs:
+
+```text
+clustering: user_id=<user-id> run_id=eb56168d-... clusters=189 clustered=9181 noise=6128
+Done. Flow completed successfully.
+```
+
+Open the embedding map in your browser:
 
 ```bash
 make memory-visualize-embeddings
 ```
 
-This will pop up an interactive visualization in your browser, like the one in Figure 5.8:
-
 ![Figure 5.8 The embedding space after the offline run. Every dot is a child chunk. Every color is a cluster, while gray is noise.](assets/5_2_1_embedding_space.png)
 
-Once you run the clustering pipeline, all the clusters are cached within MongoDB. Plus, once you turn on the nightly schedule (`prefect.offline_cron_active: true`), the scheduled offline pipeline recomputes them each night automatically. Note that you can view the embeddings without clustering them, but this makes looking at them so much easier!
+The map shows only the chunks from the latest clustering run, so run the clustering again after you ingest more. It needs at least 15 chunks.
 
-The map only reads the latest clustering run, so chunks ingested after it are left off until the next one. Also, clustering is skipped when you have fewer than 15 embedded chunks (`memory.clustering.hdbscan.min_cluster_size`).
-
-To see how the memory is organized instead (each document, its parent chunks, and their child chunks), render the structure view.
+Open the structure of the memory, which links each document to its parent and child chunks:
 
 ```bash
 make memory-visualize-structure
 ```
 
-Add `QUERY` to narrow it to the results of a search:
+Narrow it to the results of a search:
 
 ```bash
 make memory-visualize-structure QUERY="How does memory for AI agents work?"
@@ -85,23 +124,25 @@ make memory-visualize-structure QUERY="How does memory for AI agents work?"
 
 ![The structure view narrowed to the query "How does memory for AI agents work?": the matching documents, their parent chunks, and the child chunks that hit.](assets/5_2_1_memory_structure.png)
 
+Each command also prints the path of the HTML file it opens, such as `Wrote .../apps/memory/.tree/graphs/structure-20261214-205718.html`.
+
 ## 4. Querying the memory
 
-To search the memory from the CLI, which prints the ranked parent chunks as text:
+Search the memory from the CLI:
 
 ```bash
 make memory-search QUERY="AI agents"
 ```
 
-It prints one block per parent chunk, best match first:
+Expected output, with one block per parent chunk, best match first:
 
-```
-[<score>] <document title> — <heading> > <subheading>
-    <the first 300 characters of the parent chunk>
-    matched children: <number of child chunks that matched>
+```text
+[0.029] Generative to Agentic AI: Survey, Conceptualization, and Challenges
+    Agentic AI builds upon Generative AI (GenAI). It constitutes the next major step in the evolution of AI ...
+    matched children: 2
 ```
 
-The score comes from fusing the vector and text rankings, so it only orders the results. Even the best match scores around `0.03`.
+The score only orders the results. Even the best match scores around `0.03`. If you get `Search unavailable` right after restarting the local stack, the search engine is still syncing, so try again in a minute.
 
 ## Next steps
 

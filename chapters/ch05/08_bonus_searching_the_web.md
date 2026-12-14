@@ -1,8 +1,6 @@
 # Searching and scraping the web from the CLI
 
-Bonus guide for Chapter 5 on running the MCP server's two web tools, `search_web` and `scrape_web`, from the terminal.
-
-They need `BRIGHTDATA_API_KEY`, plus `BRIGHTDATA_SERP_ZONE` for search and `BRIGHTDATA_UNLOCKER_ZONE` for scraping. [Offline batch processing](../ch03/01_offline_pipeline.md#running-the-backfill) shows how to create both zones.
+Bonus guide for Chapter 5 on running the MCP server's two web tools, `search_web` and `scrape_web`, from the terminal. They need the Bright Data key and zones from [Offline batch processing](../ch03/01_offline_pipeline.md#running-the-backfill).
 
 Search the web:
 
@@ -10,16 +8,23 @@ Search the web:
 make memory-search-web QUERY="MongoDB Atlas vector search" NUM_RESULTS=5
 ```
 
-Search the web and store the top 2 pages as documents:
+Expected output, followed by the same results as JSON:
 
-```bash
-make memory-search-web QUERY="MongoDB Atlas vector search" INGEST=true INGEST_TOP_K=2
+```text
+Got 5 result(s) for query='MongoDB Atlas vector search':
+[1] MongoDB Vector Search — https://www.mongodb.com/products/platform/atlas-vector-search
 ```
 
-Stored pages become searchable only after you run `make memory-run-memory-pipeline` and `make memory-run-indexing-pipeline`.
-
-Scrape specific pages, without storing them:
+Scrape specific pages:
 
 ```bash
 make memory-scrape-web URLS="https://example.com,https://www.iana.org/help/example-domains"
+```
+
+Expected outcome: a JSON with one entry per page, each with `"success": true` and the page's text under `content`.
+
+Neither command stores anything. To add a page to your memory, run the online pipeline on its URL, which ends with `Done. Flow completed successfully.`:
+
+```bash
+make memory-run-pipeline MODE=online SOURCE="https://www.mongodb.com/docs/vector-search/"
 ```

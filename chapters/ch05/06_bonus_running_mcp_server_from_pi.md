@@ -4,38 +4,37 @@ Bonus guide for Chapter 5 on using the memory from [Pi](https://pi.dev), an open
 
 ## 1. Install Pi
 
-On macOS or Linux:
+On macOS or Linux. For other systems, see the [Pi quickstart](https://pi.dev/docs/latest/quickstart):
 
 ```bash
 curl -fsSL https://pi.dev/install.sh | sh
 ```
 
-For other systems, see the [Pi quickstart](https://pi.dev/docs/latest/quickstart). Then, start Pi from the repository root:
+Start it from the repository root:
 
 ```bash
 pi
 ```
 
-Trust the project when asked: Pi reads the project's MCP servers and skills only after that. On the first run, type `/login` to choose a model provider.
+Trust the project when asked, as Pi ignores its MCP servers and skills otherwise. On the first run, type `/login` to choose a model provider.
 
-## 2. Connect the MCP server
+## 2. Check the MCP server
 
-Pi reads its servers from [`.pi/mcp.json`](../../.pi/mcp.json), not from `.mcp.json`. It declares the same two servers:
+Type `/mcp` within Pi.
 
-- `tree-memory-local` runs on your machine, so it works right away.
-- `tree-memory` connects to the server you deploy in [Deploying the MCP server](07_deploying_mcp_server.md). It fails to connect until then.
-
-Type `/mcp` within Pi to check that `tree-memory-local` is connected.
+Expected outcome: `tree-memory-local` shows as connected. `tree-memory` fails to connect until you go through [Deploying the MCP server](07_deploying_mcp_server.md). Both are declared in [`.pi/mcp.json`](../../.pi/mcp.json).
 
 ## 3. Use the memory
 
-Pi loads the same [`tree-memory`](../../.agents/skills/tree-memory/SKILL.md) skill as Claude Code, but you call it with `/skill:tree-memory`:
+Pi loads the same skill as Claude Code, but you call it with `/skill:tree-memory`:
 
 ```text
 /skill:tree-memory Using the tree-memory-local server, what do I know about context layers?
 ```
 
-The other prompts from [Running the MCP server](05_running_mcp_server.md#3-use-the-memory) work the same way. Just replace `/tree-memory` with `/skill:tree-memory`.
+Expected outcome: an answer with citations and a list of references.
+
+The other prompts from [Running the MCP server](05_running_mcp_server.md#3-use-the-memory) work the same way.
 
 ## Next steps
 

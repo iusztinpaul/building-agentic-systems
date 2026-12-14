@@ -6,11 +6,13 @@ Run the offline pipeline as a backfill over the full source set, then ingest one
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
-make memory-run-data-pipeline MODE=online SOURCE="https://example.com/some-post"
+make memory-run-data-pipeline MODE=online SOURCE="https://www.anthropic.com/engineering/building-effective-agents"
 make memory-check-db
 ```
 
-[Offline batch processing](01_offline_pipeline.md) covers the API keys the backfill needs. The two deployment guides move the same pipeline to the cloud.
+Expected outcome: both runs end with `Done. Flow completed successfully.`, and `tree.documents` grows to about 10,000.
+
+[Offline batch processing](01_offline_pipeline.md) covers the Bright Data keys both commands need. The two deployment guides move the same pipeline to the cloud.
 
 ## Give this to your agent
 

@@ -1,6 +1,6 @@
 # Local setup
 
-The standard local setup for the repository: install the tools, configure the environment, start the local Docker infrastructure, and run the first checks. Every other guide assumes you went through it once.
+Install the tools, configure the environment, start the local Docker stack, and run the first checks. Every other guide assumes you went through this once.
 
 ## Prerequisites
 
@@ -9,86 +9,150 @@ The standard local setup for the repository: install the tools, configure the en
 - [Python 3.14+](https://www.python.org/) and [uv](https://docs.astral.sh/uv/)
 - [Docker](https://www.docker.com/) and Docker Compose
 - [GNU Make](https://www.gnu.org/software/make/)
-- [direnv](https://direnv.net/), to export the active environment into every shell inside the repo
+- [direnv](https://direnv.net/), to export the active environment into every shell inside the repo. Add its [hook](https://direnv.net/docs/hook.html) to your shell, e.g. `echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc`
 
 **Optional**
 
-- [mongosh CLI](https://www.mongodb.com/try/download/shell), coupled with a coding agent like Claude Code or Codex, or the [MongoDB Compass GUI](https://www.mongodb.com/try/download/compass), to inspect the data manually.
-
-- [Bun](https://bun.sh/) ≥ 1.1 and a [Google AI API key](https://aistudio.google.com/apikey) (`GOOGLE_API_KEY`), to run the harness. [ripgrep](https://github.com/BurntSushi/ripgrep) enables its `grep` tool.
+- [mongosh CLI](https://www.mongodb.com/try/download/shell) or the [MongoDB Compass GUI](https://www.mongodb.com/try/download/compass), to inspect the data
+- [Bun](https://bun.sh/) ≥ 1.1 and a [Google AI API key](https://aistudio.google.com/apikey) (`GOOGLE_API_KEY`), to run the harness. [ripgrep](https://github.com/BurntSushi/ripgrep) enables its `grep` tool
 
 Later guides introduce the other API keys when they need them. `.env.example` documents every variable.
 
 ## Installation
 
-First, [fork the repository](https://github.com/iusztinpaul/building-agentic-systems/fork) under your own GitHub account. When you deploy to the cloud in later chapters, Prefect pulls the code from your fork. Then, clone it. All commands run from the repository root.
+[Fork the repository](https://github.com/iusztinpaul/building-agentic-systems/fork) under your own GitHub account, as Prefect Cloud pulls the code from your fork in later chapters. Then, clone it:
 
 ```bash
 git clone https://github.com/<your-username>/building-agentic-systems.git && cd building-agentic-systems
-cp .env.example .env   # the defaults already point at the local Docker stack
-make memory-build      # builds the memory app (Python deps via uv)
-direnv allow           # once, and again whenever .envrc changes
-make harness-install   # optional: builds the harness (TypeScript deps via Bun)
 ```
 
-`direnv` only works after you add its [hook](https://direnv.net/docs/hook.html) to your shell, e.g. `echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc`.
+Run all the commands, from all the guides, from the repository root.
+
+Create your `.env` file. Its defaults already point at the local Docker stack:
+
+```bash
+cp .env.example .env
+```
+
+Let direnv load it, which prints `direnv: loading ...`. Run it again whenever `.envrc` changes:
+
+```bash
+direnv allow
+```
+
+Install the memory app. It ends with the list of installed Python packages:
+
+```bash
+make memory-build
+```
+
+Optionally, install the harness. It ends with `<n> packages installed`:
+
+```bash
+make harness-install
+```
 
 ## Starting the local infrastructure
 
-Point the environment to the local infrastructure and start it:
+Point the environment to the local infrastructure:
 
 ```bash
 make env-local
-make env-status   # must print the local target (.env)
+```
+
+Expected output:
+
+```text
+Env target: local (.env)
+```
+
+Start it. The first run takes about 5 minutes, as it builds the worker's image:
+
+```bash
 make local-start
 ```
 
+Expected outcome: `docker ps` lists four running containers: `tree-mongodb`, `tree-mongot`, `tree-prefect-server`, and `tree-prefect-worker`.
+
 ## The local stack behind `make local-start`
 
-The whole local stack is baked into a single [docker-compose.yml](../docker-compose.yml) found at the repository root. Within it we have 5 services powered as different Docker images:
+[docker-compose.yml](../docker-compose.yml) defines five services:
 
-1. **mongodb** is the MongoDB document warehouse, a single-node replica set on port 27017, with a named volume so documents survive restarts.
-2. **mongodb-init** is a one-shot container that after the replica set is online it creates the admin user, and exits.
-3. **mongot** is MongoDB's search engine that provides the vector index, running along with the database. We will use it within the memory layer to index our data.
-4. **prefect-server** is the Prefect control plane. It exposes the dashboard on port 4200 (accessible at http://127.0.0.1:4200/dashboard). It only orchestrates, it never executes the actual pipeline code.
-5. **prefect-worker** is the executor, built by us as a new Docker image within [apps/memory/docker/Dockerfile](../apps/memory/docker/Dockerfile) that inherits from `python:3.14-slim`, installs our memory app within it via `uv`, and then kicks off with `uv run python -m tree.orchestrator` which serves all the Prefect deployments via the `serve()` Prefect function (explained in [Deploying Prefect](../chapters/ch03/03_deploying_prefect.md#serving-the-prefect-deployments)).
+| Service | Role |
+| :-- | :-- |
+| `mongodb` | The database, on port 27017. Its data survives restarts |
+| `mongodb-init` | Creates the admin user, then exits |
+| `mongot` | MongoDB's search engine, behind the text and vector indexes |
+| `prefect-server` | Orchestrates the pipelines. Its dashboard is at http://127.0.0.1:4200/dashboard |
+| `prefect-worker` | Runs the pipelines |
 
-You can kick off the entire local infrastructure by running `make local-start`, which will call Docker Compose to do the heavy lifting. Running this will kick off the Prefect deployments within the `prefect-worker` Docker container. In case you want to run it directly locally, to avoid rebuilding the Docker image, you can also start the Prefect worker by running `make memory-serve-workflows`, which will run `uv run python -m tree.orchestrator` directly on the host. When doing so, just make sure to turn off the `prefect-worker` Docker container by commenting it out within the `docker-compose.yml` file or manually shutting it down.
-
-Any key from [apps/memory/src/tree/config/default.yaml](../apps/memory/src/tree/config/default.yaml) can be overridden through a `TREE_<SECTION>__<KEY>` environment variable, such as `TREE_MEMORY__MODE=graphrag`. Set it where the worker runs, not where you type `make`: a `make memory-run-*` command only dispatches the run. Thus, export it in the shell running `make memory-serve-workflows` and restart it.
-
-The `prefect-worker` image contains a copy of the code and of `default.yaml`. After you change either of them, rebuild it:
+The `prefect-worker` image contains a copy of the code, of `sources/`, and of [`default.yaml`](../apps/memory/src/tree/config/default.yaml). After you change any of them, rebuild it, which ends with `Container tree-prefect-worker Started`:
 
 ```bash
 docker compose up -d --build prefect-worker
 ```
 
-To stop everything, run `make local-stop`.
+After you change only `.env`, recreate the containers. `docker ps` must list all four again:
+
+```bash
+make local-restart
+```
+
+To run the worker on your machine instead, without rebuilding the image, stop the container with `docker compose stop prefect-worker` and run `make memory-serve-workflows`. It keeps running in that terminal.
+
+You can override any key from `default.yaml` with a `TREE_<SECTION>__<KEY>` environment variable, such as `TREE_MEMORY__MODE=graphrag`. Set it where the worker runs: `make memory-run-*` commands only dispatch the run.
+
+To stop everything, while keeping the data. `docker ps` must list no `tree-*` containers:
+
+```bash
+make local-stop
+```
 
 ## First checks
 
-**1. The database is reachable.** `make memory-check-db` connects with the credentials from `.env` and lists the document count of every collection. It exits non-zero on failure.
+**1. The database is reachable.**
 
 ```bash
 make memory-check-db
 ```
 
-**2. The Prefect dashboard is up.** Open http://127.0.0.1:4200/dashboard. The Deployments tab lists the deployments served by the `prefect-worker` container.
+Expected output, as the database is still empty:
 
-**3. Your user exists.** Every document is tenant-scoped, so the pipelines need a user. `signup` is idempotent and makes the new user the current one.
-
-```bash
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com   # use YOUR OWN email
-make memory-whoami                                              # prints the current user (id, identifier, name)
+```text
+Checking MongoDB connectivity: mongodb://localhost:27017 (user=tree)
+Ping OK.
+Databases: admin, config, local
+Database 'tree' has no collections.
 ```
 
-Set `TREE_USER_IDENTIFIER` in `.env` to the same email: the local MCP server (used by the harness and Claude Code) resolves the user from it.
+**2. The Prefect dashboard is up.** Open http://127.0.0.1:4200/dashboard. The **Deployments** tab must list `data-etl-worker`, `memory-extract-etl-worker`, `offline-pipeline`, and `online-pipeline`.
 
-Already signed up? Point the current user at an existing one with `make memory-set-current-user USER_IDENTIFIER=<email>` (or `USER_ID=<oid>`). Every `make memory-*` command runs as the current user. Pass `USER_IDENTIFIER=<email>` or `USER_ID=<oid>` to run one command as someone else.
+**3. Your user exists.** Every document belongs to a user. Sign up with **your own email**:
+
+```bash
+make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+```
+
+Expected output:
+
+```text
+Created user identifier=pauliusztin@decodingai.com id=<user-id>
+Set current user -> id=<user-id>
+```
+
+Set `TREE_USER_IDENTIFIER` in `.env` to the same email, as the local MCP server reads the user from it.
+
+Every `make memory-*` command runs as the current user. Print it (id, identifier, name):
+
+```bash
+make memory-whoami
+```
+
+To switch to another existing user, run `make memory-set-current-user USER_IDENTIFIER=<email>`.
 
 **4. You can inspect the data.** Connect mongosh or MongoDB Compass with this connection string:
 
-```
+```text
 mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 ```
 
@@ -96,13 +160,23 @@ mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 
 ## QA and tests
 
-Run them against the local environment (`make env-local`):
+Run them only on the local environment (`make env-local`).
+
+List every command. `make memory-help` and `make harness-help` list the ones of each app:
 
 ```bash
-make help           # lists all root targets
-make memory-help    # lists the memory app's targets
-make harness-help   # lists the harness's targets
-make tests          # unit suites of both apps; the harness half needs make harness-install first
+make help
+```
+
+Run the unit tests of both apps, in about 2 minutes. Both suites must end with no failures:
+
+```bash
+make tests
+```
+
+Run the format and lint checks. Every check must print `Passed` or `Skipped`:
+
+```bash
 make format-check && make lint-check && make pre-commit
 ```
 

@@ -1,48 +1,59 @@
 # Running the data pipeline
 
-The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes the local stack from [Local setup](../../setup/README.md) is up.
+The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes you went through [Local setup](../../setup/README.md).
 
-Before going through the code, let's run the whole data pipeline once to build up the intuition. `sources/light.yaml` is a light config containing only ~10 Substack articles, with plain GET requests, no API keys, so the first run needs nothing beyond a simple Docker setup.
+Let's run the whole data pipeline once, to build up the intuition before going through the code. `sources/light.yaml` contains 10 Substack articles and needs no API keys.
 
-Run all the commands from the repository root.
-
-Point the environment to the local Docker infrastructure:
+Point the environment to the local Docker stack, which prints `Env target: local (.env)`:
 
 ```bash
 make env-local
 ```
 
-Start it. This brings up MongoDB, the Prefect server, and a worker that serves all the pipelines:
+Start it, if it's not already running. `docker ps` must list four `tree-*` containers:
 
 ```bash
 make local-start
 ```
 
-Create your user, as every document belongs to one. Use **your own email**:
+Create your user, if you haven't during the local setup. Use **your own email**. It prints `Set current user -> id=<user-id>`:
 
 ```bash
 make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
 ```
 
-Run the pipeline:
+Run the pipeline, which takes about 1 minute:
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 ```
 
-We kick off the offline pipeline that runs the coordinator, which groups the ten Substack articles from `sources/light.yaml` into one shard running on one worker that ingests all of them as `Document` instances into the `documents` MongoDB collection.
+Expected output, at the end of the logs:
 
-Within Prefect's dashboard, Runs tab, accessible at http://127.0.0.1:4200/dashboard, as shown in Figure 2.10, you can clearly see the order in which the flow runs are executed (bottom to top). The offline pipeline, coordinator, and worker deployments are generic layers that dispatch to whichever specialized ETL each shard needs. In this case, only the Substack ETL. If, among the sources, we had a YouTube link, we would have two specialized ETLs on top of the coordinator and worker: Substack and YouTube.
+```text
+data: shards=1 succeeded=1 failed=0 items_failed=0
+Done. Flow completed successfully.
+```
+
+Check what landed in the database:
+
+```bash
+make memory-check-db
+```
+
+Expected output, among the other collections:
+
+```text
+tree.documents: 214 docs
+```
+
+You get 214 documents instead of 10 because the pipeline also stores the references found within the articles, as `latent` documents.
+
+To see the order in which the flows ran (bottom to top), open the **Runs** tab from http://127.0.0.1:4200/dashboard:
 
 ![Figure 2.10 The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 
-On the database side, for a quick check, you can run `make memory-check-db`, which checks your connectivity and lists the number of documents in all your collections, such as `tree.documents: 214 docs`. Having 214 documents, instead of 10, makes sense because of the latent type ingesting references found within the Substack articles.
-
-Still, for future steps, we recommend using either their [mongosh CLI](https://www.mongodb.com/try/download/shell) coupled with a coding agent like Claude Code or Codex or their [MongoDB Compass GUI](https://www.mongodb.com/try/download/compass) when manually inspecting the data. You can connect to the database using this connection string:
-
-```
-mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
-```
+To look at the documents themselves, connect mongosh or MongoDB Compass as shown in [Local setup](../../setup/README.md#first-checks).
 
 ## Next steps
 
