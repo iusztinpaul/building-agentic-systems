@@ -13,11 +13,18 @@ make memory-deploy-model-test MODEL=LiquidAI/LFM2.5-350M
 
 ## 2. Switch the memory from Gemini to Modal
 
-Set `models.llm` in `default.yaml`, so every LLM call of the memory goes to your server:
+Set `models.llm` in `default.yaml`, so every LLM call of the memory goes to your server. Only the `graphrag` mode calls an LLM, as shown in [Switching memory modes](../ch09/01_switching_memory_modes.md):
 
 ```yaml
 models:
   llm: {provider: modal, model: LiquidAI/LFM2.5-350M}
+```
+
+The Prefect worker has to load the new config and reach Modal through your CLI login. Thus, stop the Docker worker and serve the deployments from your machine:
+
+```bash
+docker compose stop prefect-worker
+make memory-serve-workflows
 ```
 
 ## 3. Stop it

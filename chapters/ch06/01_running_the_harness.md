@@ -31,7 +31,7 @@ In the REPL, tools that write ask first: `[y]` allows the call once, `[a]` allow
 
 ## 4. Memory tools
 
-At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the `tree-memory` MCP server, so the memory tools are available from the first prompt. [Running the MCP server](../ch05/05_running_mcp_server.md) covers the server itself.
+At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the local MCP server, `tree-memory-local`, so the memory tools are available from the first prompt. It skips the deployed `tree-memory`, as it supports only local servers. [Running the MCP server](../ch05/05_running_mcp_server.md) covers the server itself.
 
 ## 5. Sessions
 

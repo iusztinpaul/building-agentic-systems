@@ -11,23 +11,72 @@ The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It ass
 
 ## 2. Switch
 
-There is no migration between modes. Switching resets the memory and ingests everything again, for all users:
+There is no migration between modes. Switching resets the memory and ingests everything again, for all users.
+
+The extraction runs on Gemini, so it needs a `GOOGLE_API_KEY`. Set the key and the mode in `.env`, where the pipelines and the local MCP server both read them:
 
 ```bash
-export TREE_MEMORY__MODE=graphrag     # or set memory.mode in default.yaml
-make memory-reset-mode                # dry run: prints the target, the mode, and the row counts
-make memory-reset-mode CONFIRM=yes    # drops `memory` and `memory_clusters`, keeps `documents` and `users`
-make memory-serve-workflows &         # serves the pipelines in this mode
-make memory-run-pipeline              # every document is pending again
+GOOGLE_API_KEY=your-google-api-key
+TREE_MEMORY__MODE=graphrag
 ```
+
+Restart the local stack, so the worker picks them up:
+
+```bash
+make env-local
+make local-restart
+```
+
+Dry run the reset, which prints the target, the mode, and the row counts:
+
+```bash
+make memory-reset-mode
+```
+
+Drop `memory` and `memory_clusters`. It keeps `documents` and `users`:
+
+```bash
+make memory-reset-mode CONFIRM=yes
+```
+
+Build the memory again from the documents you already have:
+
+```bash
+make memory-run-memory-pipeline
+```
+
+It warns that `TREE_MEMORY__MODE` is ignored in your shell. That's expected, as the worker has its own copy from `.env`.
 
 > **Gotcha.** `CONFIRM=yes` drops on whichever environment is active, production included. Read the dry run's `env target:` line first.
 
 ## 3. Check
 
-Search the memory as before. In `graphrag`, the MCP server also registers the graph tools:
+Search the memory as before:
 
 ```bash
 make memory-search QUERY="AI agents"
+```
+
+See the entities and their relationships:
+
+```bash
 make memory-visualize-structure
+```
+
+In `graphrag`, the MCP server also registers the graph tools. Restart your client, such as Claude Code or the harness, to get them.
+
+## 4. Clean up duplicates
+
+The same person or project can end up as two entities. Dream consolidation looks for such pairs across the whole memory. It runs every night at 4 AM UTC, or on demand:
+
+```bash
+make memory-run-dream-consolidation
+```
+
+It ships with `dream.dry_run: true` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), so it only reports what it would change. To apply the changes, set it to `false` and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
+
+The pairs the pipeline isn't sure about wait for your review. Go through them one by one, with the user id printed by `make memory-whoami`:
+
+```bash
+uv --directory apps/memory run python scripts/review_duplicates.py --user-id <user-id>
 ```

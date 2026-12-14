@@ -107,7 +107,7 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 - `sources/`: the data-ingestion source files.
 - `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).
 - `docker-compose.yml`: spins up MongoDB + mongot + Prefect server + a Prefect worker.
-- `.mcp.json`: declares the `tree-memory` MCP server so the harness (and any other MCP client) can spawn it.
+- `.mcp.json`: declares the MCP servers: `tree-memory-local`, which the harness and Claude Code start on your machine, and `tree-memory`, the one you deploy.
 - `.env`: shared secrets and infra settings (see `.env.example`).
 - `Makefile`: thin root that delegates per-app (`make memory-<t>` / `make harness-<t>`) and owns infra + aggregate targets.
 

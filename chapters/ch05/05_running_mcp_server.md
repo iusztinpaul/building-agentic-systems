@@ -2,7 +2,13 @@
 
 The guide for Chapter 5 on running the Tree MCP server locally and using it from Claude Code. It assumes the local stack from [Local setup](../../setup/README.md) is up and that you ran the memory pipeline from [Running the memory pipeline](02_running_memory_pipeline.md).
 
-## 1. Choose the user
+## 1. Choose the environment and the user
+
+If you come from the cloud guides, switch back to the local environment. Otherwise, the local server connects to your production database:
+
+```bash
+make env-local
+```
 
 The local server reads the user from `TREE_USER_IDENTIFIER` in `.env`. Set it to the email you signed up with in [Local setup](../../setup/README.md#first-checks):
 

@@ -2,13 +2,13 @@
 
 ## Quick start
 
-Rebuild your memory in `graphrag` mode. It drops and rebuilds the memory of every user on the active environment, so check `make env-status` first.
+Rebuild your memory in `graphrag` mode. First, set `GOOGLE_API_KEY` and `TREE_MEMORY__MODE=graphrag` in `.env`. It drops and rebuilds the memory of every user on the active environment.
 
 ```bash
-export TREE_MEMORY__MODE=graphrag
+make env-local
+make local-restart
 make memory-reset-mode CONFIRM=yes
-make memory-serve-workflows &
-make memory-run-pipeline
+make memory-run-memory-pipeline
 ```
 
 ## Guides
@@ -25,8 +25,8 @@ make memory-run-pipeline
 The guides give the arguments each target needs.
 
 - `make memory-reset-mode`
-- `make memory-serve-workflows`
-- `make memory-run-pipeline`
+- `make memory-run-memory-pipeline`
+- `make memory-run-dream-consolidation`
 
 ## Resources
 
