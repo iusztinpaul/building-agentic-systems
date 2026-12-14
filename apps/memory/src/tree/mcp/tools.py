@@ -49,9 +49,6 @@ from tree.data.online_pipeline import (
     FileSource,
     UrlSource,
 )
-from tree.data.web.web_pipeline import (
-    trigger_url_batch_ingest as _trigger_url_batch_ingest,
-)
 from tree.data.web.web_scrape import (
     DEFAULT_MAX_CHARS as _SCRAPE_DEFAULT_MAX_CHARS,
 )
@@ -92,6 +89,7 @@ from tree.memory.visualize.embeddings import (
 )
 from tree.memory.visualize.graph import to_graph_payload
 from tree.models.exceptions import ModelError
+from tree.offline import trigger_url_batch_ingest as _trigger_url_batch_ingest
 from tree.online import dispatch_online_pipeline
 from tree.observability import (
     track,
@@ -918,8 +916,9 @@ async def search_web(
         country: Optional 2-letter ISO country code for geo-targeting (e.g. "us").
         language: Optional language, mapped to Bing's `setLang` (e.g. "en" or
             "en-US").
-        ingest: If true, fire-and-forget the `ingest-web-url-batch-etl`
-            Prefect deployment with the selected URLs. Default false.
+        ingest: If true, submit ONE `offline-pipeline` run that stores the
+            selected pages. They are NOT searchable until the memory pipeline
+            processes them. Default false.
         ingest_top_k: When `ingest=true`, ingest only the first K URLs from
             the SERP results. Ignored if `ingest_urls` is provided.
         ingest_urls: When `ingest=true`, ingest exactly these URLs (overrides
@@ -1011,7 +1010,7 @@ async def _build_ingest_block(
     *,
     user_id: PydanticObjectId,
 ) -> dict[str, Any]:
-    """Select URLs and trigger the batch ingest deployment. Always returns a dict."""
+    """Select URLs and submit the batch ingest run. Always returns a dict."""
 
     if ingest_urls is not None:
         selected: list[str] = list(ingest_urls)
@@ -1032,11 +1031,11 @@ async def _build_ingest_block(
     try:
         trigger = await _trigger_url_batch_ingest(selected, user_id)
     except Exception as exc:  # noqa: BLE001 — best-effort: never propagate.
-        logger.warning("Failed to trigger ingest-web-url-batch-etl: %s", exc)
+        logger.warning("Failed to submit the web ingest run: %r", exc)
         return {
             "triggered": False,
             "urls": selected,
-            "error": str(exc),
+            "error": str(exc) or type(exc).__name__,
         }
 
     return {

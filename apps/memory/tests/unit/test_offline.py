@@ -31,10 +31,17 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from beanie import PydanticObjectId
 from prefect.client.schemas.objects import State, StateType
+from prefect.exceptions import ObjectNotFound
+from prefect.settings import PREFECT_API_URL, PREFECT_UI_URL, temporary_settings
 
 from tree.flow_runs import PartialIngestError
 from tree.memory.pipeline import ClusteringStats
-from tree.offline import dispatch_offline_pipeline, offline_pipeline
+from tree.offline import (
+    dispatch_offline_pipeline,
+    offline_pipeline,
+    trigger_url_batch_ingest,
+)
+from tree.orchestrator import deployment_full_names
 
 _USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
 _OTHER_USER_ID = PydanticObjectId("507f1f77bcf86cd799439012")
@@ -1055,3 +1062,77 @@ class TestDispatchOfflineIngest:
         # Dispatch is fire-and-forget, so edge validation is the ONLY way the
         # caller sees this synchronously — it must precede run_deployment.
         mock_run.assert_not_awaited()
+
+
+class TestTriggerUrlBatchIngest:
+    """``search_web``'s ingest path: ONE data-only ``offline-pipeline`` run."""
+
+    @pytest.fixture
+    def mock_run_deployment(self, mocker) -> AsyncMock:
+        """Stub the Prefect submission boundary."""
+
+        return mocker.patch(
+            "tree.offline.run_deployment",
+            new_callable=AsyncMock,
+            return_value=_flow_run(),
+        )
+
+    async def test_targets_a_registered_deployment(self, mock_run_deployment) -> None:
+        await trigger_url_batch_ingest(["https://a.example/post"], _USER_ID)
+
+        (deployment_name,) = mock_run_deployment.await_args.args
+        assert deployment_name in deployment_full_names()
+
+    async def test_submits_the_urls_for_the_user_with_the_data_phase_only(
+        self, mock_run_deployment
+    ) -> None:
+        await trigger_url_batch_ingest(
+            ["https://a.example/post?x=1", "https://youtu.be/abc"], _USER_ID
+        )
+
+        mock_run_deployment.assert_awaited_once()
+        parameters = mock_run_deployment.await_args.kwargs["parameters"]
+        assert parameters["user_id"] == str(_USER_ID)
+        assert [(s["uri"], s["type"]) for s in parameters["sources"]] == [
+            ("https://a.example/post?x=1", "web"),
+            ("https://youtu.be/abc", "youtube_video"),
+        ]
+        assert parameters["run_data"] is True
+        assert parameters["run_extraction"] is False
+        assert parameters["run_indexing"] is False
+        assert parameters["run_clustering"] is False
+
+    async def test_returns_the_run_id_and_its_ui_link(
+        self, mock_run_deployment
+    ) -> None:
+        run_id = "0d9c3c1e-6d0f-4c39-9d7f-0b6c1f2a3b4c"
+        mock_run_deployment.return_value = _flow_run(run_id)
+
+        with temporary_settings(
+            {
+                PREFECT_API_URL: "http://127.0.0.1:4200/api",
+                PREFECT_UI_URL: "http://127.0.0.1:4200",
+            }
+        ):
+            result = await trigger_url_batch_ingest(["https://a.example"], _USER_ID)
+
+        assert result == {
+            "flow_run_id": run_id,
+            "tracking_url": f"http://127.0.0.1:4200/runs/flow-run/{run_id}",
+        }
+
+    async def test_empty_urls_raise_before_any_submission(
+        self, mock_run_deployment
+    ) -> None:
+        with pytest.raises(ValueError, match="urls must not be empty"):
+            await trigger_url_batch_ingest([], _USER_ID)
+
+        mock_run_deployment.assert_not_awaited()
+
+    async def test_unregistered_deployment_raises_an_actionable_error(
+        self, mock_run_deployment
+    ) -> None:
+        mock_run_deployment.side_effect = ObjectNotFound(http_exc=None)
+
+        with pytest.raises(RuntimeError, match="make memory-serve-workflows"):
+            await trigger_url_batch_ingest(["https://a.example"], _USER_ID)

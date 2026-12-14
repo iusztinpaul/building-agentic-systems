@@ -57,8 +57,11 @@ from typing import Any
 from beanie import PydanticObjectId
 from prefect import flow, get_run_logger, tags
 from prefect.deployments import run_deployment
+from prefect.exceptions import ObjectNotFound
+from prefect.utilities.urls import url_for
 
 from tree.config.settings import settings
+from tree.config.sources import build_uri_sources
 from tree.data.offline_pipeline import data_etl_coordinator, resolve_target_user_ids
 from tree.db import init_mongodb
 from tree.entities.documents import Document, clean_source_uri
@@ -571,3 +574,48 @@ async def dispatch_offline_pipeline(
         "offline-pipeline/offline-pipeline", parameters=parameters, timeout=0
     )
     return {"status": flow_run_status(flow_run), "flow_run_id": str(flow_run.id)}
+
+
+async def trigger_url_batch_ingest(
+    urls: list[str], user_id: PydanticObjectId
+) -> dict[str, str | None]:
+    """Store ``urls`` as Documents of ``user_id``: ONE data-only offline run.
+
+    The ingest path of ``search_web`` (the MCP tool and its CLI twin). It reuses
+    the ``offline-pipeline`` deployment because the free-tier deployment budget
+    has no slot for a dedicated one. Extraction and indexing stay OFF: the
+    offline extraction phase covers EVERY pending document of the user, not just
+    these URLs. Fire-and-forget: returns once the flow run is created.
+
+    Returns ``flow_run_id`` and ``tracking_url`` (the run's Prefect UI link, or
+    ``None`` when Prefect cannot derive one).
+
+    Raises:
+        ValueError: ``urls`` is empty.
+        RuntimeError: the ``offline-pipeline`` deployment is not registered.
+            Any other submission failure propagates unchanged.
+    """
+
+    if not urls:
+        raise ValueError("urls must not be empty")
+
+    sources = build_uri_sources([(url, None) for url in urls])
+    try:
+        run = await dispatch_offline_pipeline(
+            user_id=user_id,
+            sources=[source.model_dump() for source in sources],
+            run_extraction=False,
+            run_indexing=False,
+        )
+    except ObjectNotFound as exc:
+        raise RuntimeError(
+            "The 'offline-pipeline/offline-pipeline' deployment is not registered "
+            "on the Prefect API — run `make memory-serve-workflows` (local) or "
+            "deploy it, then retry."
+        ) from exc
+
+    flow_run_id = run["flow_run_id"]
+    return {
+        "flow_run_id": flow_run_id,
+        "tracking_url": url_for("flow-run", obj_id=flow_run_id),
+    }
