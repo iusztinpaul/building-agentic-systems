@@ -504,6 +504,21 @@ class TestSearchWebIngestPath:
         assert "deployment not found" in payload["ingest"]["error"]
         assert "flow_run_id" not in payload["ingest"]
 
+    async def test_trigger_failure_without_a_message_names_the_exception(
+        self, mocker
+    ) -> None:
+        mocker.patch(
+            "tree.mcp.tools.web_search", AsyncMock(return_value=_sample_results())
+        )
+        mocker.patch(
+            "tree.mcp.tools._trigger_url_batch_ingest",
+            AsyncMock(side_effect=httpx.ReadTimeout("")),
+        )
+
+        raw = await _get_tool_callable()("k graphs", _make_ctx(), ingest=True)
+
+        assert json.loads(raw)["ingest"]["error"] == "ReadTimeout"
+
 
 # ---------------------------------------------------------------------------
 # CLI tests — exercise scripts/search_web.py wiring with the SERP call mocked.
@@ -517,6 +532,17 @@ def cli_main():
     import scripts.search_web as cli_module
 
     return cli_module.main
+
+
+@pytest.fixture
+def mock_resolve_user(mocker) -> AsyncMock:
+    """Stub Mongo init + tenant resolution (an external boundary)."""
+
+    return mocker.patch(
+        "scripts.search_web.connect_and_resolve_user",
+        new_callable=AsyncMock,
+        return_value=_USER_ID,
+    )
 
 
 class TestSearchWebCli:
@@ -534,6 +560,8 @@ class TestSearchWebCli:
             "--ingest",
             "--ingest-top-k",
             "--ingest-urls",
+            "--user-id",
+            "--user-identifier",
         ):
             assert opt in result.output
 
@@ -681,7 +709,9 @@ class TestSearchWebCli:
 
         assert result.exit_code != 0
 
-    def test_ingest_flag_fires_trigger_with_top_k(self, mocker, cli_main) -> None:
+    def test_ingest_flag_fires_trigger_with_top_k(
+        self, mocker, cli_main, mock_resolve_user
+    ) -> None:
         mock_search = AsyncMock(return_value=_sample_results())
         mocker.patch("scripts.search_web.web_search", mock_search)
         mock_trigger = AsyncMock(
@@ -701,15 +731,15 @@ class TestSearchWebCli:
                 "--ingest",
                 "--ingest-top-k",
                 "1",
-                "--user-id",
-                str(_USER_ID),
             ],
         )
 
         assert result.exit_code == 0, result.output
         mock_trigger.assert_awaited_once_with(["https://example.com/kg"], _USER_ID)
 
-    def test_ingest_urls_overrides_top_k(self, mocker, cli_main) -> None:
+    def test_ingest_urls_overrides_top_k(
+        self, mocker, cli_main, mock_resolve_user
+    ) -> None:
         mock_search = AsyncMock(return_value=_sample_results())
         mocker.patch("scripts.search_web.web_search", mock_search)
         mock_trigger = AsyncMock(
@@ -731,8 +761,6 @@ class TestSearchWebCli:
                 "99",
                 "--ingest-urls",
                 "https://a, https://b",
-                "--user-id",
-                str(_USER_ID),
             ],
         )
 
@@ -780,7 +808,9 @@ class TestSearchWebCli:
         mock_trigger.assert_not_awaited()
         mock_search.assert_not_awaited()
 
-    def test_ingest_trigger_failure_still_exits_zero(self, mocker, cli_main) -> None:
+    def test_ingest_trigger_failure_still_exits_zero(
+        self, mocker, cli_main, mock_resolve_user
+    ) -> None:
         """Search succeeded; ingestion is best-effort — never fail the CLI for it."""
 
         mock_search = AsyncMock(return_value=_sample_results())
@@ -793,7 +823,62 @@ class TestSearchWebCli:
 
         result = runner.invoke(
             cli_main,
-            ["--query", "k graphs", "--ingest", "--user-id", str(_USER_ID)],
+            ["--query", "k graphs", "--ingest"],
         )
 
         assert result.exit_code == 0, result.output
+
+    @pytest.mark.parametrize(
+        "flags, expected",
+        [
+            ([], (None, None)),
+            (["--user-id", str(_USER_ID)], (str(_USER_ID), None)),
+            (["--user-identifier", "a@b.example"], (None, "a@b.example")),
+        ],
+    )
+    def test_ingest_resolves_the_target_user(
+        self,
+        mocker,
+        cli_main,
+        mock_resolve_user,
+        flags: list[str],
+        expected: tuple[str | None, str | None],
+    ) -> None:
+        mocker.patch(
+            "scripts.search_web.web_search", AsyncMock(return_value=_sample_results())
+        )
+        mocker.patch(
+            "scripts.search_web.trigger_url_batch_ingest",
+            AsyncMock(return_value={"flow_run_id": "fr", "tracking_url": None}),
+        )
+
+        result = CliRunner().invoke(cli_main, ["--query", "x", "--ingest", *flags])
+
+        assert result.exit_code == 0, result.output
+        mock_resolve_user.assert_awaited_once_with(*expected)
+
+    def test_unknown_user_exits_one_before_the_search(
+        self, mocker, cli_main, mock_resolve_user
+    ) -> None:
+        mock_resolve_user.side_effect = ValueError("No user found")
+        mock_search = mocker.patch(
+            "scripts.search_web.web_search", new_callable=AsyncMock
+        )
+
+        result = CliRunner().invoke(cli_main, ["--query", "x", "--ingest"])
+
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)
+        mock_search.assert_not_awaited()
+
+    def test_plain_search_never_resolves_a_user(
+        self, mocker, cli_main, mock_resolve_user
+    ) -> None:
+        mocker.patch(
+            "scripts.search_web.web_search", AsyncMock(return_value=_sample_results())
+        )
+
+        result = CliRunner().invoke(cli_main, ["--query", "x"])
+
+        assert result.exit_code == 0, result.output
+        mock_resolve_user.assert_not_awaited()
