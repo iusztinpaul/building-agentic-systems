@@ -8,7 +8,7 @@ ok() { printf '[OK]   %s\n' "$1"; }
 fail() { printf '[FAIL] %s\n       Fix: %s\n' "$1" "$2"; failed=1; }
 finish() {
   if [ "$failed" = 0 ]; then
-    printf '\nYour setup works. Continue with chapters/ch02/README.md.\n'
+    printf '\nYour setup works. Continue with chapters/ch01/README.md.\n'
   else
     printf '\nFix the first [FAIL] above, then run `make check-setup` again.\nMore help: setup/04_troubleshooting.md\n'
   fi

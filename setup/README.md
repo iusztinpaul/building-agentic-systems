@@ -54,16 +54,16 @@ Expected output, at the end, in any order:
 
 ### 4. Create your user
 
-Every document you ingest belongs to a user. Replace the email with your own. It stays on your machine:
+Every document you ingest belongs to a user. **Replace `your-email@example.com` with your own email** before you run the command. It stays on your machine:
 
 ```bash
-make memory-signup USER_IDENTIFIER=you@example.com
+make memory-signup USER_IDENTIFIER=your-email@example.com
 ```
 
-Expected output, after it installs the Python packages:
+Expected output, with your own email, after it installs the Python packages:
 
 ```text
-Created user identifier=you@example.com id=<user-id>
+Created user identifier=<your-email> id=<user-id>
 Set current user -> id=<user-id>
 ```
 
@@ -87,14 +87,14 @@ Expected output:
 [OK]   Prefect lists the pipelines
 [OK]   Your user exists
 
-Your setup works. Continue with chapters/ch02/README.md.
+Your setup works. Continue with chapters/ch01/README.md.
 ```
 
 If you see a `[FAIL]`, run the fix printed under it, then run `make check-setup` again. [Troubleshooting](04_troubleshooting.md) covers the common problems.
 
 ## Next steps
 
-You are ready for [Chapter 2](../chapters/ch02/README.md), where you ingest your first documents.
+Continue with [Chapter 1](../chapters/ch01/README.md#getting-the-most-out-of-this-book), which explains how to get the most out of this book. Then, you ingest your first documents in [Chapter 2](../chapters/ch02/README.md).
 
 When you are done for the day, stop everything. Your data is kept, and `make local-start` brings it back:
 
