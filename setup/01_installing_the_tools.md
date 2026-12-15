@@ -55,7 +55,7 @@ sudo usermod -aG docker $USER
 
 ## Windows
 
-The commands need a Linux terminal, which Windows provides through WSL2. We haven't tested the code on Windows, so [tell us](https://github.com/iusztinpaul/building-agentic-systems/discussions) if something doesn't work.
+The commands need a Linux terminal, which Windows provides through WSL2. [Tell us](https://github.com/iusztinpaul/building-agentic-systems/discussions) if something doesn't work.
 
 1. Open PowerShell as an administrator, install WSL2 with Ubuntu, and restart your computer:
 

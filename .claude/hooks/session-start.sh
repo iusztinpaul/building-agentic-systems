@@ -49,15 +49,6 @@ if ! docker info >/dev/null 2>&1; then
   fi
 fi
 
-# On a Linux host bind-mounted secrets keep their host owner and mode, and both
-# images refuse a secret file that is "too open" (git checks them out 644):
-# mongod (uid 1000) its keyfile, mongot (root) its passwordFile. Docker Desktop
-# on macOS masks this.
-if [ "$(uname -s)" = "Linux" ] && [ "$(id -u)" = "0" ]; then
-  chown 1000:1000 docker/mongodb/keyfile && chmod 400 docker/mongodb/keyfile
-  chmod 400 docker/mongot/passwordFile
-fi
-
 # Idempotent: a no-op when the containers are already up. One retry covers
 # transient Docker Hub rate limits (429) on the first image pull.
 make local-start-infra || { sleep 15; make local-start-infra; } \

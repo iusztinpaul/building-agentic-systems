@@ -7,11 +7,16 @@ services:
     environment:
       MONGODB_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
       MONGODB_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+    entrypoint:
+      - bash
+      - -c
+      - install -m 400 /run/mongodb-keyfile /tmp/keyfile && exec python3 /usr/local/bin/docker-entrypoint.py "$$@"
+      - --
     command: ["--config", "/etc/mongod.conf"]
     volumes:
       - mongodata:/data/db
       - mongoconfig:/data/configdb
-      - ./docker/mongodb/keyfile:/data/keyfile:ro
+      - ./docker/mongodb/keyfile:/run/mongodb-keyfile:ro
       - ./docker/mongodb/mongod.conf:/etc/mongod.conf:ro
     healthcheck:
       test:
