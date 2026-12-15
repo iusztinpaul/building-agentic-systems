@@ -65,6 +65,10 @@ Each chapter folder has a `README.md` with a Quick start, a prompt for your agen
 | Chapter 11: Deploying open-weight models | [`chapters/ch11/`](chapters/ch11) |
 | Chapter 12: Operating AI systems in production | [`chapters/ch12/`](chapters/ch12) |
 
+The mental model below summarizes the contents covered in this book.
+
+> **Coming soon:** The mental model diagram will be added here.
+
 ### One system, not one folder per chapter
 
 The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
