@@ -33,7 +33,7 @@ This doc lays out the tradeoffs.
 - **Breaks the symmetry we already chose.** Documents are raw content → separate collection. Messages are also raw content but go in KG. Inconsistent.
 - **`NodeType` enum keeps growing** with non-knowledge concepts (or once Phase 3 lands, the registry has more structural-only entries). Ontology surface stays muddy.
 
-## Option B — Separate `conversations` and `messages` collections
+## Option B — separate `conversations` and `messages` collections
 
 ### Pros
 

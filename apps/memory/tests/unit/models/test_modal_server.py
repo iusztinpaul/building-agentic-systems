@@ -53,7 +53,7 @@ _BARE = "acme/bare-llm"
 _URL = "https://acme--ep-tree-qwen3-embedding-0-6b-server.modal.run"
 _BEARER = "wk-1.ws-2"
 # What a thinking model spent its budget on, at the LENGTH the live run
-# measured (``tasks/141`` round 1). Only that length may ever be reported.
+# measured. Only that length may ever be reported.
 _REASONING = ("The user wants JSON facts about Tokyo. " * 21)[:812]
 
 
@@ -883,7 +883,7 @@ class TestChatSmokeTest:
     async def test_an_empty_answer_names_the_reasoning_budget(
         self, http, poll, caplog
     ) -> None:
-        """Story 2: the live failure of ``tasks/141`` round 1 — a 200 whose
+        """Story 2: a live failure — a 200 whose
         ``content`` is null because the budget went into thinking. The message
         IS the fix, and carries the reasoning's LENGTH only: the trace itself
         is the user's content and reaches neither a message nor a log line."""
@@ -978,7 +978,7 @@ class TestChatSmokeTest:
         check fails — the SAME verdict ``ModalLLM`` raises. The message carries
         the first characters, which is what tells a `<think>` block apart from
         the unbounded digit run a strict schema decoded into on a Dedicated
-        endpoint (``tasks/141`` round 2, cut at ``max_tokens``)."""
+        endpoint (cut at ``max_tokens``)."""
 
         http.responses = _chat_responses(_FakeResponse(200, _completion(content)))
 
@@ -1094,7 +1094,7 @@ class TestChatSmokeTest:
         self, http, poll, caplog
     ) -> None:
         """Story 3: a 350M model answered JSON of its OWN shape in JSON mode
-        (``tasks/141`` round 2, shortened). The server works — that is what the
+        (live, shortened). The server works — that is what the
         deploy check proves — and the weak instruction-following is a quality
         call the operator makes from the warning."""
 

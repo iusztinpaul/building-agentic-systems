@@ -1,6 +1,6 @@
 """Unit tests for the two-level splitter (``tree.memory.rag.chunking``).
 
-Covers both strategies (ADR-006 §6): ``fixed_tokens`` (the Chapter-4 sliding
+Covers both strategies (ADR-006 §6): ``fixed_tokens`` (the Chapter-5 sliding
 token window) and ``recursive`` (headings -> paragraphs -> sentences -> tokens),
 the parent/child hierarchy invariants every downstream stage relies on
 (children never cross a parent, ``index`` is dense, contents stay token-bounded)
@@ -131,7 +131,7 @@ class TestEmptyInput:
 
 
 class TestFixedTokensStrategy:
-    """The Chapter-4 sliding window: no structure, pure token arithmetic."""
+    """The Chapter-5 sliding window: no structure, pure token arithmetic."""
 
     def test_splits_into_full_windows(self) -> None:
         text = _text_of_tokens(250)

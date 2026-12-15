@@ -12,7 +12,7 @@ The four-step order:
     1. set the new mode (YAML, or TREE_MEMORY__MODE exported in the SERVING shell)
     2. make memory-reset-mode CONFIRM=yes
     3. re-serve workflows (make memory-serve-workflows)
-    4. make memory-run-pipeline
+    4. make memory-run-memory-pipeline (rebuilds one user, the current one by default)
 
 DESTRUCTIVE, so it is a DRY RUN unless `CONFIRM=yes` — run it bare first and
 read the env target. Either way it first prints the env target, the redacted
@@ -101,8 +101,9 @@ async def _run(env_target: str, confirm: str | None) -> None:
         await client.close()
 
     logger.info(
-        "Next: set memory.mode, re-serve workflows (make memory-serve-workflows), "
-        "then make memory-run-pipeline — %d document(s) are pending.",
+        "Next: if the workflows started before you set memory.mode, restart them. "
+        "Then, run make memory-run-memory-pipeline, once per user — %d "
+        "document(s) are pending across all users.",
         report.pending_documents,
     )
 

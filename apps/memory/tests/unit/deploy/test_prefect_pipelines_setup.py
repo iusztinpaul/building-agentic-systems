@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import pathlib
+import subprocess
 import sys
 from types import SimpleNamespace
 from uuid import uuid4
@@ -42,9 +43,8 @@ _spec.loader.exec_module(_setup)
 
 class TestGitRepoPipInstallPullStep:
     def test_appends_pip_install_after_git_clone(self) -> None:
-        repo = orchestrator._GitRepoWithPipInstall(
-            url=orchestrator.GIT_URL, branch="main"
-        )
+        url = "https://github.com/reader/building-agentic-systems.git"
+        repo = orchestrator._GitRepoWithPipInstall(url=url, branch="main")
 
         steps = repo.to_pull_step()
 
@@ -58,7 +58,7 @@ class TestGitRepoPipInstallPullStep:
         joined = str(steps)
         assert "./apps/memory" in joined
         assert "--ignore-requires-python" in joined  # install past stale 3.14 metadata
-        assert orchestrator.GIT_URL in joined  # clone target, no embedded token
+        assert url in joined  # clone target, no embedded token
 
 
 class TestManagedEnvTemplates:
@@ -130,7 +130,67 @@ class TestGitRefKwarg:
         assert orchestrator._git_ref_kwarg(sha) == {"commit_sha": sha}
 
 
+def _git_init(path: pathlib.Path, origin: str | None) -> None:
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    if origin is not None:
+        subprocess.run(
+            ["git", "-C", str(path), "remote", "add", "origin", origin], check=True
+        )
+
+
+class TestGithubRepo:
+    """Deployments clone whatever ``origin`` is, so a fork runs its own code."""
+
+    @pytest.mark.parametrize(
+        "origin",
+        [
+            "https://github.com/reader/my.fork.git",
+            "https://github.com/reader/my.fork",
+            "https://github.com/reader/my.fork/",
+            "https://user:ghp_token@github.com/reader/my.fork.git",
+            "git@github.com:reader/my.fork.git",
+            "git@github.com-work:reader/my.fork.git",
+            "ssh://git@github.com:22/reader/my.fork.git",
+        ],
+    )
+    def test_reads_owner_and_repo_from_origin(
+        self, mocker, tmp_path: pathlib.Path, origin: str
+    ) -> None:
+        _git_init(tmp_path, origin)
+        mocker.patch.object(orchestrator, "__file__", str(tmp_path / "module.py"))
+
+        assert orchestrator.github_repo() == "reader/my.fork"
+
+    @pytest.mark.parametrize(
+        "origin", [None, "git@gitlab.com:reader/fork.git", "https://notgithub.com/a/b"]
+    )
+    def test_raises_when_origin_is_not_on_github(
+        self, mocker, tmp_path: pathlib.Path, origin: str | None
+    ) -> None:
+        _git_init(tmp_path, origin)
+        mocker.patch.object(orchestrator, "__file__", str(tmp_path / "module.py"))
+
+        with pytest.raises(RuntimeError, match="git remote -v"):
+            orchestrator.github_repo()
+
+    def test_the_deployed_source_is_the_origin_repo(self, mocker) -> None:
+        mocker.patch.object(orchestrator, "github_repo", return_value="reader/fork")
+        mocker.patch.object(orchestrator.Secret, "load")
+        mocker.patch.object(orchestrator, "_active_deployment_specs", return_value=[])
+        source = mocker.patch.object(orchestrator, "_GitRepoWithPipInstall")
+
+        orchestrator.deploy_cloud_pipelines(
+            work_pool_name="pool", git_ref="main", job_env={}
+        )
+
+        assert source.call_args.kwargs["url"] == "https://github.com/reader/fork.git"
+
+
 class TestVerifyPatAccess:
+    @pytest.fixture(autouse=True)
+    def _fork(self, mocker) -> None:
+        mocker.patch.object(_setup, "github_repo", return_value="reader/fork")
+
     def test_passes_when_repo_is_reachable(self, mocker) -> None:
         mocker.patch.object(
             _setup.httpx, "get", return_value=mocker.Mock(status_code=200)
@@ -145,7 +205,9 @@ class TestVerifyPatAccess:
             _setup.httpx, "get", return_value=mocker.Mock(status_code=404)
         )
 
-        with pytest.raises(click.ClickException, match="Contents: Read-only"):
+        with pytest.raises(
+            click.ClickException, match="repos/reader/fork .*Contents: Read-only"
+        ):
             _setup._verify_pat_access("ghp_no_access")
 
 

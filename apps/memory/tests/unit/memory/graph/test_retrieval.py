@@ -57,7 +57,7 @@ async def test_reads_hits_from_hybrid_search_result(
 ) -> None:
     """graphrag consumes ``.hits`` and ignores the **Search mode** (ADR-008 §3).
 
-    ``QueryResult`` is Chapter 8's contract and gains no mode field, so a
+    ``QueryResult`` is Chapter 9's contract and gains no mode field, so a
     degraded seed search must still expand from the hits it did return.
     """
 

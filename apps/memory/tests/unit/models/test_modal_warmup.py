@@ -722,7 +722,7 @@ class TestWarmGateCall:
         """Story 1: a cold server answers 503 in about a second, so a timed-out
         call reached a LIVING, slow server. Re-warming it would answer 200 at
         once and send the same slow call again — 13 minutes of waiting where
-        the operator asked for 300 s (``tasks/141``, cycle 4d)."""
+        the operator asked for 300 s."""
 
         warm = _Warm()
         gate = WarmGate(warm, label=_LABEL)

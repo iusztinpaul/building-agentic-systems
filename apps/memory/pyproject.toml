@@ -53,8 +53,17 @@ dependencies = [
 # `uv sync --extra local-models` when you need SentenceTransformer/Modal models.
 local-models = [
     "sentence-transformers>=4.0",
+    "torch>=2.10",
     "modal[api-proxy-support]>=1.5.5",
 ]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tree"]

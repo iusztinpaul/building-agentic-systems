@@ -8,7 +8,20 @@ on:
   # based on `feat/rag-graphrag-modes` — 0 check-runs across three pushes).
   # Unfiltered, every PR gets CI regardless of base; CD stays safe because it
   # only fires on `workflow_run.event == 'push'` + `branches: [main]`.
-  pull_request: {}
+  #
+  # Docs-only PRs skip CI. Never add this filter to `push`: CD deploys only the
+  # tip of main after its CI, so a docs commit without CI would strand the code
+  # commit right before it.
+  pull_request:
+    paths-ignore:
+      - "README.md"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "GLOSSARY.md"
+      - "apps/*/README.md"
+      - "setup/**"
+      - "chapters/**"
+      - "docs/**"
 
 # Keep only the latest run per branch/PR: a new push cancels any in-progress run
 # for the same ref so we never burn runners on superseded commits.

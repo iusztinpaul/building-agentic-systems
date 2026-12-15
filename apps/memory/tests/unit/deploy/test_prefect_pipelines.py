@@ -9,6 +9,7 @@ either one still deploys green, so these tests read the workflow itself.
 from __future__ import annotations
 
 import pathlib
+import subprocess
 
 import pytest
 import yaml
@@ -44,6 +45,24 @@ class TestCdWorkflowWiring:
         assert run.index('[ "$tip" != "$GIT_REF" ]') < run.index(
             "deploy/prefect_pipelines.py"
         )
+
+    @pytest.mark.parametrize(
+        ("url", "key", "skipped"), [("", "", True), ("https://x", "", False)]
+    )
+    def test_a_fork_without_prefect_secrets_skips_the_deploy(
+        self, deploy_step: dict, url: str, key: str, skipped: bool
+    ) -> None:
+        guard = deploy_step["run"].split("tip=$(git")[0]
+
+        result = subprocess.run(
+            ["bash", "-ec", guard + "echo deploys"],
+            env={"PREFECT_API_URL": url, "PREFECT_API_KEY": key},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        assert ("deploys" not in result.stdout) is skipped
 
     def test_it_checks_out_the_commit_that_passed_ci(self) -> None:
         workflow = yaml.safe_load(_CD_WORKFLOW.read_text(encoding="utf-8"))

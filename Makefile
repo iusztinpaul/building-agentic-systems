@@ -9,19 +9,24 @@ COMPOSE_PROFILES := local
 endif
 export COMPOSE_PROFILES
 
+ifneq ($(MAKECMDGOALS),check-setup)
 ifeq (,$(wildcard $(ENV_FILE)))
 $(error $(ENV_FILE) file is missing. Please create one based on .env.example. Run: "cp .env.example $(ENV_FILE)" and fill in the missing values.)
 endif
+endif
 
-include $(ENV_FILE)
+-include $(ENV_FILE)
 export
 
-.PHONY: help docker-secret-perms env-prod env-local env-status generate-secret-key tests format-check lint-check typecheck pre-commit local-start local-start-infra local-stop local-restart
+.PHONY: help docker-secret-perms env-prod env-local env-status generate-secret-key tests format-check lint-check typecheck pre-commit check-setup local-start local-start-infra local-stop local-restart
 
 # --- Utilities ---
 
 help: # Display this help message with a list of available commands.
 	@grep -E '^[a-zA-Z0-9 _%-]+:.*#'  Makefile | sort | while read -r l; do printf "\033[1;32m%s\033[00m:%s\n" "$$(echo $$l | cut -f 1 -d':')" "$$(echo $$l | cut -f 2- -d'#')"; done
+
+check-setup: # Check that the base setup works, and print how to fix what doesn't.
+	@bash scripts/check_setup.sh
 
 env-local: # Switch make + direnv + running infra back to local (.env) by removing .env.target.
 	@rm -f .env.target
@@ -52,8 +57,9 @@ harness-%: # Run <target> inside apps/harness. Example: make harness-tests, make
 
 # --- Shared infrastructure (MongoDB + mongot) ---
 
-docker-secret-perms: # Make the MongoDB keyfile and mongot password file owner-only; git checks them out as 644 and both daemons refuse that.
-	chmod 600 docker/mongodb/keyfile docker/mongot/passwordFile
+docker-secret-perms: # Make the mongot password file owner-only, as mongot requires, and the MongoDB keyfile readable by the container, which makes its own owner-only copy.
+	chmod 644 docker/mongodb/keyfile
+	chmod 600 docker/mongot/passwordFile
 
 local-start: docker-secret-perms # Start shared infra (MongoDB + mongot) via Docker Compose.
 	docker compose --env-file $(ENV_FILE) up -d

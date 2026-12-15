@@ -48,7 +48,7 @@ _NOT_SERVABLE_ON_ONE_LINE = "is not a servable checkpoint of base model"
 
 # --- The live refusal texts (2026-09-20), boxed exactly as the CLI prints ---
 
-# VENDORED from the real `modal endpoint create` runs of tasks/145, byte for
+# VENDORED from the real `modal endpoint create` runs, byte for
 # byte: the whole design rests on two substrings of Modal's prose and on a
 # best-effort parse of its bullet list, so the fixtures are the OUTPUT, not a
 # hand-written imitation of it. They carry public model ids and Modal's own

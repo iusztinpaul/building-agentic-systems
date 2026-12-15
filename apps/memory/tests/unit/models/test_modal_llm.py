@@ -56,7 +56,7 @@ _VOYAGE = "voyageai/voyage-4-nano"
 # NEITHER request knob, which no seed is any more.
 _BARE = "acme/bare-llm"
 # What a thinking model spent its budget on, at the LENGTH the live run
-# measured (``tasks/141`` round 1). Only that length may ever reach a message
+# measured. Only that length may ever reach a message
 # or a log line — the trace itself is the user's content.
 _REASONING = ("The user wants JSON facts about Tokyo. " * 21)[:812]
 _APP = "ep-tree-lfm2-5-350m"
@@ -718,8 +718,8 @@ class TestGenerateJson:
         self, server, openai
     ) -> None:
         """Story 1: `Qwen/Qwen3.5-0.8B` is a THINKING model — live it spent a
-        256-token budget reasoning and answered nothing (``tasks/141`` round
-        1). Both knobs ride on EVERY call:
+        256-token budget reasoning and answered nothing.
+        Both knobs ride on EVERY call:
         ``chat_template_kwargs`` is not an OpenAI parameter, so it travels as
         ``extra_body``, which the SDK merges into the TOP-LEVEL body."""
 
@@ -869,7 +869,7 @@ class TestFailures:
 
 class TestRequestTimeout:
     """ADR-009 §11: one call, one bound, one retry — and that retry is the
-    gate's (``tasks/141``, cycle 4d: a thinking model hung a call for 13
+    gate's (live, a thinking model hung a call for 13
     minutes under the SDK's 600 s x 3 default)."""
 
     async def test_the_client_is_bounded_and_never_retries_silently(
@@ -1243,7 +1243,7 @@ class TestWireContract:
         self, server, wire, caplog
     ) -> None:
         """Story 2, the client's half: a 200 whose ``content`` is null because
-        the whole budget went into thinking (live, ``tasks/141`` round 1). The
+        the whole budget went into thinking (live). The
         message still STARTS with the Gemini-parity sentence and appends what
         the server said about WHY — the reasoning's LENGTH, never a character
         of its text, which is the user's content."""

@@ -650,7 +650,7 @@ class TestMinVectorScore:
     @pytest.fixture(autouse=True)
     def pinned_knob(self, mocker) -> None:
         """Pin the bar to ``_MIN_VECTOR_SCORE`` so retuning the provisional
-        default (Chapter 7 evals) cannot silently change what these tests
+        default (Chapter 8 evals) cannot silently change what these tests
         assert."""
 
         mocker.patch(
@@ -727,7 +727,7 @@ class TestMinVectorScore:
     async def test_logs_candidates_kept_and_top_score(
         self, make_collection, embedding_model, make_child_row, caplog
     ) -> None:
-        # The e2e pin (tasks/125) reads the knob off this line, so ``top`` is the
+        # The e2e pin reads the knob off this line, so ``top`` is the
         # best CANDIDATE score — before the gate — not the best survivor.
         collection = make_collection(
             [
@@ -780,8 +780,8 @@ class TestMinVectorScore:
         # An operator raises the bar on a noisy corpus: what passed at the
         # pinned 0.65 must vanish, and the log must name the new bar. 0.85
         # rather than the User Story's 0.75 for the same reason the bar above is
-        # pinned: the SHIPPED default is provisional (0.75 on voyage-3.5 in
-        # tasks/125, 0.70 on voyage-4 in tasks/141), so this test holds a value
+        # pinned: the SHIPPED default is provisional (0.75 on voyage-3.5,
+        # 0.70 on voyage-4), so this test holds a value
         # no re-pin can turn into "the default" and stop reading as an override.
         mocker.patch("tree.memory.rag.search.app_config.query.min_vector_score", 0.85)
         collection = make_collection([_vector_candidate(make_child_row, "c0", 0.80)])

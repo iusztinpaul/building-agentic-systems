@@ -65,12 +65,12 @@ from tree.config.app_config import app_config
 from tree.logging import init_logger
 from tree.models.throttle import VOYAGE_EMBED_LIMIT
 from tree.orchestrator import (
-    GIT_URL,
     MANAGED_WORK_POOL,
     PAT_BLOCK_NAME,
     RUNTIME_CONFIG,
     deploy_cloud_pipelines,
     deployment_full_names,
+    github_repo,
     managed_env_templates,
 )
 
@@ -83,10 +83,6 @@ OPTIONAL_RUNTIME_ENV = frozenset(
     {"OPIK_API_KEY", "OPIK_WORKSPACE", "OPIK_PROJECT_NAME"}
 )
 ENV_EXAMPLE_PLACEHOLDER_PREFIXES = ("your-", "required-only-in-prod")
-# ``https://github.com/<owner>/<repo>.git`` → ``https://api.github.com/repos/<owner>/<repo>``
-_GITHUB_API_REPO = "https://api.github.com/repos/" + GIT_URL.removeprefix(
-    "https://github.com/"
-).removesuffix(".git")
 
 
 def _verify_pat_access(pat: str) -> None:
@@ -97,8 +93,9 @@ def _verify_pat_access(pat: str) -> None:
     inside ``from_source``. A quick GitHub API probe turns that into a clear error.
     """
 
+    api_repo = f"https://api.github.com/repos/{github_repo()}"
     resp = httpx.get(
-        _GITHUB_API_REPO,
+        api_repo,
         headers={
             "Authorization": f"Bearer {pat}",
             "Accept": "application/vnd.github+json",
@@ -107,7 +104,7 @@ def _verify_pat_access(pat: str) -> None:
     )
     if resp.status_code != httpx.codes.OK:
         raise click.ClickException(
-            f"{GITHUB_PAT_ENV} cannot access {_GITHUB_API_REPO} (HTTP "
+            f"{GITHUB_PAT_ENV} cannot access {api_repo} (HTTP "
             f"{resp.status_code}). Prefect Managed must CLONE this repo. "
             "Use a CLASSIC PAT with the 'repo' scope, OR a FINE-GRAINED PAT whose "
             "Resource owner is the repo owner, with this repository selected and "

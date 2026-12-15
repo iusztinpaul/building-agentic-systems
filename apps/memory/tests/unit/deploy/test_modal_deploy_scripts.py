@@ -163,7 +163,7 @@ _ENDPOINT_CALLS: dict[str, tuple[str, str, set[str]]] = {
 # out in each because `tree` is not importable in the container (ADR-009 §3).
 # `/root/.cache` is what it may never be again: Modal refuses to mount a Volume
 # on a non-empty path, and the SGLang image COPYs a kernels cache into the
-# DEFAULT Hugging Face cache root (live, 2026-09-21, `tasks/141` round 1).
+# DEFAULT Hugging Face cache root (live, 2026-09-21).
 _HF_CACHE_CONSTANT = "HF_CACHE_DIR"
 _HF_CACHE_DIR = "/cache/huggingface"
 _HOME_CACHE = "/root/.cache"
@@ -278,17 +278,6 @@ _RETIRED_VOCABULARY: dict[str, re.Pattern[str]] = {
 }
 
 _CONFIGS = _APP_ROOT / "src" / "tree" / "config" / "default.yaml"
-
-# The decision these two scripts implement. READ here, never written (the PA
-# owns `docs/adrs/`): the mount path and both cache variables are spelled out
-# in ADR-009 §3, so the scripts and the ADR hold the same three strings — and
-# `test_both_scripts_share_one_cache_path` is what keeps them the same.
-_ADR = (
-    _APP_ROOT.parents[1]
-    / "docs"
-    / "adrs"
-    / "009_embedding_roles_and_modal_embedding_catalog.md"
-)
 
 
 def _source(engine: str) -> str:
@@ -807,7 +796,7 @@ def _assignments_to(module: ast.Module, name: str) -> list[ast.Assign]:
 def _assert_the_spec_crosses_as_base64(module: ast.Module, engine: str) -> None:
     """The spec's transport, pinned on both sides of ``modal.is_local()``.
 
-    ADR-009 §3, after the live crash of ``tasks/141`` round 1: the image layer
+    ADR-009 §3, after a live crash: the image layer
     bakes the BARE NAME the two branches share, the local branch fills it from
     ``encode_deploy_spec`` (the catalog's one encoder, imported HERE so a
     rename cannot drift), the container branch echoes the env var and decodes
@@ -886,7 +875,7 @@ def _assert_the_weights_volume_mounts_outside_the_home_cache(
 ) -> None:
     """ONE Volume, mounted at the script's own ``HF_CACHE_DIR``.
 
-    ADR-009 §3, after the live crash of ``tasks/141`` round 1: Modal refuses to
+    ADR-009 §3, after a live crash: Modal refuses to
     mount a Volume on a path that already holds files, and
     ``lmsysorg/sglang:v0.5.18`` COPYs its kernels-community cubin cache into
     the default Hugging Face cache root — so the App crash-looped before the
@@ -1363,19 +1352,6 @@ def test_both_scripts_share_one_cache_path() -> None:
             f"the {engine} script still names {_HOME_CACHE} — the path Modal "
             "refuses to mount a Volume on"
         )
-
-    # ... and the same string in the document that decided it. The ADR is the
-    # third copy (the README and the skills name no path), so a path changed in
-    # the code and nowhere else fails HERE instead of in a cold container.
-    assert _ADR.is_file(), f"ADR-009 is not at {_ADR}"
-    adr = _ADR.read_text(encoding="utf-8")
-
-    for literal in (
-        f"`{_HF_CACHE_DIR}`",
-        f"`HF_HOME={_HF_CACHE_DIR}`",
-        f"`HF_HUB_CACHE={_HF_CACHE_DIR}/hub`",
-    ):
-        assert literal in adr, f"ADR-009 §3 does not say {literal}"
 
 
 @_ENGINES

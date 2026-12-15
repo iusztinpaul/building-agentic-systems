@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this book or its accompanying code, please cite it as follows."
+title: "Agent Engineering, to be published by Manning"
+abstract: "This book provides a step-by-step guide to building Tree, a personal assistant rooted in a knowledge-graph memory, from data ingestion and memory to a custom agent harness."
+authors:
+  - family-names: "Iusztin"
+    given-names: "Paul"
+  - family-names: "Labonne"
+    given-names: "Maxime"
+license: "Apache-2.0"
+repository-code: "https://github.com/iusztinpaul/building-agentic-systems"
+keywords:
+  - AI agents
+  - agent engineering
+  - agent memory
+  - knowledge graphs
+  - retrieval-augmented generation
+  - large language models

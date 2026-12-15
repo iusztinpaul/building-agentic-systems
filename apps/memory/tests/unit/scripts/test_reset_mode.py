@@ -107,7 +107,7 @@ class TestResetModeCli:
 
         assert result.exit_code == 0, result.output
         assert _dropped(reset_spy)
-        assert "Next: set memory.mode" in logs
+        assert "run make memory-run-memory-pipeline, once per user" in logs
         assert "3 document(s) are pending" in logs
 
     def test_the_prod_dry_run_warns_and_drops_nothing(

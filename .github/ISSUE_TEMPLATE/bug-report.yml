@@ -1,0 +1,64 @@
+name: Bug report
+description: Report an error in the code or the guides
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove API keys, passwords, and connection strings from everything you paste. This repository is public.
+
+  - type: input
+    id: location
+    attributes:
+      label: Chapter, guide, or file
+      placeholder: chapters/ch03/01_offline_pipeline.md
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Commands you ran and their output
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: check-setup
+    attributes:
+      label: Output of `make check-setup`
+      description: Skip it if the bug is only in the text of a guide.
+      render: text
+    validations:
+      required: false
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Which environment did you use?
+      description: "`make env-status` prints it."
+      options:
+        - Local (Docker)
+        - Production (cloud)
+        - Not applicable
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Not applicable
+    validations:
+      required: false

@@ -1,7 +1,7 @@
 # From-scratch deployment runbook
 
 The verified order is **MongoDB Atlas → user sign-up → Prefect Cloud (+ one
-indexing run) → FastMCP on Prefect Horizon**. Each step depends on the previous
+indexing run) → FastMCP server on FastMCP Gateway (formerly Prefect Horizon)**. Each step depends on the previous
 one at *boot time* or, for the sign-up, at the *first request* (the server
 resolves the user per request, not at boot) — the dependencies are listed with
 each step so the order is auditable, not folklore.
@@ -16,7 +16,7 @@ make memory-atlas-up        # cluster + DB user + IP access list, waits for IDLE
 ```
 
 Owns ONLY infra: the cluster, the database user, and network access
-(including the Prefect/Horizon egress CIDRs via `ATLAS_ACCESS_CIDRS`). It does
+(including the Prefect/FastMCP Gateway egress CIDRs via `ATLAS_ACCESS_CIDRS`). It does
 NOT create app data or indexes.
 
 * Collection (Beanie) indexes are self-healing: every `init_mongodb()` call
@@ -34,11 +34,11 @@ make memory-signup USER_IDENTIFIER=<email> NAME="<display name>"
 
 Must run BEFORE anything that resolves a user:
 
-* Every MCP request names its user. On Horizon the gateway attaches the
+* Every MCP request names its user. On FastMCP Gateway the gateway attaches the
   authenticated actor's email (`horizon-actor-email`) and the server looks it
   up as `User.identifier` (case-insensitively), so **giving someone access =
-  invite them to the Horizon org + `make memory-signup USER_IDENTIFIER=<their
-  Horizon account email>`**. An email with no `User` row answers
+  invite them to the FastMCP Gateway org + `make memory-signup USER_IDENTIFIER=<their
+  FastMCP Gateway account email>`**. An email with no `User` row answers
   `configuration_error` naming `make memory-signup`; a service-account key
   carries no email and answers `configuration_error`. The server no longer pins
   a user at boot (no silent default-user creation — `scripts/signup.py` is the
@@ -87,11 +87,11 @@ or return nothing until this run has happened.
 Re-run it after ANY deploy that changes a search-index definition (ADR-015 added
 `text_search_index`): until the run, `search_memory` answers `search_mode: vector_only`.
 
-## 4. FastMCP server on Prefect Horizon
+## 4. FastMCP server on FastMCP Gateway
 
-Deployed via Horizon's GitHub integration (entrypoint
+Deployed via FastMCP Gateway's GitHub integration (entrypoint
 `apps/memory/src/tree/mcp/server.py:mcp`); pushes to `main` redeploy it.
-Horizon env must set (not `TREE_USER_IDENTIFIER` — ignored on HTTP; the
+FastMCP Gateway env must set (not `TREE_USER_IDENTIFIER` — ignored on HTTP; the
 request's `horizon-actor-email` names the user, step 2):
 
 * `MCP_SKIP_INDEX_BOOTSTRAP=true` — index bootstrap (Atlas index create +
@@ -103,9 +103,9 @@ request's `horizon-actor-email` names the user, step 2):
 Optional: `TREE_MCP__GRAPH_FILE_TTL_SECONDS` — how long a `graphs://` download
 link stays readable (default 300).
 
-**Horizon Authentication must stay enabled (Access mode never "Disabled")**:
+**FastMCP Gateway Authentication must stay enabled (Access mode never "Disabled")**:
 with it disabled the gateway neither verifies nor strips `horizon-*` headers,
-so anyone could name any user (ADR-014 §3). Users authenticate with Horizon
+so anyone could name any user (ADR-014 §3). Users authenticate with FastMCP Gateway
 OAuth (`/mcp` in Claude Code, `auth="oauth"` in Python via
 `tree.mcp.client.get_cloud_client`) or a personal API key (`Authorization:
 Bearer fmcp_…`) — both resolve to the same actor email. Without either, the
@@ -113,5 +113,5 @@ endpoint answers 401.
 
 ## Teardown
 
-Reverse order: Horizon server (UI) → `make memory-deploy-prefect-setup-down` →
+Reverse order: FastMCP Gateway server (UI) → `make memory-deploy-prefect-setup-down` →
 `make memory-atlas-down`.

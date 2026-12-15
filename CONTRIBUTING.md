@@ -1,27 +1,31 @@
 # Contributing
 
-## Repo layout
+We accept fixes to the code and the guides, not new features. The [README](README.md#questions-feedback-and-contributing) explains why, and where to post questions and ideas.
 
-This is a monorepo — see [`README.md`](README.md#repo-layout) for the layout and [`guides/0_0_0_local_setup.md`](guides/0_0_0_local_setup.md) for the prerequisites and installation.
+## Sending a fix
 
-## Development workflow
+1. Fork the repository and go through [Base setup](setup/README.md) in your clone.
+2. Create a branch off `main`, such as `fix/my-fix` or `docs/my-fix`.
+3. Make the change. [Repo layout](README.md#repo-layout) shows where everything lives, and [`AGENTS.md`](AGENTS.md) holds the design and documentation rules, for people and agents alike.
+4. [Run the checks](#running-the-checks).
+5. Open a pull request against `main`.
 
-1. Branch off `main`: `git checkout -b feat/my-feature` (or `fix/...`, `refactor/...`).
-2. Work inside the app that owns the change — memory code goes in `apps/memory/src/`, harness code in `apps/harness/src/`.
-3. Run targets via the root Makefile — `make help` lists them (see [QA and Tests](guides/0_0_0_local_setup.md#qa-and-tests)).
-4. Before committing: `make memory-format-fix && make memory-lint-fix && make pre-commit`.
-5. Open a PR against `main`. CI runs format, lint, and tests (`.github/workflows/ci.yml`).
+## Running the checks
 
-The full feature-development workflow, test conventions, and per-app design rules live in [`CLAUDE.md`](CLAUDE.md).
-
-## One-time local setup
-
-After cloning, tell git to ignore the monorepo-restructure commit in `blame` output so line authorship reflects the original authors:
+If you changed only docs, this is the only check you need:
 
 ```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
+make pre-commit
 ```
 
-## Editor settings
+For code changes, install [Bun](setup/03_optional_tools.md#bun-for-the-harness) and the packages of both apps once:
 
-`.editorconfig` defines indent / line-ending / trailing-whitespace rules per file type. VS Code, JetBrains IDEs, and Zed read it natively; Vim / Emacs need a plugin. No manual setup beyond opening the repo.
+```bash
+make memory-build && make harness-install
+```
+
+Then, run the same checks as the CI, on the local environment:
+
+```bash
+make format-check && make lint-check && make typecheck && make tests
+```

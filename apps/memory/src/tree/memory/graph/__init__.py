@@ -1,4 +1,4 @@
-"""Graph layer of the memory app: everything Chapter 8 adds on top of ``rag``.
+"""Graph layer of the memory app: everything Chapter 9 adds on top of ``rag``.
 
 ADR-006 §8. The write path — LLM extraction (:mod:`~tree.memory.graph.extraction`),
 ``add_entity``, ``dedup``, ``validation``, ``judge``, ``first_person_resolver``,

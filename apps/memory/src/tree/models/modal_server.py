@@ -10,7 +10,7 @@ below and the client both call. They rest on assumption H1 — a
 **Dedicated endpoint** named ``N`` is the Modal app ``ep-N`` with a server class
 ``Server``, which our App scripts copy — so the caller never learns which
 path served it. Every ``N`` of ours is ``tree-<slug>``, hence every app is
-``ep-tree-<slug>``: H1 needs the shape, not a particular name. ``tasks/141`` proves H1 live and owns the correction if it is false.
+``ep-tree-<slug>``: H1 needs the shape, not a particular name. H1 is proven live.
 
 This module imports the ``modal`` SDK, so it is imported by the driver and the
 client only — never by :mod:`tree.models.modal_catalog` and never at MCP boot.
@@ -91,7 +91,7 @@ _NORM_TOLERANCE = 1e-3
 
 
 class ChatSmokeTestReport(BaseModel):
-    """What one CHAT smoke test measured — the evidence ``tasks/141`` records."""
+    """What one CHAT smoke test measured."""
 
     url: str = Field(description="Root URL of the served model (no /v1).")
     served_model: str = Field(description="The id discovered from /v1/models.")
@@ -111,7 +111,7 @@ class ChatSmokeTestReport(BaseModel):
 
 
 class SmokeTestReport(BaseModel):
-    """What one smoke test measured — the evidence ``tasks/141`` records."""
+    """What one smoke test measured."""
 
     url: str = Field(description="Root URL of the served model (no /v1).")
     served_model: str = Field(description="The id discovered from /v1/models.")
@@ -450,8 +450,8 @@ async def _chat(url: str, bearer: str, served: str, entry: ModalLLMModelConfig) 
     # WHY it was empty, in one sentence the operator can act on. A server
     # started with a `--reasoning-parser` puts the thinking in
     # `reasoning_content` and leaves `content` empty when the budget ran out
-    # (SGLang v0.5.18, `serving_chat.py:700`) — the live failure of tasks/141
-    # round 1. Only the LENGTH of that trace is ever reported — and only when
+    # (SGLang v0.5.18, `serving_chat.py:700`) — seen live.
+    # Only the LENGTH of that trace is ever reported — and only when
     # the server sent TEXT: an untyped extra that comes back as a number or an
     # object has no length to report (`reasoning_length`) and no proof of
     # thinking, so it takes the plain branch. The diagnosis is an addition to

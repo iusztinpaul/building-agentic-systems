@@ -7,7 +7,7 @@ can never cross a parent boundary.
 
 Two strategies:
 
-* ``fixed_tokens`` — the Chapter-4 sliding token window (the algorithm the
+* ``fixed_tokens`` — the Chapter-5 sliding token window (the algorithm the
   pre-ADR-006 single-level splitter used). Structure blind: every parent's
   ``heading_path`` is empty.
 * ``recursive`` — split on the first separator level that actually cuts the
@@ -130,7 +130,7 @@ def _split_children(parent_content: str, config: ChunkingConfig) -> list[str]:
 
 
 def _fixed_window(text: str, level: ChunkLevelConfig) -> list[str]:
-    """The Chapter-4 sliding token window (the pre-ADR-006 algorithm).
+    """The Chapter-5 sliding token window (the pre-ADR-006 algorithm).
 
     ``overlap < size`` is enforced by :class:`ChunkLevelConfig`, so the stride
     is always positive and the loop always terminates.
@@ -150,7 +150,7 @@ def _fixed_window(text: str, level: ChunkLevelConfig) -> list[str]:
     A single character that alone costs more than ``size`` tokens is emitted
     whole — splitting it is what U+FFFD came from.
 
-    The stride stays the Chapter-4 one — ``size - overlap`` from the window's
+    The stride stays the Chapter-5 one — ``size - overlap`` from the window's
     NOMINAL end (``start + size``, even where the text ran out first) — so the
     window sequence is unchanged for text that needs no shrinking. Only a
     window that was actually shrunk strides from its real end instead, because

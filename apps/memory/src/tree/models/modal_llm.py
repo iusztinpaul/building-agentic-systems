@@ -18,7 +18,7 @@ constrained decoding: a ``json_object`` request is compiled into the permissive
 (``python/sglang/srt/entrypoints/openai/protocol.py`` at ``v0.5.18``, :230 and
 :1068-1069, read 2026-09-20) — so no permissive-schema fallback is needed. A
 STRICT schema is never sent: on a **Dedicated endpoint** it is compiled and
-DEGENERATE (``tasks/141`` round 2 — two models ran a number into an endless
+DEGENERATE (live, two models ran a number into an endless
 digit run until ``finish_reason=length``). A path-blind client may send only
 what EVERY route honours.
 
@@ -290,9 +290,8 @@ class ModalLLM(BaseLLM):
         #
         # The SDK's defaults are a 600 s timeout and TWO silent retries, so one
         # unbounded completion could hold a caller 30 minutes — and twice that
-        # through the gate's re-warm (measured: 13 minutes until killed,
-        # tasks/141 cycle 4d). `max_retries=0` leaves the ONE retry to the
-        # gate, which is the layer that can actually fix a cold server.
+        # through the gate's re-warm (measured: 13 minutes until killed).
+        # `max_retries=0` leaves the ONE retry to the gate, which is the layer that can actually fix a cold server.
         client = AsyncOpenAI(
             base_url=f"{url}/v1",
             api_key=self._proxy_token,

@@ -45,7 +45,7 @@ _ENDPOINT_NAME = "tree-voyage-4-nano"
 _APP_NAME = "ep-tree-voyage-4-nano"
 _FAKE_TOKEN = "hf_secret123"
 
-# The LLM whose live create sat on `provisioning` for 9m25s (`tasks/141`) —
+# The LLM whose live create sat on `provisioning` for 9m25s —
 # the model every wait message below is written about.
 _LLM_REPO_ID = "Qwen/Qwen3.5-0.8B"
 _LLM_ENDPOINT_NAME = "tree-qwen3-5-0-8b"
