@@ -362,7 +362,9 @@ shared Voyage budget.
      is now **5** and NO slot is spare. The headroom this bullet earmarked for
      `ingest-web-url-batch-etl` — dispatched by `mcp/tools.py:480` but never registered —
      no longer exists; that dispatch keeps failing closed into its `triggered: false`
-     degrade path until a slot is freed or the plan is raised.)
+     degrade path until a slot is freed or the plan is raised.
+     *Superseded: `search_web(ingest=true)` now submits a data-only `offline-pipeline` run
+     (`tree.offline.trigger_url_batch_ingest`), so it needs no deployment of its own.*)
    - **Ops note — stale deployment.** Per environment:
      `prefect deployment delete memory-indexing-etl/memory-indexing-etl`.
    - **Unchanged invariants.** Index ONCE after the gather, NEVER per-shard (indexing is a
