@@ -50,8 +50,9 @@ User-facing:
 - setup/ and chapters/chNN/ (one folder per book chapter): book-scoped documentation; every guide reflects a step from the book, and every chapter has a folder, even with no code, and each chapters/chNN/README.md only holds the chapter's quick start, agent prompt, guides, code, commands and resources. All setup and usage docs live there, so readers run each step as the book reaches it. Optional guides carry a `bonus_` prefix. Good examples: `chapters/ch03/02_deploying_mongodb.md`, `chapters/ch05/03_bonus_deploying_embedding_models_on_modal.md`. Bad example: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name).
 
 Agent-facing:
-- docs/glossary.md: domain used by agents during development
-- docs/notes: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
+- GLOSSARY.md: domain used by agents during development
+- docs/agents/: how agents use the glossary (`domain.md`), the GitHub issues (`issue-tracker.md`), and the triage labels (`triage-labels.md`)
+- notes/: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
 
 # Running commands
 

@@ -349,6 +349,5 @@ parallel) × (in-container task concurrency).
 ## Cross-links
 
 - `deployment-runbook.md` — ordered prod bring-up (Atlas → sign-up → Prefect Cloud → MCP).
-- `docs/adrs/002_pipeline_concurrency_and_voyage_rate_limiting.md` — the concurrency decisions.
 - Wiki: `prefect-work-pools`, `prefect-workers`, `prefect-deployments`, `prefect-server`,
   `deployment-decoupled-scaling`, `concurrency-control-layers`, `prefect-global-concurrency-limits`.

@@ -17,10 +17,12 @@ on:
       - "README.md"
       - "AGENTS.md"
       - "CONTRIBUTING.md"
+      - "GLOSSARY.md"
       - "apps/*/README.md"
       - "setup/**"
       - "chapters/**"
       - "docs/**"
+      - "notes/**"
 
 # Keep only the latest run per branch/PR: a new push cancels any in-progress run
 # for the same ref so we never burn runners on superseded commits.
