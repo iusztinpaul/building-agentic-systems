@@ -113,7 +113,12 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 
 ## Questions, feedback, and contributing
 
-Open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues) for questions, feedback, and bugs. To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+We welcome all feedback and questions about the book and the code:
+
+- **Questions, ideas, and feedback:** post them in [GitHub Discussions](https://github.com/iusztinpaul/building-agentic-systems/discussions) or on the Manning forum (the link will be added here when the book gets its page).
+- **Bugs in the code or the guides:** open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues/new/choose).
+
+As this repository holds the code of a printed book, we can't accept contributions that extend the code of the chapters. They would make it drift from what readers see on the page. Fixes are welcome, and [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to send one.
 
 ## Citation
 
