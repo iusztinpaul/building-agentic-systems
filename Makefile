@@ -57,8 +57,9 @@ harness-%: # Run <target> inside apps/harness. Example: make harness-tests, make
 
 # --- Shared infrastructure (MongoDB + mongot) ---
 
-docker-secret-perms: # Make the MongoDB keyfile and mongot password file owner-only; git checks them out as 644 and both daemons refuse that.
-	chmod 600 docker/mongodb/keyfile docker/mongot/passwordFile
+docker-secret-perms: # Make the mongot password file owner-only, as mongot requires, and the MongoDB keyfile readable by the container, which makes its own owner-only copy.
+	chmod 644 docker/mongodb/keyfile
+	chmod 600 docker/mongot/passwordFile
 
 local-start: docker-secret-perms # Start shared infra (MongoDB + mongot) via Docker Compose.
 	docker compose --env-file $(ENV_FILE) up -d
