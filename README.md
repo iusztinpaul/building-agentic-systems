@@ -97,18 +97,19 @@ The code runs on a conventional laptop, with no GPU. The heavy computation, the 
 
 ## Repo layout
 
-This is a monorepo. Each app owns its own build files; cross-app concerns stay at the root.
-
-- `apps/memory/`: Python app (uv + Prefect + FastMCP).
-- `apps/harness/`: TypeScript agent (Bun + Ink).
-- `setup/`: the base setup, with a quickstart, the tools to install, and troubleshooting.
-- `chapters/`: run instructions, one folder per book chapter (`ch01/` to `ch12/`).
-- `sources/`: the data-ingestion source files.
-- `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).
-- `docker-compose.yml`: spins up MongoDB + mongot + Prefect server + a Prefect worker.
-- `.mcp.json`: declares the MCP servers: `tree-memory-local`, which the harness and Claude Code start on your machine, and `tree-memory`, the one you deploy.
-- `.env`: shared secrets and infra settings (see `.env.example`).
-- `Makefile`: thin root that delegates per-app (`make memory-<t>` / `make harness-<t>`) and owns infra + aggregate targets.
+```text
+building-agentic-systems/
+├── apps/
+│   ├── harness/   The agent, in TypeScript
+│   └── memory/    The data pipelines, the memory, and the MCP server, in Python
+├── chapters/      The guides, one folder per book chapter
+├── data/          Sample notes to ingest into your memory
+├── docker/        Config files of the local database and its search engine
+├── docs/          Instructions for coding agents and development notes
+├── scripts/       Helper scripts, such as the one behind `make check-setup`
+├── setup/         The base setup, where you start
+└── sources/       Lists of sources the data pipelines ingest
+```
 
 ## Questions, feedback, and contributing
 
