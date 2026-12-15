@@ -47,7 +47,9 @@ https://github.com/iusztinpaul/building-agentic-systems
 
 > **Tip:** Start with [Base setup](setup/README.md), then follow the chapters in order. The full system is up only after you go through all of them.
 
-Each chapter folder has a `README.md` with a Quick start, a prompt for your agent, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional. If something fails, see [Troubleshooting](setup/04_troubleshooting.md). Chapters 1 and 4 have no code, and the code of Chapters 7, 8, 10, and 12 is not released yet.
+To learn how to get the most out of this book, see [Chapter 1](chapters/ch01).
+
+If something fails, see [Troubleshooting](setup/04_troubleshooting.md).
 
 | Module | Guides |
 | --- | --- |
@@ -81,11 +83,15 @@ Instead, the code is organized into deep modules that run by themselves:
 
 ## Prerequisites
 
-The book assumes you are comfortable with Python, including `async` code, and with running commands in a terminal.
+The most important prerequisite is being comfortable with Python, including `async` code, as most of the code is written in it.
 
-You need git, GNU Make, uv, and Docker. [Installing the tools](setup/01_installing_the_tools.md) has the steps for macOS, Linux, and Windows.
+It also helps, but it's not required, to have:
 
-Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and FastMCP Gateway (formerly Prefect Horizon). The guides introduce each API key when a chapter needs it.
+- Called an LLM through an API, such as Gemini or Claude.
+- Run commands in a terminal and used Docker. The guides give you every command.
+- Read some TypeScript, as the harness from Chapter 6 is written in it.
+
+For the tools to install, see [Base setup](setup/README.md).
 
 ## Hardware requirements
 
