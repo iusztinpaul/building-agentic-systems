@@ -51,7 +51,7 @@ User-facing:
 
 Agent-facing:
 - GLOSSARY.md: domain used by agents during development
-- notes/: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
+- docs/notes/: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
 
 # Running commands
 

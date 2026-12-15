@@ -6,7 +6,7 @@ How the engineering skills should use this repo's domain documentation when expl
 
 - [`GLOSSARY.md`](../../GLOSSARY.md) at the repo root: the one glossary for both apps.
 
-`notes/` holds unofficial development notes. Use them only as a last resort to fill in gaps.
+`docs/notes/` holds unofficial development notes. Use them only as a last resort to fill in gaps.
 
 ## Use the glossary's vocabulary
 
