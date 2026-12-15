@@ -54,13 +54,16 @@ The guides give the arguments each target needs.
 
 ## Resources
 
-- [arXiv metadata snapshot](https://huggingface.co/datasets/librarian-bots/arxiv-metadata-snapshot): the Hugging Face dataset behind the arXiv source
+### Learn more
+
 - [arXiv monthly submissions](https://arxiv.org/stats/monthly_submissions): how fast arXiv grows
 - [Streaming datasets](https://huggingface.co/docs/datasets/en/stream): reading a Hugging Face dataset in chunks
-- [Prefect work pools](https://docs.prefect.io/v3/concepts/work-pools): how Prefect queues and runs work
-- [MongoDB Shell](https://www.mongodb.com/try/download/shell): the `mongosh` CLI
-- [MongoDB Compass](https://www.mongodb.com/try/download/compass): the GUI for inspecting your data
-- [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api): fetching YouTube captions in Python
-- [Bright Data Web Scraper API](https://docs.brightdata.com/scraping-automation/web-data-apis/web-scraper-api/overview): the managed scraping service
 - [Gemini video understanding](https://ai.google.dev/gemini-api/docs/video-understanding): transcribing videos without captions
 - [But what is a neural network?](https://www.youtube.com/watch?v=aircAruvnKk): the 3Blue1Brown video used in the cost example
+
+### Tools and services
+
+- [arXiv metadata snapshot](https://huggingface.co/datasets/librarian-bots/arxiv-metadata-snapshot): the Hugging Face dataset behind the arXiv source
+- [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api): fetching YouTube captions in Python
+- [Bright Data Web Scraper API](https://docs.brightdata.com/scraping-automation/web-data-apis/web-scraper-api/overview): the managed scraping service
+- [MongoDB Shell and Compass](../../setup/03_optional_tools.md#browsing-the-database): inspecting your data
