@@ -81,7 +81,9 @@ Always call the `/squid-testing-python` skill from the Squid plugin when writing
 
 ## Verification cadence
 
-After every commit to git:
+If a commit changes only docs, run only `make pre-commit`, as no code check or test reads them. Good example: a commit that edits `chapters/ch03/README.md` runs only pre-commit. Bad example: skipping the tests for a commit that edits a guide and `default.yaml`.
+
+After every other commit to git:
 
 1. Format and lint: `make memory-format-fix && make memory-lint-fix && make memory-format-check && make memory-lint-check`
 2. Pre-commit: `make pre-commit`

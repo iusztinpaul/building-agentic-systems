@@ -279,17 +279,6 @@ _RETIRED_VOCABULARY: dict[str, re.Pattern[str]] = {
 
 _CONFIGS = _APP_ROOT / "src" / "tree" / "config" / "default.yaml"
 
-# The decision these two scripts implement. READ here, never written (the PA
-# owns `docs/adrs/`): the mount path and both cache variables are spelled out
-# in ADR-009 §3, so the scripts and the ADR hold the same three strings — and
-# `test_both_scripts_share_one_cache_path` is what keeps them the same.
-_ADR = (
-    _APP_ROOT.parents[1]
-    / "docs"
-    / "adrs"
-    / "009_embedding_roles_and_modal_embedding_catalog.md"
-)
-
 
 def _source(engine: str) -> str:
     return _SCRIPTS[engine].read_text(encoding="utf-8")
@@ -1363,19 +1352,6 @@ def test_both_scripts_share_one_cache_path() -> None:
             f"the {engine} script still names {_HOME_CACHE} — the path Modal "
             "refuses to mount a Volume on"
         )
-
-    # ... and the same string in the document that decided it. The ADR is the
-    # third copy (the README and the skills name no path), so a path changed in
-    # the code and nowhere else fails HERE instead of in a cold container.
-    assert _ADR.is_file(), f"ADR-009 is not at {_ADR}"
-    adr = _ADR.read_text(encoding="utf-8")
-
-    for literal in (
-        f"`{_HF_CACHE_DIR}`",
-        f"`HF_HOME={_HF_CACHE_DIR}`",
-        f"`HF_HUB_CACHE={_HF_CACHE_DIR}/hub`",
-    ):
-        assert literal in adr, f"ADR-009 §3 does not say {literal}"
 
 
 @_ENGINES

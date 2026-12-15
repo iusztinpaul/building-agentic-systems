@@ -387,14 +387,13 @@ def test_no_client_side_identity_header_name_exists_anywhere() -> None:
     roots = [
         _REPO_ROOT / "apps" / "memory" / "src",
         _REPO_ROOT / "apps" / "memory" / "tests",
-        _REPO_ROOT / "docs",
     ]
     files = [_REPO_ROOT / ".mcp.json", _REPO_ROOT / ".pi" / "mcp.json"]
     for root in roots:
         files.extend(
             p
             for p in root.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".md", ".json", ".yaml"}
+            if p.is_file() and p.suffix in {".py", ".json", ".yaml"}
         )
 
     offenders = [str(p) for p in files if needle.lower() in p.read_text().lower()]

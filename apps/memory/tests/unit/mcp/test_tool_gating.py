@@ -41,10 +41,8 @@ _GRAPH_ONLY_TOOLS = [
     "review_reject",
 ]
 
-# The pre-task-173 name of ``visualize_memory_structure``, spelled as a
-# concatenation so this file is not a hit for the stale-name docs guard
-# (``tests/unit/test_structure_view_docs.py``).
-_RETIRED_GRAPH_VIEW_TOOL = "visualize_memory" + "_graph"
+# The pre-task-173 name of ``visualize_memory_structure``.
+_RETIRED_GRAPH_VIEW_TOOL = "visualize_memory_graph"
 
 # Modules that may only ever be imported by a graphrag server.
 # ``tree.mcp.graph_download`` is deliberately NOT here — it is the MODE-NEUTRAL
