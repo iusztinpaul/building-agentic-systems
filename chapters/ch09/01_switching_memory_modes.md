@@ -11,9 +11,9 @@ The guide for Chapter 9 on switching the memory from `rag` to `graphrag`. It ass
 
 ## 2. Switch
 
-There is no migration between modes. Switching resets the memory and ingests everything again, for all users.
+There is no migration between modes. Switching drops the memory of all users. Then, each user builds theirs again.
 
-The extraction runs on Gemini, so it needs a `GOOGLE_API_KEY`. Set the key and the mode in `.env`, where the pipelines and the local MCP server both read them:
+The extraction runs on Gemini, so it needs the `GOOGLE_API_KEY` from [Running the harness](../ch06/01_running_the_harness.md#1-install-it). Set the key and the mode in `.env`, where the pipelines and the local MCP server both read them:
 
 ```bash
 GOOGLE_API_KEY=your-google-api-key
@@ -27,7 +27,7 @@ make env-local
 make local-restart
 ```
 
-Dry run the reset, which prints the target, the mode, and the row counts:
+Dry run the reset, which prints the target, the mode, and the row counts. It ends with a `make` error on purpose, as nothing was dropped:
 
 ```bash
 make memory-reset-mode
@@ -39,7 +39,7 @@ Drop `memory` and `memory_clusters`. It keeps `documents` and `users`:
 make memory-reset-mode CONFIRM=yes
 ```
 
-Build the memory again from the documents you already have:
+Build your memory again from the documents you already have, which calls Gemini once per parent chunk. The dry run's `become pending` count covers all users. For another user, add `USER_IDENTIFIER=<email>`:
 
 ```bash
 make memory-run-memory-pipeline

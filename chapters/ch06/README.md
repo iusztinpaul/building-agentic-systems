@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Ask the harness about your memory. It needs [Bun](../../setup/03_optional_tools.md#bun-for-the-harness), a `GOOGLE_API_KEY` in `.env`, and the local stack from [Base setup](../../setup/README.md).
+Ask the harness about your memory. It needs [Bun](../../setup/03_optional_tools.md#bun-for-the-harness), the memory from [Chapter 5](../ch05/README.md), and two values in `.env`: a `GOOGLE_API_KEY` (step 1 of [Running the harness](01_running_the_harness.md#1-install-it)), and your email as `TREE_USER_IDENTIFIER` (step 1 of [Running the MCP server](../ch05/05_running_mcp_server.md#1-choose-the-environment-and-the-user)).
 
 ```bash
 make harness-install
@@ -15,22 +15,8 @@ make harness-dev
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 6, "Implementing your custom harness", of the book "Agent Engineering".
-
-1. Read README.md, AGENTS.md, and chapters/ch06/README.md.
-2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
-   is set up yet, take me through setup/README.md first.
-3. Run the Quick start of chapters/ch06/README.md with me, then walk me through the
-   chapter's guides in order. Ask before starting a guide marked Bonus.
-4. The memory tools need a memory. If I have none, offer to run the Quick start of
-   chapters/ch05/README.md first.
-5. Before each command, tell me in one sentence what it does. After it, check that it
-   worked before moving on.
-6. When a step needs an API key or an account, stop and tell me where to get it and which
-   variable to set in .env. Never ask me to paste a secret into the chat, and never print
-   the contents of .env.
-7. Use the local environment (make env-local). Ask before any step that deploys to the
-   cloud or costs money.
+Guide me through Chapter 6 of the book "Agent Engineering".
+Read docs/agents/guiding-readers.md, then follow it through chapters/ch06/README.md.
 ```
 
 ## Guides

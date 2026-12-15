@@ -10,7 +10,7 @@ If you come from the cloud guides, switch back to the local environment. Otherwi
 make env-local
 ```
 
-Set `TREE_USER_IDENTIFIER` in `.env` to the email you signed up with in [Base setup](../../setup/README.md#4-create-your-user):
+Set `TREE_USER_IDENTIFIER` in `.env` to the email you signed up with in [Base setup](../../setup/README.md#4-create-your-user), which `make memory-whoami` prints. With another value, such as the default `you@example.com`, every memory tool answers `No user with identifier ...` and suggests signing up that user. Fix the value instead:
 
 ```bash
 TREE_USER_IDENTIFIER=<your-email>
@@ -24,7 +24,7 @@ Open Claude Code from the repository root. It starts the server by itself, as de
 claude
 ```
 
-Accept the project's MCP servers when asked, then run `/mcp`.
+Accept the project's MCP servers when asked, then run `/mcp`. If Claude Code was already open, also reconnect `tree-memory-local` from there, as the server reads `.env` only when it starts.
 
 Expected outcome: `tree-memory-local` shows as connected. `tree-memory` is the deployed server, which fails to connect until you go through [Deploying the MCP server](07_optional_deploying_mcp.md).
 
@@ -43,7 +43,7 @@ Starting MCP server 'Tree Memory' with transport 'stdio'
 
 ## 3. Use the memory
 
-The [`tree-memory`](../../.agents/skills/tree-memory/SKILL.md) skill teaches the agent how to use the memory tools. Paste these prompts one at a time:
+The [`tree-memory`](../../.agents/skills/tree-memory/SKILL.md) skill teaches the agent how to use the memory tools. Only you can start it, so paste these prompts yourself, one at a time:
 
 Ingest a local file:
 

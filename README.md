@@ -23,27 +23,17 @@ In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halve
 
 ## Give this to your agent
 
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter folder has its own prompt and a Quick start with the commands.
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter with code has its own prompt and a Quick start with the commands.
 
 ```text
 Help me install, set up, and run the code of the book "Agent Engineering":
 https://github.com/iusztinpaul/building-agentic-systems
 
-1. Clone the repository if I am not already in it, and read README.md and AGENTS.md.
-2. Follow setup/README.md step by step, until make check-setup prints only [OK]. If a tool
-   is missing on my machine, tell me how to install it.
-3. Ask me which chapter I am reading. Open that chapter's folder (chapters/ch01 to
-   chapters/ch12), read its README.md, and run its Quick start with me. Then walk me
-   through its guides in order.
-4. Before each command, tell me in one sentence what it does. After it, check that it
-   worked before moving on.
-5. When a step needs an API key or an account, stop and tell me where to get it and which
-   variable to set in .env. Never ask me to paste a secret into the chat, and never print
-   the contents of .env.
-6. Use the local environment (make env-local). Do not deploy anything to the cloud or
-   spend money unless I ask for it.
-7. If something fails, read the error, check the guide again, and fix the cause before
-   retrying.
+1. Clone the repository if I am not already in it.
+2. Unless make check-setup already prints only [OK], follow the prompt under "Give this to
+   your agent" in setup/README.md.
+3. Ask me which chapter I am reading, then follow the prompt under the same heading in
+   that chapter's README.md, under chapters/. If it has none, tell me what that README says.
 ```
 
 ## Table of contents

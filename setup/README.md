@@ -10,20 +10,10 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an
 Set up the code of the book "Agent Engineering" on my machine and verify that it works:
 https://github.com/iusztinpaul/building-agentic-systems
 
-1. Clone the repository if I am not already in it, then read setup/README.md and
-   setup/01_installing_the_tools.md.
-2. Check my operating system, my free disk space, and which of the tools I already have.
-   Tell me what is missing and ask me before installing anything. If a command needs my
-   password or a click in an app, stop and let me do it.
-3. Follow the Quickstart of setup/README.md step by step. Before each command, tell me in
-   one sentence what it does. If .env already exists, keep it and don't overwrite it.
-4. Ask me for the email to create my user with. Don't make one up.
-5. Run make check-setup. If it prints a [FAIL], apply the fix printed under it, or look it
-   up in setup/04_troubleshooting.md, and run it again until every line is [OK].
-6. Stay on the local environment. Never print the contents of .env, and never delete my
-   Docker containers, volumes, or data without asking me.
-7. At the end, show me the output of make check-setup, tell me how to stop and restart the
-   stack, and point me to chapters/ch01/README.md.
+1. Clone the repository if I am not already in it.
+2. Read docs/agents/guiding-readers.md, then follow it through "Before you start" and the
+   "Quickstart" of setup/README.md.
+3. Tell me what its "Next steps" says, without running it.
 ```
 
 ## Before you start
@@ -50,10 +40,10 @@ cd building-agentic-systems
 
 ### 2. Create your configuration file
 
-The defaults work as they are, so there is nothing to fill in yet:
+The defaults work as they are, so there is nothing to fill in yet. If you already have a `.env`, this keeps it:
 
 ```bash
-cp .env.example .env
+cp -n .env.example .env
 ```
 
 ### 3. Start the local stack

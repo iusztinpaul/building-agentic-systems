@@ -16,22 +16,10 @@ Expected outcome: the run ends with `Done. Flow completed successfully.`, and th
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 2, "Ingesting your data", of the book "Agent Engineering".
-
-1. Read README.md, AGENTS.md, and chapters/ch02/README.md.
-2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
-   is set up yet, take me through setup/README.md first.
-3. Run the Quick start of chapters/ch02/README.md with me, then walk me through the chapter's
-   guides in order. Ask before starting a guide marked Bonus.
-4. After the run, show me the ingested documents in MongoDB and point me to the code
-   listed under Code that produced them.
-5. Before each command, tell me in one sentence what it does. After it, check that it
-   worked before moving on.
-6. When a step needs an API key or an account, stop and tell me where to get it and which
-   variable to set in .env. Never ask me to paste a secret into the chat, and never print
-   the contents of .env.
-7. Use the local environment (make env-local). Ask before any step that deploys to the
-   cloud or costs money.
+Guide me through Chapter 2 of the book "Agent Engineering".
+Read docs/agents/guiding-readers.md, then follow it through chapters/ch02/README.md. At the
+end, show me a few of the ingested documents in MongoDB and point me to the code under Code
+that produced them.
 ```
 
 ## Guides

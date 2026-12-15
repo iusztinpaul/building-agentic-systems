@@ -10,6 +10,15 @@ make memory-deploy-model-test MODEL=LiquidAI/LFM2.5-350M
 make memory-deploy-model-stop MODEL=LiquidAI/LFM2.5-350M
 ```
 
+## Give this to your agent
+
+Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
+
+```text
+Guide me through Chapter 11 of the book "Agent Engineering".
+Read docs/agents/guiding-readers.md, then follow it through chapters/ch11/README.md.
+```
+
 ## Guides
 
 1. [Deploying LLMs on Modal](01_deploying_modal_llms.md)

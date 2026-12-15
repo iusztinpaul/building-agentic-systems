@@ -19,22 +19,9 @@ Duplicates are not ingested again. If you ran the Chapter 3 backfill, the first 
 Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
 
 ```text
-Guide me through Chapter 5, "Building your personal assistant with agentic RAG", of the book "Agent Engineering".
-
-1. Read README.md, AGENTS.md, and chapters/ch05/README.md.
-2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
-   is set up yet, take me through setup/README.md first.
-3. Run the Quick start of chapters/ch05/README.md with me, then walk me through the chapter's
-   guides in order. Ask before starting a guide marked Bonus or Optional.
-4. After the run, search the memory with a question of mine and show me which chunks
-   came back.
-5. Before each command, tell me in one sentence what it does. After it, check that it
-   worked before moving on.
-6. When a step needs an API key or an account, stop and tell me where to get it and which
-   variable to set in .env. Never ask me to paste a secret into the chat, and never print
-   the contents of .env.
-7. Use the local environment (make env-local). Ask before any step that deploys to the
-   cloud or costs money.
+Guide me through Chapter 5 of the book "Agent Engineering".
+Read docs/agents/guiding-readers.md, then follow it through chapters/ch05/README.md. At the
+end, search the memory with a question of mine and show me the chunks that came back.
 ```
 
 ## Guides
