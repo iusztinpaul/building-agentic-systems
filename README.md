@@ -49,9 +49,9 @@ https://github.com/iusztinpaul/building-agentic-systems
 
 Each chapter folder has a `README.md` with a Quick start, a prompt for your agent, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional. Chapters 1 and 4 have no code, and the code of Chapters 7, 8, 10, and 12 is not released yet.
 
-| Chapter | Full details |
+| Module | Guides |
 | --- | --- |
-| Setup | [`setup/`](setup) |
+| Base setup | [`setup/`](setup) |
 | Chapter 1: Designing your personal assistant | [`chapters/ch01/`](chapters/ch01) |
 | Chapter 2: Ingesting your data | [`chapters/ch02/`](chapters/ch02) |
 | Chapter 3: Running and deploying data pipelines | [`chapters/ch03/`](chapters/ch03) |
