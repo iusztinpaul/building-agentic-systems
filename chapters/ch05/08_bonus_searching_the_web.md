@@ -46,3 +46,7 @@ To add a single page to your memory in one step, run the online pipeline on its 
 ```bash
 make memory-run-pipeline MODE=online SOURCE="https://www.mongodb.com/docs/vector-search/"
 ```
+
+## Next steps
+
+To run the harness, continue with [Chapter 6](../ch06/README.md).

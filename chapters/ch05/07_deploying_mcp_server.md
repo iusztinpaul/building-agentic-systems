@@ -152,3 +152,7 @@ Every prompt adds at least one `tools/call` row to the **Logs** tab from FastMCP
 Delete the server from FastMCP Gateway, within its **Settings** tab.
 
 To tear down everything else too, continue in reverse order with the [memory pipeline](04_deploy_memory_pipeline_to_prefect_cloud.md#teardown), the [data pipeline](../ch03/03_deploying_prefect.md#teardown), and the [MongoDB Atlas cluster](../ch03/02_deploying_mongodb.md#teardown).
+
+## Next steps
+
+To search the web from the command line, continue with [Searching and scraping the web from the CLI](08_bonus_searching_the_web.md). To run the harness, skip to [Chapter 6](../ch06/README.md).

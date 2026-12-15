@@ -7,7 +7,7 @@ What `make local-start` runs on your machine, and how to apply your changes to i
 | Service | Role |
 | :-- | :-- |
 | `mongodb` | The database, on port 27017. Its data survives restarts |
-| `mongodb-init` | Creates the admin user, then exits |
+| `mongodb-init` | Prepares the database for search, then exits |
 | `mongot` | MongoDB's search engine, behind the text and vector indexes |
 | `prefect-server` | Orchestrates the pipelines. Its dashboard is at http://127.0.0.1:4200/dashboard |
 | `prefect-worker` | Runs the pipelines |
@@ -77,3 +77,7 @@ Switch to another existing user:
 ```bash
 make memory-set-current-user USER_IDENTIFIER=<email>
 ```
+
+## Next steps
+
+To browse the database or prepare for the later chapters, continue with [Optional tools](03_optional_tools.md).

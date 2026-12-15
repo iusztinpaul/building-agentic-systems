@@ -27,9 +27,8 @@ Help me install, set up, and run the code of the book "Agent Engineering":
 https://github.com/iusztinpaul/building-agentic-systems
 
 1. Clone the repository if I am not already in it, and read README.md and AGENTS.md.
-2. Follow setup/README.md step by step: check the prerequisites on my machine, tell me
-   what is missing and how to install it, then run the installation and start the local
-   Docker stack.
+2. Follow setup/README.md step by step, until make check-setup prints only [OK]. If a tool
+   is missing on my machine, tell me how to install it.
 3. Ask me which chapter I am reading. Open that chapter's folder (chapters/ch01 to
    chapters/ch12), read its README.md, and run its Quick start with me. Then walk me
    through its guides in order.

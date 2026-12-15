@@ -38,3 +38,7 @@ The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) als
     ```bash
     direnv allow
     ```
+
+## Next steps
+
+If something doesn't work, continue with [Troubleshooting](04_troubleshooting.md). Otherwise, skip to [Chapter 1](../chapters/ch01/README.md).

@@ -85,3 +85,7 @@ Then, continue from [step 3 of the Quickstart](README.md#3-start-the-local-stack
 ## Still stuck?
 
 Ask in [GitHub Discussions](https://github.com/iusztinpaul/building-agentic-systems/discussions). Include your operating system, the command you ran, and the output of `make check-setup`. Don't paste your `.env`, as it holds your API keys.
+
+## Next steps
+
+Once `make check-setup` prints only `[OK]`, continue with [Chapter 1](../chapters/ch01/README.md).

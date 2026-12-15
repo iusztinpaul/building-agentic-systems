@@ -13,7 +13,7 @@ The guide for deploying the pipelines to Prefect Cloud, from Chapter 3, section 
 | `online-pipeline` | Takes one source through data and memory | both |
 | `offline-pipeline` | Takes a batch of sources through data and memory. Scheduled at 3 AM UTC, but paused | both |
 
-Locally, the `prefect-worker` container from `make local-start` serves them all. You can see them at http://127.0.0.1:4200/dashboard:
+Locally, the `prefect-worker` container from `make local-start` serves them all. While the local stack is running, you can see them at http://127.0.0.1:4200/dashboard:
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
@@ -64,16 +64,16 @@ The setup script copies these values to Prefect Cloud, so all of them must be th
 
 ### 4. Deploy the data pipelines
 
-Create your user in the production database. Use the email you will sign in with on FastMCP Gateway in Chapter 5, as the deployed MCP server finds you by it:
+Create your user in the production database, as it's separate from the local one. **Replace `your-email@example.com`** with the email you will sign in with on FastMCP Gateway in Chapter 5, as the deployed MCP server finds you by it:
 
 ```bash
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+make memory-signup USER_IDENTIFIER=your-email@example.com
 ```
 
 Expected output, where `Created user ...` shows up only the first time:
 
 ```text
-Created user identifier=pauliusztin@decodingai.com id=<user-id>
+Created user identifier=<your-email> id=<user-id>
 Set current user -> id=<user-id>
 ```
 
@@ -214,4 +214,4 @@ The credentials also stay in Prefect Cloud. Delete the `tree-*` blocks and varia
 
 ## Next steps
 
-To build the memory, continue with [Setting up the memory pipeline](../ch05/01_setup_memory_pipeline.md).
+To learn the agent design patterns, continue with [Chapter 4](../ch04/README.md).

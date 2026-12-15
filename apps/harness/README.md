@@ -12,8 +12,8 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Help me set up and run the harness (apps/harness) of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch06/README.md.
-2. Check that the base setup from setup/README.md is done on my machine. If it is not,
-   take me through it first.
+2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
+   is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch06/README.md with me, then walk me through its guides
    in order. Ask before starting a guide marked Bonus.
 4. The memory tools need a memory. If I have none, offer to run the Quick start of

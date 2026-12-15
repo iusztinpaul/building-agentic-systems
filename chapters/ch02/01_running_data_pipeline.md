@@ -4,22 +4,10 @@ The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes you 
 
 Let's run the whole data pipeline once, to build up the intuition before going through the code. `sources/light.yaml` contains 10 Substack articles and needs no API keys.
 
-Point the environment to the local Docker stack, which prints `Env target: local (.env)`:
+If you stopped the local stack since the base setup, bring it back with `make local-start`. Then, check that the stack and your user are in place. Every line must print `[OK]`:
 
 ```bash
-make env-local
-```
-
-Start it, if it's not already running. `docker ps` must list four `tree-*` containers:
-
-```bash
-make local-start
-```
-
-Create your user, if you haven't during the base setup. Use **your own email**. It prints `Set current user -> id=<user-id>`:
-
-```bash
-make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
+make check-setup
 ```
 
 Run the pipeline, which takes about 1 minute:
@@ -57,4 +45,4 @@ To look at the documents themselves, connect mongosh or MongoDB Compass as shown
 
 ## Next steps
 
-To run the backfill, continue with [Offline batch processing: backfills and crons](../ch03/01_offline_pipeline.md).
+To run the backfill, continue with [Chapter 3](../ch03/README.md).

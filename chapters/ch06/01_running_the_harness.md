@@ -39,4 +39,4 @@ Every session is saved as a JSONL transcript under `~/.tree/projects/<cwd-hash>/
 
 ## Next steps
 
-To run your own scripts around the agent's actions, continue with [Configuring hooks](02_bonus_configuring_hooks.md).
+To run your own scripts around the agent's actions, continue with [Configuring hooks](02_bonus_configuring_hooks.md). To add observability, skip to [Chapter 7](../ch07/README.md).

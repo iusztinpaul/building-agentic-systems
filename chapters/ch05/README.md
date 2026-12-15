@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting up the memory pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
+Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting up the memory pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Base setup](../../setup/README.md).
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
@@ -22,8 +22,8 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Guide me through Chapter 5, "Building your personal assistant with agentic RAG", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch05/README.md.
-2. Check that the base setup from setup/README.md is done on my machine. If it is not,
-   take me through it first.
+2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
+   is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch05/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. After the run, search the memory with a question of mine and show me which chunks

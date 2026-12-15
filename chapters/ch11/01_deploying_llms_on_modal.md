@@ -36,3 +36,7 @@ make memory-deploy-model-stop MODEL=LiquidAI/LFM2.5-350M
 ```
 
 The Modal gotchas at the end of [Deploying embedding models on Modal](../ch05/03_bonus_deploying_embedding_models_on_modal.md) apply to LLMs too.
+
+## Next steps
+
+To operate AI systems in production, continue with [Chapter 12](../ch12/README.md).

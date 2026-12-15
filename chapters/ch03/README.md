@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Run the offline pipeline as a backfill over the full source set, then ingest one URL on demand. It assumes the local stack and the user from [Chapter 2](../ch02/README.md#quick-start).
+Run the offline pipeline as a backfill over the full source set, then ingest one URL on demand. It assumes the local stack and the user from [Base setup](../../setup/README.md), and the Bright Data keys from [Offline batch processing](01_offline_pipeline.md#running-the-backfill).
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
@@ -12,7 +12,7 @@ make memory-check-db
 
 Expected outcome: both runs end with `Done. Flow completed successfully.`, and `tree.documents` grows to about 10,000.
 
-[Offline batch processing](01_offline_pipeline.md) covers the Bright Data keys both commands need. The two deployment guides move the same pipeline to the cloud.
+The two deployment guides move the same pipeline to the cloud.
 
 ## Give this to your agent
 
@@ -22,8 +22,8 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Guide me through Chapter 3, "Running and deploying data pipelines", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch03/README.md.
-2. Check that the base setup from setup/README.md is done on my machine. If it is not,
-   take me through it first.
+2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
+   is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch03/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. The MongoDB Atlas and Prefect Cloud guides create cloud resources. Explain what each

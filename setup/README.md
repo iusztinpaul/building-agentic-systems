@@ -74,7 +74,7 @@ Expected output, at the end, in any order:
 ✔ Container tree-mongodb-init   Exited
 ```
 
-`tree-mongodb-init` is meant to exit, as it only creates the database's admin user.
+`tree-mongodb-init` is meant to exit, as it only prepares the database for search.
 
 ### 4. Create your user
 
@@ -118,7 +118,7 @@ If you see a `[FAIL]`, run the fix printed under it, then run `make check-setup`
 
 ## Next steps
 
-Continue with [Chapter 1](../chapters/ch01/README.md#getting-the-most-out-of-this-book), which explains how to get the most out of this book. Then, you ingest your first documents in [Chapter 2](../chapters/ch02/README.md).
+To learn how to get the most out of this book, continue with [Chapter 1](../chapters/ch01/README.md).
 
 When you are done for the day, stop everything. Your data is kept, and `make local-start` brings it back:
 

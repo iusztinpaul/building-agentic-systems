@@ -2,12 +2,9 @@
 
 ## Quick start
 
-Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Base setup](../../setup/README.md).
+Ingest ten Substack articles into MongoDB. No API keys needed. It assumes you went through [Base setup](../../setup/README.md). If you stopped the local stack since, bring it back with `make local-start`.
 
 ```bash
-make env-local
-make local-start
-make memory-signup USER_IDENTIFIER=you@example.com   # use your own email
 make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 make memory-check-db
 ```
@@ -22,8 +19,8 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Guide me through Chapter 2, "Ingesting your data", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch02/README.md.
-2. Check that the base setup from setup/README.md is done on my machine. If it is not,
-   take me through it first.
+2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
+   is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch02/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.
 4. After the run, show me the ingested documents in MongoDB and point me to the code
@@ -52,8 +49,6 @@ Guide me through Chapter 2, "Ingesting your data", of the book "Agent Engineerin
 
 The guides give the arguments each target needs.
 
-- `make local-start`
-- `make memory-signup`
 - `make memory-run-data-pipeline`
 - `make memory-check-db`
 

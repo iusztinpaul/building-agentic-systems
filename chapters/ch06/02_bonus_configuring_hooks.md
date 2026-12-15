@@ -32,3 +32,7 @@ A hook receives the event as JSON on stdin.
 - **Rewrite the prompt**, from `UserPromptSubmit` only, by printing `{ "prompt": "..." }`.
 
 > **Gotcha.** A hook has 5 seconds. A hook that times out counts as a block.
+
+## Next steps
+
+To add observability, continue with [Chapter 7](../ch07/README.md).

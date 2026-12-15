@@ -80,3 +80,7 @@ The pairs the pipeline isn't sure about wait for your review. Go through them on
 ```bash
 uv --directory apps/memory run python scripts/review_duplicates.py --user-id <user-id>
 ```
+
+## Next steps
+
+To train open-weight models, continue with [Chapter 10](../ch10/README.md).

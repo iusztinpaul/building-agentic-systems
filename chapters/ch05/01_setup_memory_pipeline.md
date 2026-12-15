@@ -6,7 +6,9 @@ The memory pipeline embeds every child chunk. We use Voyage AI's `voyage-4`, whi
 
 ## 1. Get a Voyage API key from MongoDB Atlas
 
-In the Atlas project from [Deploying MongoDB](../ch03/02_deploying_mongodb.md), select **AI Model APIs**, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows it only once. A key from the standalone Voyage dashboard doesn't work.
+If you skipped the cloud guides, first create a free MongoDB Atlas account and a project, as in [Deploying MongoDB](../ch03/02_deploying_mongodb.md#1-create-the-credentials). You don't need the rest of that guide.
+
+In your Atlas project, select **AI Model APIs**, click **Create model API key**, name it `tree-voyage`, and copy it ([MongoDB docs](https://www.mongodb.com/docs/voyageai/management/api-keys/)). Atlas shows it only once. A key from the standalone Voyage dashboard doesn't work.
 
 ![Creating the `tree-voyage` model API key in Atlas](assets/5_2_1_atlas_voyage_key.png)
 
