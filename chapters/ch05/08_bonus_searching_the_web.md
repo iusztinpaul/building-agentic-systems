@@ -23,7 +23,25 @@ make memory-scrape-web URLS="https://example.com,https://www.iana.org/help/examp
 
 Expected outcome: a JSON with one entry per page, each with `"success": true` and the page's text under `content`.
 
-Neither command stores anything. To add a page to your memory, run the online pipeline on its URL, which ends with `Done. Flow completed successfully.`:
+By default, neither command stores anything. To store the top results of a search as documents, add `INGEST=true`. `INGEST_TOP_K` sets how many:
+
+```bash
+make memory-search-web QUERY="MongoDB Atlas vector search" INGEST=true INGEST_TOP_K=2
+```
+
+Expected output, before the JSON:
+
+```text
+Submitted the web ingest run: flow_run_id=<flow-run-id> urls=2
+```
+
+The run continues in the background. Once it completes in the Prefect dashboard, make the pages searchable by running the memory pipeline:
+
+```bash
+make memory-run-memory-pipeline
+```
+
+To add a single page to your memory in one step, run the online pipeline on its URL, which ends with `Done. Flow completed successfully.`:
 
 ```bash
 make memory-run-pipeline MODE=online SOURCE="https://www.mongodb.com/docs/vector-search/"
