@@ -6,7 +6,9 @@ This is a monorepo — see [`README.md`](README.md#repo-layout) for the layout a
 
 ## Development workflow
 
-1. Branch off `main`: `git checkout -b feat/my-feature` (or `fix/...`, `refactor/...`).
+We accept fixes to the code and the guides, not features that extend the chapters' code. For ideas, open a [discussion](https://github.com/iusztinpaul/building-agentic-systems/discussions).
+
+1. Branch off `main`: `git checkout -b fix/my-fix` (or `docs/...`).
 2. Work inside the app that owns the change — memory code goes in `apps/memory/src/`, harness code in `apps/harness/src/`.
 3. Run targets via the root Makefile — `make help` lists them (see [QA and tests](setup/README.md#qa-and-tests)).
 4. Before committing: `make memory-format-fix && make memory-lint-fix && make pre-commit`.
