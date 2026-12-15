@@ -40,11 +40,17 @@ This starts the database and the tools that run the pipelines, all inside Docker
 make local-start
 ```
 
-Expected output, at the end, with no errors above it:
+Expected output, at the end, in any order:
 
 ```text
-Container tree-mongot Started
+✔ Container tree-prefect-server Healthy
+✔ Container tree-mongodb        Healthy
+✔ Container tree-prefect-worker Started
+✔ Container tree-mongot         Started
+✔ Container tree-mongodb-init   Exited
 ```
+
+`tree-mongodb-init` is meant to exit, as it only creates the database's admin user.
 
 ### 4. Create your user
 
