@@ -40,3 +40,10 @@ repos:
         entry: bash -c 'cd apps/memory && uv run lint-imports --no-cache'
         pass_filenames: false
         files: ^apps/memory/(src/.*\.py|pyproject\.toml)$
+
+      - id: check-links
+        name: check relative links (docs)
+        language: system
+        entry: python3 scripts/check_links.py
+        pass_filenames: false
+        always_run: true
