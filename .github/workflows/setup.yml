@@ -93,3 +93,8 @@ jobs:
           cd ~/building-agentic-systems
           docker compose --profile local ps -a
           docker compose --profile local logs --tail 100
+
+      - name: Show the disk space
+        if: always()
+        shell: pwsh
+        run: Get-PSDrive -PSProvider FileSystem
