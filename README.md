@@ -122,7 +122,7 @@ As this repository holds the code of a printed book, we can't accept contributio
 
 ## Citation
 
-The citation will be added here when the book is released.
+If you find the book or the code useful for your work, please cite it. The year, the ISBN, and the link will be added here and in [`CITATION.cff`](CITATION.cff) when the book is released.
 
 ```bibtex
 @book{agent-engineering,
