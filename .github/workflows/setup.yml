@@ -53,7 +53,7 @@ jobs:
 
   windows:
     name: base setup (windows wsl2)
-    if: inputs.windows || github.head_ref == 'ci/base-setup'
+    if: inputs.windows
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -93,8 +93,3 @@ jobs:
           cd ~/building-agentic-systems
           docker compose --profile local ps -a
           docker compose --profile local logs --tail 100
-
-      - name: Show the disk space
-        if: always()
-        shell: pwsh
-        run: Get-PSDrive -PSProvider FileSystem
