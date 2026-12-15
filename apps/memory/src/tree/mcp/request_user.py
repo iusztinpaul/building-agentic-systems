@@ -53,10 +53,12 @@ def unknown_identifier_message(identifier: str) -> str:
     """The answer for an identifier no ``users`` row matches."""
 
     return (
-        f"No user with identifier '{identifier}' — run "
-        f"`make memory-signup USER_IDENTIFIER={identifier}` (scripts/signup.py) "
-        "first; on Horizon the signed-up identifier must equal your Horizon "
-        "account email."
+        f"No user with identifier '{identifier}'. Locally, set "
+        "TREE_USER_IDENTIFIER in .env to the email you signed up with, which "
+        "`make memory-whoami` prints, and restart this server. If you have no "
+        "user yet, run `make memory-signup USER_IDENTIFIER=<your-email>` first. "
+        "On Horizon the signed-up identifier must equal your Horizon account "
+        "email."
     )
 
 
