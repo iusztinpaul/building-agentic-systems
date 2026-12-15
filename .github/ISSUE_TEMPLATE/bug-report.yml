@@ -30,6 +30,15 @@ body:
     validations:
       required: false
 
+  - type: textarea
+    id: check-setup
+    attributes:
+      label: Output of `make check-setup`
+      description: Skip it if the bug is only in the text of a guide.
+      render: text
+    validations:
+      required: false
+
   - type: dropdown
     id: environment
     attributes:

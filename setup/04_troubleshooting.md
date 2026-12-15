@@ -72,6 +72,24 @@ Then, recreate the containers. Your data is kept:
 make local-restart
 ```
 
+## Getting the latest code
+
+We release fixes and new chapters after you clone the repository. Get them with:
+
+```bash
+git pull
+```
+
+If you work on your own fork, which you create in [Chapter 3](../chapters/ch03/03_deploying_prefect.md#2-check-your-fork), pull from the book's repository instead:
+
+```bash
+git pull upstream main
+```
+
+> **Note:** Your fork on GitHub changes only when you run `git push`. If you turned on [continuous deployment](../chapters/ch03/03_deploying_prefect.md#continuous-deployment), that push also updates your cloud deployments.
+
+Then, [rebuild the worker](02_the_local_stack.md#rebuilding-the-worker), as it runs a copy of the code.
+
 ## Starting from scratch
 
 > **Warning:** This deletes everything in your local database: your user, your documents, and your memory.

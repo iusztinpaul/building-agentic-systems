@@ -130,7 +130,7 @@ make local-stop
 
 - [The local stack](02_the_local_stack.md): what runs in Docker, and how to apply your changes to it
 - [Optional tools](03_optional_tools.md): browse the database, run the harness, or load `.env` into your terminal
-- [Troubleshooting](04_troubleshooting.md): fixes for the common problems
+- [Troubleshooting](04_troubleshooting.md): fixes for the common problems, and how to [get the latest code](04_troubleshooting.md#getting-the-latest-code)
 
 ## Questions?
 
