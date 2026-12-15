@@ -73,8 +73,6 @@ Run `uv`-managed CLIs from the repo root with `uv --directory apps/memory run ..
 
 # Testing & QA
 
-Always call the `/squid-testing-python` skill from the Squid plugin when writing tests.
-
 **Always run tests via the `make memory-*` targets, not a bare `uv run pytest`.** The Makefile does `include .env`/`export`, so credentials like `VOYAGE_API_KEY` are present; a bare `uv run pytest` does NOT load `.env`, so live-model tests fail with "Voyage API key is required" — which looks like real breakage but is just a missing-env artifact of the wrong invocation.
 
 **Run tests only with the LOCAL env target (`make env-status` → local).** With `.env.target=prod` the suite hits the Atlas cluster, where index-creating tests fail with "The maximum number of FTS indexes has been reached for this instance size" (M0 cap) — and tests must not write to prod anyway. direnv exports the prod vars into every shell, so switch with `make env-local` rather than `--env-file` overrides, which do NOT win over already-exported vars.
@@ -105,7 +103,3 @@ NEITHER app has an integration test suite (deleted deliberately — too slow for
 - **Issue tracker:** GitHub Issues, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 - **Triage labels:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 - **Domain docs:** one `GLOSSARY.md` at the repo root. See `docs/agents/domain.md`.
-
-# Developing new features & bug fixes
-
-This project uses the **squid** agent-team plugin — follow its processes one-to-one. Direct chat for trivial edits; for one or a few groomed tasks use `/squid-implement-task`; to plan a whole feature use `/squid-plan` then `/squid-implement-night`. Bugs go through `/squid-triage-issue`, structural changes through `/squid-refactor`; `/squid-review` and `/squid-review-ci` run as standalone gates.

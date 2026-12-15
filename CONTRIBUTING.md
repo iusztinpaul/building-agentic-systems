@@ -14,7 +14,7 @@ We accept fixes to the code and the guides, not features that extend the chapter
 4. Before committing: `make memory-format-fix && make memory-lint-fix && make pre-commit`.
 5. Open a PR against `main`. CI runs format, lint, and tests (`.github/workflows/ci.yml`).
 
-The full feature-development workflow, test conventions, and per-app design rules live in [`AGENTS.md`](AGENTS.md).
+The development workflow, test conventions, and design rules live in [`AGENTS.md`](AGENTS.md).
 
 ## One-time local setup
 
