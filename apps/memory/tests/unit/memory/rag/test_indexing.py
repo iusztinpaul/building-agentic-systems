@@ -47,7 +47,7 @@ from tree.memory.rag.indexing import (
     node_embedding_text,
     reset_embeddings,
 )
-from tree.memory.embedding_text import node_to_embedding_text
+from tree.memory.rag.embedding_text import node_to_embedding_text
 from tree.models.base import BaseEmbeddingModel, EmbeddingRole
 from tree.models.fake_model import FakeEmbeddingModel
 

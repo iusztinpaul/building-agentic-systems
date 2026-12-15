@@ -67,7 +67,7 @@ from tree.memory.graph.review import (
 from tree.memory.graph.review import (
     review_duplicate as _review_duplicate,
 )
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.observability import track
 
 logger = logging.getLogger(__name__)

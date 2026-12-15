@@ -57,15 +57,6 @@ async def _platform_dropping_one_feed(
 
 class TestDataWorker:
     @pytest.fixture(autouse=True)
-    def _stub_index_dim_check(self, mocker) -> None:
-        """Skip the live-mongot-vs-settings dim check in unit tests (no mongot)."""
-
-        mocker.patch(
-            "tree.data.offline_pipeline.assert_settings_match_live_vector_index",
-            new_callable=AsyncMock,
-        )
-
-    @pytest.fixture(autouse=True)
     def _stub_init_mongodb(self, mocker) -> AsyncMock:
         return mocker.patch(
             "tree.data.offline_pipeline.init_mongodb", new_callable=AsyncMock
@@ -293,10 +284,6 @@ class TestDataWorkerItemFailures:
 
     @pytest.fixture(autouse=True)
     def _stub_boundaries(self, mocker) -> None:
-        mocker.patch(
-            "tree.data.offline_pipeline.assert_settings_match_live_vector_index",
-            new_callable=AsyncMock,
-        )
         mocker.patch("tree.data.offline_pipeline.init_mongodb", new_callable=AsyncMock)
 
     @pytest.fixture

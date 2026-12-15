@@ -17,7 +17,7 @@ from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 
 from tree.entities.memory import NodeType
-from tree.memory.embedding_text import embed_in_batches
+from tree.memory.rag.embedding_text import embed_in_batches
 from tree.memory.graph.resolution.base import AbstractResolver
 from tree.memory.graph.resolution.types import ResolvedEntity
 from tree.models.base import BaseEmbeddingModel
@@ -59,7 +59,7 @@ class SemanticMatchResolver(AbstractResolver):
 
         Packs all the not-yet-cached names into synchronous requests bounded
         by ``models.embedding_batch`` (via
-        :func:`tree.memory.embedding_text.embed_in_batches`) and seeds the
+        :func:`tree.memory.rag.embedding_text.embed_in_batches`) and seeds the
         cache, so the subsequent cosine loop is pure cache hits — instead of
         :meth:`_embed_cached` embedding one name per request.
 

@@ -46,7 +46,7 @@ from tree.entities.memory import (
 )
 from tree.entities.ontology import LLM_EXTRACTABLE_NODE_TYPES
 from tree.config.app_config import MemoryMode, app_config
-from tree.memory.embedding_text import embed_texts, entity_embedding_text
+from tree.memory.rag.embedding_text import embed_texts, entity_embedding_text
 from tree.memory.rag.embedding import child_embedding_text
 from tree.models.base import BaseEmbeddingModel
 
@@ -99,7 +99,7 @@ async def embed_nodes(
       ``preference`` and ``fact``, which embed their ``properties.statement`` / ``properties.object``, the
       same text the inline writer uses, so supersession keeps comparing
       statement to statement after an **Embedding reset**. The choice is
-      :func:`tree.memory.embedding_text.entity_embedding_text`'s, not this
+      :func:`tree.memory.rag.embedding_text.entity_embedding_text`'s, not this
       function's.
 
     ``document`` rows and PARENT chunks are excluded BY QUERY: they carry no
@@ -171,7 +171,7 @@ def node_embedding_text(node: dict[str, Any]) -> str:
 
     Child chunks embed their **Contextual header** (title + heading path +
     content); every other eligible row goes through
-    :func:`tree.memory.embedding_text.entity_embedding_text` — generic node-text
+    :func:`tree.memory.rag.embedding_text.entity_embedding_text` — generic node-text
     except for ``preference`` / ``fact``, which embed their
     ``properties.statement`` / ``properties.object``. Both delegations exist so
     the backfill cannot drift from the inline writers (``embed_children`` for
@@ -197,7 +197,7 @@ async def _embed_batch(
 ) -> int:
     """Embed fetched rows and write the vectors back.
 
-    Embedding is delegated to :func:`tree.memory.embedding_text.embed_texts`,
+    Embedding is delegated to :func:`tree.memory.rag.embedding_text.embed_texts`,
     which packs the texts into synchronous requests bounded by
     ``models.embedding_batch``. The returned vectors are
     positionally aligned with ``docs`` (across multiple requests); the zip

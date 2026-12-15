@@ -17,7 +17,7 @@ import yaml
 
 from tree.config.paths import MEMORY_DIR
 from tree.memory.graph.retrieval import ranked_rows
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 
 logger = logging.getLogger(__name__)
 

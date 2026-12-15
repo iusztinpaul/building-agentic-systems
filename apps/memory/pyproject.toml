@@ -68,6 +68,7 @@ dev = [
     "pre-commit>=4.0",
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.6",
+    "import-linter>=2.17",
 ]
 
 [tool.pytest.ini_options]
@@ -90,3 +91,33 @@ filterwarnings = [
     # the instances umap-learn constructs internally.
     "ignore:n_jobs value 1 overridden to 1 by setting random_state:UserWarning",
 ]
+
+[tool.importlinter]
+root_package = "tree"
+exclude_type_checking_imports = true
+
+[[tool.importlinter.contracts]]
+name = "tree layers"
+type = "layers"
+layers = [
+    "tree.orchestrator | tree.mcp",
+    "tree.offline | tree.online",
+    "tree.cli",
+    "tree.data | tree.memory",
+    "tree.models",
+    "tree.observability | tree.db | tree.flow_runs | tree.sharding",
+    "tree.entities",
+    "tree.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "memory layers"
+type = "layers"
+containers = ["tree.memory"]
+layers = ["pipeline", "visualize", "graph | clustering", "rag"]
+
+[[tool.importlinter.contracts]]
+name = "data needs no models"
+type = "forbidden"
+source_modules = ["tree.data"]
+forbidden_modules = ["tree.models"]

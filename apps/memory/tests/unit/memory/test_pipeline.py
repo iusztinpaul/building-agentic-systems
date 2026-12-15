@@ -43,7 +43,7 @@ from tree.entities.users import User
 from tree.memory.graph.dedup import DeduplicationConfig, DeduplicationResult
 from tree import offline, online
 from tree.memory import pipeline
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     node_to_embedding_text,
     prospective_entity_embedding_text,
 )
@@ -97,7 +97,7 @@ from tree.models.get_model import (
     prewarm_models,
     search_embedding_identity,
 )
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ChunkedDocument,
     DedupDecision,
     DedupMap,
@@ -131,6 +131,52 @@ _DOCUMENT_ID = "65f0c0ffee0000000000abcd"
 # The memory-collection key; the bulk-write DB mock returns the same collection
 # for any subscript, so the exact string is irrelevant to the assertions.
 _MEMORY_COLLECTION_SENTINEL = MEMORY_COLLECTION
+
+
+_assert_vector_index_dimensions = pipeline._assert_vector_index_dimensions
+
+
+@pytest.fixture(autouse=True)
+def _stub_vector_index_gate(mocker) -> AsyncMock:
+    """Skip the live vector-index dimension check (no mongot in unit tests)."""
+
+    return mocker.patch.object(
+        pipeline, "_assert_vector_index_dimensions", new_callable=AsyncMock
+    )
+
+
+class TestVectorIndexDimensionGate:
+    async def test_passes_when_the_live_index_matches(self, mocker) -> None:
+        check = mocker.patch.object(
+            pipeline, "assert_settings_match_live_vector_index", new_callable=AsyncMock
+        )
+
+        await _assert_vector_index_dimensions(MagicMock(), logging.getLogger("test"))
+
+        check.assert_awaited_once()
+
+    async def test_a_missing_index_is_left_to_the_indexing_phase(self, mocker) -> None:
+        mocker.patch.object(
+            pipeline,
+            "assert_settings_match_live_vector_index",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("vector_index not found on tree.memory"),
+        )
+
+        await _assert_vector_index_dimensions(MagicMock(), logging.getLogger("test"))
+
+    async def test_a_dimension_mismatch_stops_the_run(self, mocker) -> None:
+        mocker.patch.object(
+            pipeline,
+            "assert_settings_match_live_vector_index",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("Embedding dimension mismatch: 1024 != 512"),
+        )
+
+        with pytest.raises(RuntimeError, match="Embedding dimension mismatch"):
+            await _assert_vector_index_dimensions(
+                MagicMock(), logging.getLogger("test")
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1350,7 +1396,7 @@ class TestValidateRawsInsertMany:
         return ExtractorInfo(name="fake-llm", version="tree-memory-0.0.0+test")
 
     def _raw_with_rejections_and_drops(self) -> RawExtraction:
-        from tree.memory.types import RawRejection
+        from tree.memory.graph.types import RawRejection
 
         # One parser-level raw_rejection, one envelope-invalid node, one valid
         # node with a dropped field, one envelope-invalid edge, one valid edge

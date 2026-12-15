@@ -22,7 +22,7 @@ from tree.memory.rag.types import (
     RetrievalResult,
     RetrievedParent,
 )
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 
 _TREE = MemoryStructure(
     nodes=[{"_id": "doc1", "type": "document"}, {"_id": "p1", "parent_id": "doc1"}],

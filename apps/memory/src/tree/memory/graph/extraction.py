@@ -34,7 +34,7 @@ from tree.entities.ontology import (
 )
 from tree.memory.rag.load import child_chunk_name, parent_chunk_name
 from tree.memory.rag.types import ParentChunk
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ExtractedEdge,
     ExtractedNode,
     ExtractionResult,
@@ -195,7 +195,7 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
     #030: rows that this function drops (unknown type, missing type,
     non-extractable type, invalid endpoint types, edge-constraint
     violations) are carried forward as
-    :class:`tree.memory.types.RawRejection` entries on
+    :class:`tree.memory.graph.types.RawRejection` entries on
     :attr:`ExtractionResult.raw_rejections`. The validator-pipeline
     step at :mod:`tree.memory.pipeline` then turns each one
     into an ``extraction_rejections`` row so the signal is structured

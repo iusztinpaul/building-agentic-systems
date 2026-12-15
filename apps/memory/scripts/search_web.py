@@ -3,8 +3,10 @@ On-demand Bing web search via Bright Data's SERP API.
 
 Sanity-check companion to the ``search_web`` MCP tool. Calls the same
 ``tree.data.web.web_serp.search`` client directly — no MongoDB, no extraction.
-Optionally fires the ``ingest-web-url-batch-etl`` Prefect deployment when
-``--ingest`` is passed.
+With ``--ingest`` it also submits ONE data-only ``offline-pipeline`` run that
+stores the selected pages for the current-session user (override with
+``--user-id`` / ``--user-identifier``). That needs Mongo and the served workflows
+(``make memory-serve-workflows``).
 
 Usage:
     uv run python scripts/search_web.py --query "knowledge graphs"
@@ -24,13 +26,14 @@ import click
 import httpx
 from beanie import PydanticObjectId
 
-from tree.data.web.web_pipeline import trigger_url_batch_ingest
+from tree.cli import connect_and_resolve_user, user_options
 from tree.data.web.web_serp import search as web_search
 from tree.data.web.web_unlocker import (
     BrightDataConfigurationError,
     BrightDataRequestError,
 )
 from tree.logging import init_logger
+from tree.offline import trigger_url_batch_ingest
 
 init_logger()
 logger = logging.getLogger(__name__)
@@ -52,9 +55,10 @@ async def _run(
     ingest: bool,
     ingest_top_k: int | None,
     ingest_urls: list[str] | None,
-    user_id: PydanticObjectId | None,
+    user_id: str | None,
+    user_identifier: str | None,
 ) -> int:
-    """Run the SERP query and (optionally) fire the ingest deployment.
+    """Run the SERP query and (optionally) submit the ingest run.
 
     Returns the desired CLI exit code.
     """
@@ -75,6 +79,14 @@ async def _run(
             ingest_top_k,
         )
         return 1
+
+    resolved_user_id: PydanticObjectId | None = None
+    if ingest:
+        try:
+            resolved_user_id = await connect_and_resolve_user(user_id, user_identifier)
+        except ValueError as exc:
+            logger.error("Could not resolve the target user: %s", exc)
+            return 1
 
     try:
         results = await web_search(
@@ -111,10 +123,9 @@ async def _run(
         "results": [r.model_dump() for r in results],
     }
 
-    if ingest:
-        assert user_id is not None  # checked by caller
+    if resolved_user_id is not None:
         payload["ingest"] = await _maybe_ingest(
-            results, ingest_top_k, ingest_urls, user_id
+            results, ingest_top_k, ingest_urls, resolved_user_id
         )
 
     logger.info("%s", json.dumps(payload, indent=2))
@@ -127,7 +138,7 @@ async def _maybe_ingest(
     ingest_urls: list[str] | None,
     user_id: PydanticObjectId,
 ) -> dict[str, object]:
-    """Pick URLs and fire-and-forget the batch ingest deployment.
+    """Pick URLs and fire-and-forget the batch ingest run.
 
     Search succeeded by the time we get here — never let an ingestion failure
     flip the CLI's exit code.
@@ -151,15 +162,15 @@ async def _maybe_ingest(
     try:
         trigger = await trigger_url_batch_ingest(selected, user_id)
     except Exception as exc:  # noqa: BLE001 — best-effort.
-        logger.error("Failed to trigger ingest-web-url-batch-etl: %s", exc)
+        logger.error("Failed to submit the web ingest run: %r", exc)
         return {
             "triggered": False,
             "urls": selected,
-            "error": str(exc),
+            "error": str(exc) or type(exc).__name__,
         }
 
     logger.info(
-        "Triggered ingest-web-url-batch-etl: flow_run_id=%s urls=%d",
+        "Submitted the web ingest run: flow_run_id=%s urls=%d",
         trigger["flow_run_id"],
         len(selected),
     )
@@ -172,6 +183,7 @@ async def _maybe_ingest(
 
 
 @click.command()
+@user_options
 @click.option(
     "--query",
     "-q",
@@ -202,7 +214,7 @@ async def _maybe_ingest(
     "--ingest",
     is_flag=True,
     default=False,
-    help="Fire-and-forget the ingest-web-url-batch-etl Prefect deployment with the selected URLs.",
+    help="Submit one offline-pipeline run that stores the selected pages (fire-and-forget).",
 )
 @click.option(
     "--ingest-top-k",
@@ -218,14 +230,6 @@ async def _maybe_ingest(
         "Overrides --ingest-top-k."
     ),
 )
-@click.option(
-    "--user-id",
-    default=None,
-    help=(
-        "Tenant id to attribute the ingestion to. Required when --ingest is set. "
-        "Pass a 24-char Mongo ObjectId."
-    ),
-)
 def main(
     query: str,
     num_results: int,
@@ -235,17 +239,11 @@ def main(
     ingest_top_k: int | None,
     ingest_urls: str | None,
     user_id: str | None,
+    user_identifier: str | None,
 ) -> None:
     """Run a Bing search via Bright Data's SERP API and print results."""
 
     parsed_ingest_urls = _parse_ingest_urls(ingest_urls)
-
-    parsed_user_id: PydanticObjectId | None = None
-    if ingest:
-        if not user_id:
-            logger.error("--user-id is required when --ingest is set")
-            raise SystemExit(1)
-        parsed_user_id = PydanticObjectId(user_id)
 
     exit_code = asyncio.run(
         _run(
@@ -256,7 +254,8 @@ def main(
             ingest,
             ingest_top_k,
             parsed_ingest_urls,
-            parsed_user_id,
+            user_id,
+            user_identifier,
         )
     )
     if exit_code != 0:

@@ -26,7 +26,7 @@ from tree.memory.graph.retrieval import (
     ranked_rows,
 )
 from tree.memory.rag.types import HybridSearchResult, ScoredHit
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.models.fake_model import FakeEmbeddingModel
 
 _USER = PydanticObjectId("507f1f77bcf86cd799439011")

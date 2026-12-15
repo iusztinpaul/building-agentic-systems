@@ -78,8 +78,9 @@ lint-fix: # Auto-fix linting issues using ruff linter.
 format-check: # Check code formatting without making changes using ruff formatter.
 	uv run ruff format --check $(QA_FOLDERS)
 
-lint-check: # Check code for linting issues without fixing them using ruff linter.
+lint-check: # Check code for linting issues without fixing them using ruff linter, and the import layering using import-linter.
 	uv run ruff check $(QA_FOLDERS)
+	uv run lint-imports --no-cache
 
 
 # --- Infrastructure ---
@@ -204,9 +205,9 @@ search: # Search one user's memory and print the ranked parent chunks as TEXT (s
 visualize-embeddings: # Render the EMBEDDING MAP of one user (the latest clustering run) as an interactive HTML file under `.tree/graphs/` and open it. Plots the chunks of EVERY document (the MCP tool keeps query.full_graph_max_docs = 250) — the header says "N of M chunks"; the legend counts the whole run. READS the run, never computes coordinates: with no run yet it prints only the "x/y chunks don’t have a 2D embedding" warning and exits 1; chunks ingested since a run are left off and the same warning is the first output line. HULLS=true outlines each cluster, OUTPUT=<path> pins the file. QUERY="…" [TOP_K=N] draws the matched chunks over every other chunk in grey (the MCP tool shows the matches alone). Defaults to the current user; override with USER_ID=<oid> or USER_IDENTIFIER=<email>.
 	uv run python scripts/visualize_embeddings.py $(USER_FLAGS) $(if $(QUERY),--query "$(QUERY)",) $(if $(TOP_K),--top-k "$(TOP_K)",) $(if $(filter true,$(HULLS)),--hulls,) $(if $(OUTPUT),--output "$(OUTPUT)",)
 
-search-web: # On-demand Bing web search via Bright Data SERP. Pass QUERY="your query" [NUM_RESULTS=10] [COUNTRY=us] [LANGUAGE=en] [INGEST=true] [INGEST_TOP_K=N] [INGEST_URLS="a,b,c"].
+search-web: # On-demand Bing web search via Bright Data SERP. Pass QUERY="your query" [NUM_RESULTS=10] [COUNTRY=us] [LANGUAGE=en] [INGEST=true] [INGEST_TOP_K=N] [INGEST_URLS="a,b,c"]. INGEST=true stores the pages for the current user as ONE data-only offline-pipeline run (needs served workflows); make memory-run-memory-pipeline then makes them searchable. Forwards USER_ID/USER_IDENTIFIER.
 	@if [ -z "$(QUERY)" ]; then echo 'USAGE: make search-web QUERY="your query"'; exit 1; fi
-	uv run python scripts/search_web.py --query "$(QUERY)" \
+	uv run python scripts/search_web.py $(USER_FLAGS) --query "$(QUERY)" \
 		$(if $(NUM_RESULTS),--num-results $(NUM_RESULTS),) \
 		$(if $(COUNTRY),--country $(COUNTRY),) \
 		$(if $(LANGUAGE),--language $(LANGUAGE),) \

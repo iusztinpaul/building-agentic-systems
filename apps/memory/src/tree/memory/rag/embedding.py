@@ -34,7 +34,7 @@ def child_embedding_text(
     together in vector space).
 
     The result goes through ``strip_invalid_chars`` — the ONE definition, shared
-    with :mod:`tree.memory.embedding_text` — because Voyage's embeddings
+    with :mod:`tree.memory.rag.embedding_text` — because Voyage's embeddings
     endpoint 400s on control characters and unpaired surrogates.
     """
 

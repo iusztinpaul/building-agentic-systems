@@ -62,7 +62,7 @@ from prefect.cache_policies import INPUTS, NO_CACHE, TASK_SOURCE
 from prefect.deployments import run_deployment
 from prefect.runtime import flow_run as prefect_flow_run
 from pydantic import BaseModel, Field
-from pymongo import UpdateOne
+from pymongo import AsyncMongoClient, UpdateOne
 
 from tree.config.app_config import ChunkingConfig, ClusteringConfig, load_app_config
 from tree.config.settings import settings
@@ -84,7 +84,7 @@ from tree.entities.memory import (
 )
 from tree.entities.ontology import LLM_EXTRACTABLE_NODE_TYPES
 from tree.entities.users import User
-from tree.memory.embedding_text import (
+from tree.memory.rag.embedding_text import (
     embed_in_batches,
     prospective_entity_embedding_text,
 )
@@ -151,7 +151,7 @@ from tree.memory.clustering.types import (
 )
 from tree.memory.graph.resolution.composite import CompositeResolver
 from tree.memory.graph.resolution.types import ResolvedEntity, _normalize
-from tree.memory.types import (
+from tree.memory.graph.types import (
     ChunkedDocument,
     DedupDecision,
     DedupMap,
@@ -459,7 +459,7 @@ async def _embed_children(
     parents and documents are deliberately vector-less so parent-document
     retrieval can search children and return parents. Uses the **search** model
     — the persisted, index-coupled vector — through
-    :func:`tree.memory.embedding_text.embed_in_batches`, which packs the texts
+    :func:`tree.memory.rag.embedding_text.embed_in_batches`, which packs the texts
     into requests bounded by ``models.embedding_batch``; the 429 backoff lives
     inside ``.embed()``.
 
@@ -1157,7 +1157,7 @@ async def _embed_entities(
 
     All the run's node-texts are packed into synchronous
     ``/v1/multimodalembeddings`` requests bounded by ``models.embedding_batch``
-    via :func:`tree.memory.embedding_text.embed_in_batches`. Vectors come back
+    via :func:`tree.memory.rag.embedding_text.embed_in_batches`. Vectors come back
     positionally aligned, so we zip them to their texts and return a
     ``text -> vector`` map that task ⑤/⑥ index by embeddable text.
 
@@ -1938,6 +1938,24 @@ async def memory_extract_etl_worker(
         flush_opik()
 
 
+async def _assert_vector_index_dimensions(
+    client: AsyncMongoClient, log: logging.Logger
+) -> None:
+    """Refuse to extract when the live vector index disagrees with the settings.
+
+    A missing index is not an error here: the indexing phase bootstraps it.
+    """
+
+    try:
+        await assert_settings_match_live_vector_index(
+            client, settings.mongo.mongo_initdb_database
+        )
+    except RuntimeError as exc:
+        if "vector_index not found" not in str(exc):
+            raise
+        log.info("vector_index not provisioned yet; the indexing phase creates it.")
+
+
 async def _run_extraction_worker_body(
     *,
     user_id: PydanticObjectId,
@@ -1979,6 +1997,7 @@ async def _run_extraction_worker_body(
         settings.mongo.mongo_initdb_database,
     )
     database = client[settings.mongo.mongo_initdb_database]
+    await _assert_vector_index_dimensions(client, log)
 
     # ----- Fetch documents (scoped to user_id) -------------------------------
     if document_ids:

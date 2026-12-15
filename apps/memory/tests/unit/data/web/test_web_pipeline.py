@@ -10,33 +10,24 @@ The per-item sub-flow ``ingest_web_url``'s body is demoted to a plain async core
 ``_ingest_web_url_one``; ``ingest_web_url`` remains a THIN 1-line @flow wrapper used ONLY
 by the MCP URL router (``tree.data.online_pipeline``). The BATCH path calls the batch tasks
 directly — it MUST NOT invoke the thin wrapper (no per-item sub-flow runs).
-
-Also covers ``trigger_url_batch_ingest`` — a thin wrapper around Prefect's async
-client. We mock the ``get_client`` async-context-manager and assert the helper
-looks up the right deployment by name, creates the flow run with the URLs in the
-parameters dict, returns the flow_run_id + a tracking URL, and never polls the
-run's state (fire-and-forget).
 """
 
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
-import pytest
 import tree.data.web.web_pipeline as web_pipeline
 from beanie import PydanticObjectId
+import pytest
 
+from tree.config.app_config import DataConfig, app_config
 from tree.config.sources import WebSource
+from tree.data.batch import track_item_failures
 from tree.data.web.web_pipeline import (
-    DEPLOYMENT_NAME,
     _ingest_web_url_one,
     extract_batch,
     ingest_web_batch,
     ingest_web_url,
     ingest_web_url_batch,
     load_batch,
-    trigger_url_batch_ingest,
 )
 from tree.entities.documents import Document, SourceType
 
@@ -176,7 +167,7 @@ class TestExtractBatch:
         )
 
         assert result == [doc1, doc2]
-        # ONE awaited gather over the whole URL list: one scrape per URL.
+        # One scrape per handed-in URL.
         assert fetch_mock.await_count == 2
 
     async def test_isolates_one_scrape_failure(self, mocker) -> None:
@@ -283,7 +274,7 @@ class TestIngestWebUrlBatch:
         # No per-item sub-flow runs: the batch path never calls the thin wrapper.
         thin_spy.assert_not_awaited()
 
-    async def test_runs_extract_and_load_each_once_over_the_url_list(
+    async def test_runs_extract_and_load_once_when_the_list_fits_one_chunk(
         self, mocker
     ) -> None:
         urls = [f"https://example.com/{i}" for i in range(5)]
@@ -302,7 +293,7 @@ class TestIngestWebUrlBatch:
 
         await ingest_web_url_batch.fn(urls, PydanticObjectId())
 
-        # extract_batch + load_batch each run ONCE over the whole 5-URL list.
+        # 5 URLs fit in one default-size (500) chunk → one extract + one load.
         extract_spy.assert_awaited_once()
         load_spy.assert_awaited_once()
 
@@ -365,6 +356,89 @@ class TestIngestWebUrlBatch:
         assert result == []
 
 
+class TestIngestWebUrlBatchChunks:
+    """The flow streams the URL list in ``app_config.data.batch_size`` chunks."""
+
+    @pytest.fixture(autouse=True)
+    def _batch_size_two(self, mocker, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(app_config, "data", DataConfig(batch_size=2))
+        mocker.patch.object(web_pipeline, "init_mongodb", mocker.AsyncMock())
+
+    async def test_runs_extract_then_load_once_per_chunk(self, mocker) -> None:
+        urls = [f"https://example.com/{i}" for i in range(5)]
+        docs = {u: _make_doc(source_uri=u, title=str(i)) for i, u in enumerate(urls)}
+        extract_spy = mocker.patch.object(
+            web_pipeline,
+            "extract_batch",
+            mocker.AsyncMock(side_effect=lambda chunk, _uid: [docs[u] for u in chunk]),
+        )
+        load_spy = mocker.patch.object(
+            web_pipeline,
+            "load_batch",
+            mocker.AsyncMock(side_effect=lambda chunk_docs: list(chunk_docs)),
+        )
+
+        result = await ingest_web_url_batch.fn(urls, _USER_ID)
+
+        assert [call.args[0] for call in extract_spy.await_args_list] == [
+            urls[0:2],
+            urls[2:4],
+            urls[4:5],
+        ]
+        assert [len(call.args[0]) for call in load_spy.await_args_list] == [2, 2, 1]
+        assert result == [docs[u] for u in urls]
+
+    async def test_chunked_result_equals_the_single_chunk_result(
+        self, mocker, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        urls = [f"https://example.com/{i}" for i in range(5)]
+        docs = {u: _make_doc(source_uri=u, title=str(i)) for i, u in enumerate(urls)}
+        mocker.patch.object(
+            web_pipeline,
+            "fetch_and_extract_web",
+            mocker.AsyncMock(side_effect=lambda url, _uid: docs[url]),
+        )
+        mocker.patch.object(
+            web_pipeline,
+            "load_web_document",
+            mocker.AsyncMock(side_effect=lambda doc: doc),
+        )
+
+        chunked = await ingest_web_url_batch.fn(urls, _USER_ID)
+        monkeypatch.setattr(app_config, "data", DataConfig(batch_size=500))
+        single = await ingest_web_url_batch.fn(urls, _USER_ID)
+
+        assert chunked == single
+
+    async def test_a_failure_in_one_chunk_does_not_stop_the_next(self, mocker) -> None:
+        # One scrape fails in chunk 1 ([0, 1]) and one in chunk 2 ([2, 3]).
+        urls = [f"https://example.com/{i}" for i in range(5)]
+        failing = {urls[0], urls[2]}
+
+        async def fake_scrape(url: str, _uid: PydanticObjectId) -> Document:
+            if url in failing:
+                raise RuntimeError(f"scrape failed: {url}")
+            return _make_doc(source_uri=url)
+
+        mocker.patch.object(
+            web_pipeline,
+            "fetch_and_extract_web",
+            mocker.AsyncMock(side_effect=fake_scrape),
+        )
+        load = mocker.patch.object(
+            web_pipeline,
+            "load_web_document",
+            mocker.AsyncMock(side_effect=lambda doc: doc),
+        )
+
+        with track_item_failures() as tally:
+            result = await ingest_web_url_batch.fn(urls, _USER_ID)
+
+        assert [doc.source_uri for doc in result] == [urls[1], urls[3], urls[4]]
+        assert load.await_count == 3
+        assert tally.count == 2
+
+
 class TestIngestWebBatchAdapter:
     """The offline-dispatch adapter unwraps typed entries to URIs."""
 
@@ -387,146 +461,3 @@ class TestIngestWebBatchAdapter:
         url_batch.assert_awaited_once_with(
             ["https://a.example/post", "https://b.example/post"], user_id
         )
-
-
-def _make_mock_client(
-    *,
-    deployment_id: str = "deploy-123",
-    flow_run_id: str = "flow-abc-456",
-    api_url: str = "http://127.0.0.1:4200/api",
-) -> MagicMock:
-    """Build a mock Prefect client with the two methods the trigger helper calls."""
-
-    client = MagicMock()
-    client.api_url = api_url
-    client.read_deployment_by_name = AsyncMock(
-        return_value=SimpleNamespace(id=deployment_id)
-    )
-    client.create_flow_run_from_deployment = AsyncMock(
-        return_value=SimpleNamespace(id=flow_run_id)
-    )
-    # Spy: must NOT be called by the helper.
-    client.read_flow_run = AsyncMock()
-    return client
-
-
-def _patch_get_client(mocker, client: MagicMock) -> None:
-    @asynccontextmanager
-    async def _ctx():
-        yield client
-
-    mocker.patch(
-        "tree.data.web.web_pipeline.get_client",
-        side_effect=lambda: _ctx(),
-    )
-
-
-class TestTriggerUrlBatchIngest:
-    async def test_empty_urls_raises_value_error(self) -> None:
-        with pytest.raises(ValueError, match="urls must not be empty"):
-            await trigger_url_batch_ingest([], _USER_ID)
-
-    async def test_returns_flow_run_id_and_tracking_url(self, mocker) -> None:
-        client = _make_mock_client(
-            flow_run_id="abcd-1234",
-            api_url="http://127.0.0.1:4200/api",
-        )
-        _patch_get_client(mocker, client)
-
-        result = await trigger_url_batch_ingest(["https://a", "https://b"], _USER_ID)
-
-        assert result["flow_run_id"] == "abcd-1234"
-        assert result["tracking_url"] == "http://127.0.0.1:4200/runs/flow-run/abcd-1234"
-
-    async def test_looks_up_deployment_by_canonical_name(self, mocker) -> None:
-        client = _make_mock_client()
-        _patch_get_client(mocker, client)
-
-        await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-        client.read_deployment_by_name.assert_awaited_once_with(DEPLOYMENT_NAME)
-        assert DEPLOYMENT_NAME == "ingest-web-url-batch-etl/ingest-web-url-batch-etl"
-
-    async def test_passes_urls_in_parameters(self, mocker) -> None:
-        client = _make_mock_client(deployment_id="dep-xyz")
-        _patch_get_client(mocker, client)
-        urls = ["https://a", "https://b", "https://c"]
-
-        await trigger_url_batch_ingest(urls, _USER_ID)
-
-        client.create_flow_run_from_deployment.assert_awaited_once()
-        kwargs = client.create_flow_run_from_deployment.await_args.kwargs
-        assert kwargs["deployment_id"] == "dep-xyz"
-        assert kwargs["parameters"] == {"urls": urls, "user_id": str(_USER_ID)}
-
-    async def test_does_not_poll_run_state(self, mocker) -> None:
-        """Fire-and-forget: helper must not call ``read_flow_run`` (no polling loop)."""
-
-        client = _make_mock_client()
-        _patch_get_client(mocker, client)
-
-        await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-        client.read_flow_run.assert_not_awaited()
-
-    async def test_propagates_client_errors(self, mocker) -> None:
-        """Deployment-not-found and connection errors propagate to caller."""
-
-        client = _make_mock_client()
-        client.read_deployment_by_name = AsyncMock(
-            side_effect=RuntimeError("deployment not found")
-        )
-        _patch_get_client(mocker, client)
-
-        with pytest.raises(RuntimeError, match="deployment not found"):
-            await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-    async def test_strips_api_suffix_for_tracking_url(self, mocker) -> None:
-        # Arrange — api_url ends with /api/, base URL should drop the suffix.
-        client = _make_mock_client(
-            flow_run_id="run-1",
-            api_url="http://prefect.local:4200/api",
-        )
-        _patch_get_client(mocker, client)
-
-        result = await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-        assert result["tracking_url"] == "http://prefect.local:4200/runs/flow-run/run-1"
-
-    async def test_prefect_ui_url_env_overrides_api_derivation(
-        self, mocker, monkeypatch
-    ) -> None:
-        """``PREFECT_UI_URL`` is honored verbatim (Prefect Cloud convention)."""
-
-        monkeypatch.setenv("PREFECT_UI_URL", "https://app.prefect.cloud/account/abc")
-        client = _make_mock_client(
-            flow_run_id="run-cloud-1",
-            api_url="https://api.prefect.cloud/api/accounts/abc/workspaces/xyz",
-        )
-        _patch_get_client(mocker, client)
-
-        result = await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-        assert (
-            result["tracking_url"]
-            == "https://app.prefect.cloud/account/abc/runs/flow-run/run-cloud-1"
-        )
-
-    async def test_unknown_api_url_shape_returns_none_tracking(
-        self, mocker, monkeypatch
-    ) -> None:
-        """Without ``PREFECT_UI_URL`` and with an API URL not ending in /api,
-        we don't fabricate a (likely-wrong) tracking URL."""
-
-        # Arrange — clear any inherited PREFECT_UI_URL.
-        monkeypatch.delenv("PREFECT_UI_URL", raising=False)
-        client = _make_mock_client(
-            flow_run_id="run-unk",
-            api_url="https://api.prefect.cloud/api/accounts/abc/workspaces/xyz",
-        )
-        _patch_get_client(mocker, client)
-
-        result = await trigger_url_batch_ingest(["https://a"], _USER_ID)
-
-        assert result["flow_run_id"] == "run-unk"
-        assert result["tracking_url"] is None

@@ -41,7 +41,7 @@ from tree.mcp.graph_download import (
     _graph_tool_result,
     graph_file,
 )
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.memory.visualize.graph import (
     _D3_FORCE_CDN,
     _FILE_HTML_BASE,

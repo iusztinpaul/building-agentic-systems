@@ -24,8 +24,8 @@ from openai import AsyncOpenAI
 import tree.memory
 from tests.unit.models.modal_fixtures import patch_server
 from tree.entities.memory import NodeType
-from tree.memory import embedding_text
-from tree.memory.embedding_text import (
+from tree.memory.rag import embedding_text
+from tree.memory.rag.embedding_text import (
     _embed_chunk_resilient,
     embed_in_batches,
     embed_texts,
@@ -1133,7 +1133,7 @@ class TestEmbedChunkResilientDoesNotRateLimit:
 
     def test_embedding_text_module_has_no_rate_limit_symbol(self) -> None:
         # Arrange / Act: import the module the chokepoint used to live in.
-        import tree.memory.embedding_text as embedding_text_module
+        import tree.memory.rag.embedding_text as embedding_text_module
 
         # Assert: the rate-limit symbol and import are gone from this module —
         # the wrap relocated to the Voyage clients.

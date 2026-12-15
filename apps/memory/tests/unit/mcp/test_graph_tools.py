@@ -40,7 +40,7 @@ from tree.mcp.graph_download import DOWNLOAD_CONTRACT
 from tree.memory.rag.search import SearchUnavailableError
 from tree.memory.graph import retrieval
 from tree.memory.graph.retrieval import expand_graph
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.memory.visualize.graph import to_graph_payload
 
 

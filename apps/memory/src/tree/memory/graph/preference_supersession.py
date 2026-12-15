@@ -74,7 +74,7 @@ from tree.entities.memory import (
 from tree.memory.graph.judge import judge_contradiction
 from tree.memory.graph.resolution.types import _normalize
 from tree.memory.rag.cleaning import strip_invalid_chars
-from tree.memory.types import ExtractedNode, RawExtraction
+from tree.memory.graph.types import ExtractedNode, RawExtraction
 from tree.models.base import BaseEmbeddingModel, BaseLLM
 
 logger = logging.getLogger(__name__)

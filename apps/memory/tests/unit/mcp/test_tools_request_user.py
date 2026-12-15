@@ -40,7 +40,7 @@ from tree.memory.graph.review.types import (
     ReviewResult,
 )
 from tree.memory.rag.types import RetrievalResult
-from tree.memory.types import QueryResult
+from tree.memory.graph.types import QueryResult
 from tree.online import IngestReceipt
 
 _MCP_SRC = Path(mcp_tools.__file__).resolve().parent

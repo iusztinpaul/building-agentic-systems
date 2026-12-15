@@ -30,12 +30,12 @@ rate-limit errors. The schedule is configurable via
 
 **``status_code`` discriminator.** Both the 429 path and every non-200 raise
 carry ``ExtractionError.status_code`` (the underlying HTTP status). This is the
-contract :func:`tree.memory.embedding_text._embed_chunk_resilient` keys off to
+contract :func:`tree.memory.rag.embedding_text._embed_chunk_resilient` keys off to
 distinguish a content-rejection 400 (skip the poison input) from a transient
 429/5xx (re-raise, never silently drop a vector).
 
 The batching / sanitization / bisect skip-and-continue layer lives at
-``tree.memory.embedding_text`` and wraps any ``BaseEmbeddingModel``; it is NOT
+``tree.memory.rag.embedding_text`` and wraps any ``BaseEmbeddingModel``; it is NOT
 duplicated here. This client only owns the per-request HTTP call, the 429
 backoff loop, and the ``status_code`` contract.
 

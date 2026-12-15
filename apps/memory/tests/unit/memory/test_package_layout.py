@@ -7,8 +7,8 @@ one convenience import from ``rag/chunking.py`` into ``graph/`` would quietly
 undo it and no test would go red. So the invariants are asserted here, on the
 source tree itself:
 
-1. the top level of ``tree/memory/`` holds only the flow module, the two
-   shared helpers and the layer packages;
+1. the top level of ``tree/memory/`` holds only the flow module and the layer
+   packages;
 2. no module under ``rag/`` imports ``tree.memory.graph`` or the flow module
    ``tree.memory.pipeline`` (``graph`` → ``rag`` is allowed, never the
    reverse);
@@ -127,7 +127,7 @@ def _relative_id(path: Path) -> str:
 class TestTopLevelLayout:
     """ADR-006 §8 + ADR-007 §7: the final shape of ``tree/memory/``."""
 
-    def test_top_level_holds_exactly_the_layers_and_three_modules(self) -> None:
+    def test_top_level_holds_exactly_the_layers_and_the_flow_module(self) -> None:
         entries = {
             entry.name for entry in _MEMORY_DIR.iterdir() if entry.name != "__pycache__"
         }
@@ -135,8 +135,6 @@ class TestTopLevelLayout:
         assert entries == {
             "__init__.py",
             "pipeline.py",
-            "embedding_text.py",
-            "types.py",
             "rag",
             "graph",
             "clustering",
