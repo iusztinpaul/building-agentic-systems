@@ -12,7 +12,7 @@ make memory-check-db
 
 Expected outcome: both runs end with `Done. Flow completed successfully.`, and `tree.documents` grows to about 10,000.
 
-The two deployment guides move the same pipeline to the cloud.
+The two optional guides move the same pipeline to the cloud.
 
 ## Give this to your agent
 
@@ -25,7 +25,7 @@ Guide me through Chapter 3, "Running and deploying data pipelines", of the book 
 2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
    is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch03/README.md with me, then walk me through the chapter's
-   guides in order. Ask before starting a guide marked Bonus.
+   guides in order. Ask before starting a guide marked Bonus or Optional.
 4. The MongoDB Atlas and Prefect Cloud guides create cloud resources. Explain what each
    one creates before I decide to follow it.
 5. Before each command, tell me in one sentence what it does. After it, check that it
@@ -40,8 +40,8 @@ Guide me through Chapter 3, "Running and deploying data pipelines", of the book 
 ## Guides
 
 1. [Offline batch processing: backfills and crons](01_offline_pipeline.md), section 3.1.2
-2. [Deploying MongoDB](02_deploying_mongodb.md), section 3.2
-3. [Deploying Prefect](03_deploying_prefect.md), section 3.3
+2. Optional: [Deploying MongoDB](02_optional_deploying_mongodb.md), section 3.2
+3. Optional: [Deploying Prefect](03_optional_deploying_prefect.md), section 3.3
 
 ## Code
 

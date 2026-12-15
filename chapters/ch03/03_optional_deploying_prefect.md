@@ -1,6 +1,8 @@
 # Deploying Prefect
 
-The guide for deploying the pipelines to Prefect Cloud, from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_deploying_mongodb.md) is up and `make env-status` prints `prod`.
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Chapter 4](../ch04/README.md).
+
+The guide for deploying the pipelines to Prefect Cloud, from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_optional_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
 ## Serving the Prefect deployments
 
@@ -57,7 +59,7 @@ The setup script copies these values to Prefect Cloud, so all of them must be th
 | `PREFECT_API_URL` | `https://api.prefect.cloud/api/accounts/<account-id>/workspaces/<workspace-id>` |
 | `PREFECT_API_KEY` | The Prefect API key, `pnu_...` |
 | `GITHUB_PAT` | The GitHub token |
-| `MONGO_*` | Already set in [Deploying MongoDB](02_deploying_mongodb.md) |
+| `MONGO_*` | Already set in [Deploying MongoDB](02_optional_deploying_mongodb.md) |
 | `BRIGHTDATA_API_KEY`, `BRIGHTDATA_UNLOCKER_ZONE`, `BRIGHTDATA_SERP_ZONE` | Same as in `.env` |
 | `GOOGLE_API_KEY`, `VOYAGE_API_KEY` | Not used by the data pipelines. You add the Voyage key in Chapter 5 |
 | `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_PROJECT_NAME` | Optional, for observability |

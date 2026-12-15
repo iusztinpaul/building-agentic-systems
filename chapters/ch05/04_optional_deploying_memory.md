@@ -1,6 +1,8 @@
 # Deploying the memory pipeline to Prefect Cloud
 
-The guide for deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.5` of the book. It builds on [Deploying Prefect](../ch03/03_deploying_prefect.md), as it uses the same script, work pool, and `.env.prod` file.
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](05_running_mcp_server.md).
+
+The guide for deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.5` of the book. It builds on [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as it uses the same script, work pool, and `.env.prod` file.
 
 ## Before you deploy
 

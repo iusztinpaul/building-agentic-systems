@@ -140,4 +140,4 @@ The score only orders the results. Even the best match scores around `0.03`. If 
 
 ## Next steps
 
-To host your own embedding model, continue with [Deploying embedding models on Modal](03_bonus_deploying_embedding_models_on_modal.md). To run the pipeline in the cloud, skip to [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md).
+To host your own embedding model, continue with [Deploying embedding models on Modal](03_bonus_modal_embeddings.md). To run the pipeline in the cloud, skip to [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](05_running_mcp_server.md).

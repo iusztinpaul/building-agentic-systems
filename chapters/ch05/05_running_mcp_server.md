@@ -26,7 +26,7 @@ claude
 
 Accept the project's MCP servers when asked, then run `/mcp`.
 
-Expected outcome: `tree-memory-local` shows as connected. `tree-memory` is the deployed server, which fails to connect until you go through [Deploying the MCP server](07_deploying_mcp_server.md).
+Expected outcome: `tree-memory-local` shows as connected. `tree-memory` is the deployed server, which fails to connect until you go through [Deploying the MCP server](07_optional_deploying_mcp.md).
 
 If `tree-memory-local` fails, start it outside of Claude Code to see the error. Stop it with `Ctrl+C`:
 
@@ -89,4 +89,4 @@ When a Claude Code session ends in this repository, a hook from `.claude/setting
 
 ## Next steps
 
-To use the memory from Pi instead of Claude Code, continue with [Running the MCP server from Pi](06_bonus_running_mcp_server_from_pi.md). To serve the same MCP server from the cloud, skip to [Deploying the MCP server](07_deploying_mcp_server.md).
+To use the memory from Pi instead of Claude Code, continue with [Running the MCP server from Pi](06_bonus_pi_mcp.md). To serve the same MCP server from the cloud, skip to [Deploying the MCP server](07_optional_deploying_mcp.md). To stay local, skip to [Chapter 6](../ch06/README.md).

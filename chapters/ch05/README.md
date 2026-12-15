@@ -25,7 +25,7 @@ Guide me through Chapter 5, "Building your personal assistant with agentic RAG",
 2. Run make check-setup. If it prints a [FAIL], apply the fix printed under it. If nothing
    is set up yet, take me through setup/README.md first.
 3. Run the Quick start of chapters/ch05/README.md with me, then walk me through the chapter's
-   guides in order. Ask before starting a guide marked Bonus.
+   guides in order. Ask before starting a guide marked Bonus or Optional.
 4. After the run, search the memory with a question of mine and show me which chunks
    came back.
 5. Before each command, tell me in one sentence what it does. After it, check that it
@@ -41,12 +41,12 @@ Guide me through Chapter 5, "Building your personal assistant with agentic RAG",
 
 1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
 2. [Running the memory pipeline](02_running_memory_pipeline.md), section 5.2
-3. Bonus: [Deploying embedding models on Modal](03_bonus_deploying_embedding_models_on_modal.md), section 5.2.3 (optional)
-4. [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md), section 5.2.5
+3. Bonus: [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), section 5.2.3 (optional)
+4. Optional: [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md), section 5.2.5
 5. [Running the MCP server](05_running_mcp_server.md)
-6. Bonus: [Running the MCP server from Pi](06_bonus_running_mcp_server_from_pi.md) (optional)
-7. [Deploying the MCP server](07_deploying_mcp_server.md), section 5.4.4
-8. Bonus: [Searching and scraping the web from the CLI](08_bonus_searching_the_web.md) (optional)
+6. Bonus: [Running the MCP server from Pi](06_bonus_pi_mcp.md) (optional)
+7. Optional: [Deploying the MCP server](07_optional_deploying_mcp.md), section 5.4.4
+8. Bonus: [Searching and scraping the web from the CLI](08_bonus_web_search.md) (optional)
 
 ## Code
 

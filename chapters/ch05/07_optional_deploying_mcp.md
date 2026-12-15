@@ -1,6 +1,8 @@
 # Deploying the MCP server
 
-The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes you ran the memory pipeline in the cloud, as shown in [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md).
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Chapter 6](../ch06/README.md).
+
+The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes you ran the memory pipeline in the cloud, as shown in [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md).
 
 ## 1. Open the database to FastMCP Gateway
 
@@ -26,7 +28,7 @@ Expected outcome: the command ends with your cluster's address, and `0.0.0.0/0` 
 
 ## 2. Deploy the server
 
-1. Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Your account's email must be the one you signed up with in [Deploying Prefect](../ch03/03_deploying_prefect.md), as the server finds your user by it.
+1. Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Your account's email must be the one you signed up with in [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as the server finds your user by it.
 2. Pick a server name. It becomes your address: `https://<your-server-name>.fastmcp.app/mcp`.
 3. Set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`.
 4. Keep **Authentication** enabled. Without it, anyone can read and write your memory.
@@ -151,8 +153,8 @@ Every prompt adds at least one `tools/call` row to the **Logs** tab from FastMCP
 
 Delete the server from FastMCP Gateway, within its **Settings** tab.
 
-To tear down everything else too, continue in reverse order with the [memory pipeline](04_deploy_memory_pipeline_to_prefect_cloud.md#teardown), the [data pipeline](../ch03/03_deploying_prefect.md#teardown), and the [MongoDB Atlas cluster](../ch03/02_deploying_mongodb.md#teardown).
+To tear down everything else too, continue in reverse order with the [memory pipeline](04_optional_deploying_memory.md#teardown), the [data pipeline](../ch03/03_optional_deploying_prefect.md#teardown), and the [MongoDB Atlas cluster](../ch03/02_optional_deploying_mongodb.md#teardown).
 
 ## Next steps
 
-To search the web from the command line, continue with [Searching and scraping the web from the CLI](08_bonus_searching_the_web.md). To run the harness, skip to [Chapter 6](../ch06/README.md).
+To search the web from the command line, continue with [Searching and scraping the web from the CLI](08_bonus_web_search.md). To run the harness, skip to [Chapter 6](../ch06/README.md).

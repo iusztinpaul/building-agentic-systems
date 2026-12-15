@@ -174,4 +174,4 @@ When Modal supports a model, it picks the GPU and the serving engine for you. Ot
 
 ## Next steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](04_deploy_memory_pipeline_to_prefect_cloud.md).
+To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](05_running_mcp_server.md).

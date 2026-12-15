@@ -22,7 +22,7 @@ Trust the project when asked, as Pi ignores its MCP servers and skills otherwise
 
 Type `/mcp` within Pi.
 
-Expected outcome: `tree-memory-local` shows as connected. `tree-memory` fails to connect until you go through [Deploying the MCP server](07_deploying_mcp_server.md). Both are declared in [`.pi/mcp.json`](../../.pi/mcp.json).
+Expected outcome: `tree-memory-local` shows as connected. `tree-memory` fails to connect until you go through [Deploying the MCP server](07_optional_deploying_mcp.md). Both are declared in [`.pi/mcp.json`](../../.pi/mcp.json).
 
 ## 3. Use the memory
 
@@ -38,4 +38,4 @@ The other prompts from [Running the MCP server](05_running_mcp_server.md#3-use-t
 
 ## Next steps
 
-To serve the MCP server from the cloud, continue with [Deploying the MCP server](07_deploying_mcp_server.md).
+To serve the MCP server from the cloud, continue with [Deploying the MCP server](07_optional_deploying_mcp.md). To stay local, skip to [Chapter 6](../ch06/README.md).

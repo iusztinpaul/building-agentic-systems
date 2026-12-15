@@ -94,4 +94,4 @@ make memory-run-data-pipeline MODE=online SOURCE="$PWD/data/notes/rdf-vs-labeled
 
 ## Next steps
 
-To deploy the database, continue with [Deploying MongoDB](02_deploying_mongodb.md).
+To deploy the database to the cloud, continue with [Deploying MongoDB](02_optional_deploying_mongodb.md). To stay local, skip to [Chapter 4](../ch04/README.md).

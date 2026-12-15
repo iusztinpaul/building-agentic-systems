@@ -1,5 +1,7 @@
 # Deploying MongoDB
 
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Chapter 4](../ch04/README.md).
+
 The guide for deploying the database to MongoDB Atlas, from Chapter 3, section `3.2 Deploying the database to MongoDB Atlas` of the book.
 
 ## Managing environment variables
@@ -174,4 +176,4 @@ make memory-atlas-down
 
 ## Next steps
 
-To deploy the pipelines, continue with [Deploying Prefect](03_deploying_prefect.md).
+To deploy the pipelines, continue with [Deploying Prefect](03_optional_deploying_prefect.md).
