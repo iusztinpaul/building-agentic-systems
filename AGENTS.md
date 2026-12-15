@@ -51,7 +51,6 @@ User-facing:
 
 Agent-facing:
 - GLOSSARY.md: domain used by agents during development
-- docs/agents/: how agents use the glossary (`domain.md`), the GitHub issues (`issue-tracker.md`), and the triage labels (`triage-labels.md`)
 - notes/: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
 
 # Running commands
@@ -95,6 +94,17 @@ When a feature is done and ready for PR, ALWAYS run:
 4. Run and verify the code end-to-end with the `run-pipelines-e2e` skill (`.agents/skills/run-pipelines-e2e/SKILL.md`), adapted to the changes you made.
 
 NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite, and e2e verification happens by running the real pipelines instead.
+
+# Git
+
+- **Commit and push only when the user asks,** so they can review the change first. Good example: finish the edit, then ask whether to commit. Bad example: committing because the tests passed.
+- **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.
+
+# Agent skills
+
+- **Issue tracker:** GitHub Issues, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+- **Triage labels:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+- **Domain docs:** one `GLOSSARY.md` at the repo root. See `docs/agents/domain.md`.
 
 # Developing new features & bug fixes
 
