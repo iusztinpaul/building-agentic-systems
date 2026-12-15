@@ -1,0 +1,95 @@
+name: Base setup
+
+# Runs the base setup the way a reader does, on the images, packages, and sites that exist today.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Also run it on Windows (WSL2)
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - ".github/workflows/setup.yml"
+      - ".env.example"
+      - "Makefile"
+      - "docker-compose.yml"
+      - "docker/**"
+      - "scripts/check_setup.sh"
+      - "scripts/test_base_setup.sh"
+      - "sources/light.yaml"
+      - "apps/memory/Makefile"
+      - "apps/memory/docker/**"
+      - "apps/memory/pyproject.toml"
+      - "apps/memory/uv.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: base setup (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Run the base setup and the Chapter 2 pipeline
+        run: bash scripts/test_base_setup.sh
+
+      - name: Show the container logs
+        if: failure()
+        run: docker compose --profile local ps -a && docker compose --profile local logs --tail 100
+
+  windows:
+    name: base setup (windows wsl2)
+    if: inputs.windows || github.head_ref == 'ci/base-setup'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: wsl-bash {0}
+
+    steps:
+      - name: Install Ubuntu on WSL2
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: git make curl ca-certificates
+
+      - name: Install Docker and uv
+        run: |
+          curl -fsSL https://get.docker.com | sh
+          service docker start || true
+          timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      - name: Clone the code in the Linux home folder
+        run: |
+          git clone https://github.com/${{ github.repository }}.git ~/building-agentic-systems
+          cd ~/building-agentic-systems
+          git fetch origin ${{ github.sha }}
+          git checkout ${{ github.sha }}
+
+      - name: Run the base setup and the Chapter 2 pipeline
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          bash ~/building-agentic-systems/scripts/test_base_setup.sh
+
+      - name: Show the container logs
+        if: failure()
+        run: |
+          cd ~/building-agentic-systems
+          docker compose --profile local ps -a
+          docker compose --profile local logs --tail 100
