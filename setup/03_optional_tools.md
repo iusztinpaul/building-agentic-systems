@@ -1,0 +1,40 @@
+# Optional tools
+
+You don't need any of these to get started. Come back when a chapter asks for one.
+
+## Browsing the database
+
+Install the [MongoDB Compass](https://www.mongodb.com/try/download/compass) app, or the [mongosh](https://www.mongodb.com/try/download/shell) command line tool. Then, connect with:
+
+```text
+mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
+```
+
+![Inspecting the local database in MongoDB Compass](assets/0_0_0_mongodb_compass.png)
+
+## Bun: for the harness
+
+The harness, from Chapter 6, is a TypeScript app that runs on [Bun](https://bun.sh/) 1.1 or newer:
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Optionally, install [ripgrep](https://github.com/BurntSushi/ripgrep#installation), which powers the harness's `grep` tool.
+
+## direnv: for the MCP clients and the cloud
+
+The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) also loads it into your terminal, for the programs you start without `make`, such as Claude Code. Chapter 5 uses it to connect your clients to the deployed MCP server.
+
+1. [Install direnv](https://direnv.net/docs/installation.html).
+2. [Add its hook to your shell](https://direnv.net/docs/hook.html). For zsh, the default on macOS:
+
+    ```bash
+    echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc
+    ```
+
+3. Open a new terminal in the repository and allow it, which prints `direnv: loading ...`. Run it again whenever `.envrc` changes:
+
+    ```bash
+    direnv allow
+    ```

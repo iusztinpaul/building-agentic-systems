@@ -77,7 +77,7 @@ Optionally, ingest the RSS feeds from `sources/listen.yaml`, the ones the nightl
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
 
-The pipeline splits the pending documents into 4 shards, processed in parallel. To change it, set `extraction.num_shards` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
+The pipeline splits the pending documents into 4 shards, processed in parallel. To change it, set `extraction.num_shards` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/02_the_local_stack.md#rebuilding-the-worker).
 
 ## 3. Visualizing the memory
 

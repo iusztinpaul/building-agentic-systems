@@ -4,7 +4,7 @@ The guide for deploying the database to MongoDB Atlas, from Chapter 3, section `
 
 ## Managing environment variables
 
-Each environment has its own file: `.env` for local and `.env.prod` for production. Every `make` command, and every shell through `direnv`, loads the file of the active environment.
+Each environment has its own file: `.env` for local and `.env.prod` for production. Every `make` command, and every shell through [direnv](../../setup/03_optional_tools.md#direnv-for-the-mcp-clients-and-the-cloud), if you installed it, loads the file of the active environment.
 
 Create the production file, once. It never overwrites an existing one:
 

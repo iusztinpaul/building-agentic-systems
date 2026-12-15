@@ -6,7 +6,13 @@ Bonus guide for serving an open-weight embedding model on Modal instead of using
 
 ## 1. Set up Modal
 
-Create an account at [Modal](https://modal.com/), whose free Starter plan includes [$30 of compute every month](https://modal.com/pricing). Then, log in the CLI, which opens your browser:
+Create an account at [Modal](https://modal.com/), whose free Starter plan includes [$30 of compute every month](https://modal.com/pricing). Then, install its CLI, together with the rest of the memory app:
+
+```bash
+make memory-build
+```
+
+Log in, which opens your browser:
 
 ```bash
 uv --directory apps/memory run modal setup

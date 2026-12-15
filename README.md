@@ -78,7 +78,7 @@ Instead, the code is organized into deep modules that run by themselves:
 
 ## Prerequisites
 
-You need Python 3.14+ with uv, Docker with Docker Compose, GNU Make, and direnv. The harness also needs Bun. [Base setup](setup/README.md#prerequisites) has the full list and the installation steps.
+You need git, GNU Make, uv, and Docker. [Installing the tools](setup/01_installing_the_tools.md) has the steps for macOS, Linux, and Windows.
 
 Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and FastMCP Gateway (formerly Prefect Horizon). The guides introduce each API key when a chapter needs it.
 
@@ -102,7 +102,7 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 
 - `apps/memory/`: Python app (uv + Prefect + FastMCP).
 - `apps/harness/`: TypeScript agent (Bun + Ink).
-- `setup/`: the base setup guide.
+- `setup/`: the base setup, with a quickstart, the tools to install, and troubleshooting.
 - `chapters/`: run instructions, one folder per book chapter (`ch01/` to `ch12/`).
 - `sources/`: the data-ingestion source files.
 - `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).

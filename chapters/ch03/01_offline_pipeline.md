@@ -2,7 +2,7 @@
 
 The guide for running the data pipeline in offline batch mode, from Chapter 3, section `3.1.2 Offline batch processing: backfills and crons` of the book. It assumes the local stack and the user from [Base setup](../../setup/README.md).
 
-The offline pipeline runs in two modes: a backfill, which you trigger once by hand, and a cron job, which runs every night at 3 AM UTC. The cron ships paused. To turn it on, set `prefect.offline_cron_active: true` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and rebuild the worker, as shown in [Base setup](../../setup/README.md#the-local-stack-behind-make-local-start).
+The offline pipeline runs in two modes: a backfill, which you trigger once by hand, and a cron job, which runs every night at 3 AM UTC. The cron ships paused. To turn it on, set `prefect.offline_cron_active: true` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and rebuild the worker, as shown in [The local stack](../../setup/02_the_local_stack.md#rebuilding-the-worker).
 
 ![The two offline sub-modes. A backfill runs once over historical data; scheduled batch processing re-runs on a cron over sources that keep changing.](assets/2_3_2_offline_sub_modes.png)
 

@@ -67,7 +67,7 @@ Add the server's address to both `.env` and `.env.prod`:
 TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 ```
 
-Start your client from a terminal in this repository, so direnv loads the address. Expected outcome, for each client: `tree-memory` shows as connected.
+Start your client from a terminal in this repository, so [direnv](../../setup/03_optional_tools.md#direnv-for-the-mcp-clients-and-the-cloud) loads the address. Expected outcome, for each client: `tree-memory` shows as connected.
 
 ### Claude Code
 

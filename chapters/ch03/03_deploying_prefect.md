@@ -17,7 +17,7 @@ Locally, the `prefect-worker` container from `make local-start` serves them all.
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
-The local worker runs at most 6 flow runs at a time. To change it, set `concurrency.runner_global_limit` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
+The local worker runs at most 6 flow runs at a time. To change it, set `concurrency.runner_global_limit` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/02_the_local_stack.md#rebuilding-the-worker).
 
 ## Prefect Cloud: the pipelines, hosted
 

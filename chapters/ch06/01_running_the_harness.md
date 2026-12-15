@@ -4,13 +4,13 @@ The guide for Chapter 6 on running `tree`, the coding-agent harness. It assumes 
 
 ## 1. Install it
 
-The harness needs Bun and a `GOOGLE_API_KEY` in `.env`. `ripgrep` is optional and powers its `grep` tool.
+The harness needs [Bun](../../setup/03_optional_tools.md#bun-for-the-harness) and a `GOOGLE_API_KEY` in `.env`. `ripgrep` is optional and powers its `grep` tool.
 
 ```bash
 make harness-install
 ```
 
-The memory tools also need the local stack and the memory app: `make local-start` and `make memory-build`. Without them, the harness still runs with its native tools only.
+The memory tools also need the local stack, from `make local-start`. Without it, the harness still runs with its native tools only.
 
 ## 2. Run it
 

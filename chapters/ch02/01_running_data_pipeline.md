@@ -53,7 +53,7 @@ To see the order in which the flows ran (bottom to top), open the **Runs** tab f
 
 ![Figure 2.10 The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 
-To look at the documents themselves, connect mongosh or MongoDB Compass as shown in [Base setup](../../setup/README.md#first-checks).
+To look at the documents themselves, connect mongosh or MongoDB Compass as shown in [Optional tools](../../setup/03_optional_tools.md#browsing-the-database).
 
 ## Next steps
 

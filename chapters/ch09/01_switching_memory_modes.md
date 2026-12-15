@@ -73,7 +73,7 @@ The same person or project can end up as two entities. Dream consolidation looks
 make memory-run-dream-consolidation
 ```
 
-It ships with `dream.dry_run: true` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), so it only reports what it would change. To apply the changes, set it to `false` and [rebuild the worker](../../setup/README.md#the-local-stack-behind-make-local-start).
+It ships with `dream.dry_run: true` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), so it only reports what it would change. To apply the changes, set it to `false` and [rebuild the worker](../../setup/02_the_local_stack.md#rebuilding-the-worker).
 
 The pairs the pipeline isn't sure about wait for your review. Go through them one by one, with the user id printed by `make memory-whoami`:
 
