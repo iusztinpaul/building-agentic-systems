@@ -13,6 +13,7 @@ from pydantic import TypeAdapter
 
 from tree.config.sources import (
     HuggingFaceDatasetSource,
+    LocalFileSource,
     SourceEntry,
     SubstackArticleSource,
     SubstackRssSource,
@@ -33,6 +34,7 @@ from tree.data.huggingface.arxiv_dataset_pipeline import (
 )
 
 # The per-platform unified batch flows, referenced directly in ``_PLATFORM_PIPELINES``.
+from tree.data.file.file_pipeline import ingest_local_file_batch
 from tree.data.substack.substack_pipeline_batch import ingest_substack_batch
 from tree.data.web.web_pipeline import ingest_web_batch
 from tree.data.youtube.youtube_pipeline_batch import ingest_youtube_batch
@@ -93,9 +95,6 @@ class PlatformPipeline:
     label: str
 
 
-# One unified pipeline per platform. Order is load-bearing — it fixes the ingestion
-# order Substack → YouTube → Web (last/catch-all) and the order their log lines are
-# emitted. Each pipeline flattens its platform's single + RSS sources into one batch.
 _PLATFORM_PIPELINES: list[PlatformPipeline] = [
     PlatformPipeline(
         (SubstackRssSource, SubstackArticleSource),
@@ -106,6 +105,11 @@ _PLATFORM_PIPELINES: list[PlatformPipeline] = [
         (YouTubeRssSource, YouTubeVideoSource),
         ingest_youtube_batch,
         "YouTube",
+    ),
+    PlatformPipeline(
+        (LocalFileSource,),
+        ingest_local_file_batch,
+        "Local file",
     ),
     PlatformPipeline(
         (WebSource,),
@@ -268,6 +272,7 @@ async def data_etl_worker(
 _NON_HF_PLATFORMS: list[tuple[str, tuple[type[SourceEntry], ...]]] = [
     ("substack", (SubstackRssSource, SubstackArticleSource)),
     ("youtube", (YouTubeRssSource, YouTubeVideoSource)),
+    ("local_file", (LocalFileSource,)),
     ("custom", (WebSource,)),
 ]
 

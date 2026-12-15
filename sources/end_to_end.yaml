@@ -1,0 +1,14 @@
+- uri: https://www.decodingai.com/p/context-engineering-2025s-1-skill
+  type: substack_article
+- uri: https://www.decodingai.com/p/how-does-memory-for-ai-agents-work
+  type: substack_article
+
+- uri: https://www.youtube.com/watch?v=Sntj4HmuykI
+  type: youtube_video
+
+- uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+
+- uri: data/notes/rdf-vs-labeled-property-graphs.md
+  type: local_file
+- uri: data/notes/agent-reasoning-memory-neo4j.md
+  type: local_file

@@ -1,0 +1,138 @@
+name: E2E
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: "Comma-separated memory-verify modules; empty = every default module"
+        required: false
+        default: ""
+      memory_mode:
+        description: "rag, graphrag or both"
+        required: false
+        default: both
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MONGO_HOST: localhost
+  MONGO_PORT: "27017"
+  MONGOT_PORT: "27028"
+  MONGO_INITDB_ROOT_USERNAME: tree
+  MONGO_INITDB_ROOT_PASSWORD: tree
+  MONGO_INITDB_DATABASE: tree
+  VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+  GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+  BRIGHTDATA_API_KEY: ${{ secrets.BRIGHTDATA_API_KEY }}
+  BRIGHTDATA_UNLOCKER_ZONE: ${{ secrets.BRIGHTDATA_UNLOCKER_ZONE }}
+  BRIGHTDATA_SERP_ZONE: ${{ secrets.BRIGHTDATA_SERP_ZONE }}
+  OPIK_API_KEY: ${{ secrets.OPIK_API_KEY }}
+  OPIK_WORKSPACE: ${{ secrets.OPIK_WORKSPACE }}
+
+jobs:
+  verify:
+    name: memory-verify
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'e2e') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python
+        run: uv python install
+        working-directory: apps/memory
+
+      - name: Install dependencies
+        run: uv sync
+        working-directory: apps/memory
+
+      - name: Scope from the diff
+        id: scope
+        if: github.event_name == 'pull_request'
+        run: uv run python scripts/verify_scope.py --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
+        working-directory: apps/memory
+
+      - name: Resolve run
+        id: run
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "modules=${{ inputs.modules }}" >> "$GITHUB_OUTPUT"
+            echo "mode=${{ inputs.memory_mode }}" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ steps.scope.outputs.modules }}" ]; then
+            echo "modules=${{ steps.scope.outputs.modules }}" >> "$GITHUB_OUTPUT"
+            echo "mode=both" >> "$GITHUB_OUTPUT"
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "No memory-app change in this PR: nothing to verify." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Start MongoDB and mongot
+        if: steps.run.outputs.go == 'true'
+        run: |
+          sudo chown 1000:1000 docker/mongodb/keyfile
+          sudo chmod 400 docker/mongodb/keyfile docker/mongot/passwordFile
+          touch .env
+          docker compose up -d mongodb mongodb-init mongot
+
+      - name: Wait for the replica set and mongot
+        if: steps.run.outputs.go == 'true'
+        run: |
+          for i in $(seq 1 60); do
+            if docker compose exec -T mongodb mongosh -u tree -p tree --authenticationDatabase admin --quiet \
+              --eval 'db.getSiblingDB("tree_verify").probe.insertOne({}); db.getSiblingDB("tree_verify").probe.getSearchIndexes(); print("ready")' 2>/dev/null | grep -q ready; then
+              docker compose exec -T mongodb mongosh -u tree -p tree --authenticationDatabase admin --quiet \
+                --eval 'db.getSiblingDB("tree_verify").probe.drop()'
+              echo "MongoDB and mongot are ready."
+              exit 0
+            fi
+            echo "Attempt $i/60..."
+            sleep 5
+          done
+          docker compose logs mongot | tail -50
+          exit 1
+
+      - name: make memory-verify
+        if: steps.run.outputs.go == 'true'
+        run: |
+          set -o pipefail
+          make memory-verify MODULES="${{ steps.run.outputs.modules }}" MEMORY_MODE="${{ steps.run.outputs.mode }}" 2>&1 | tee verify.log
+
+      - name: Summary
+        if: always() && steps.run.outputs.go == 'true'
+        run: |
+          {
+            echo '```'
+            sed -n '/^memory-verify  mode=/,/^RESULT:/p' verify.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload run directories
+        if: always() && steps.run.outputs.go == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-verify
+          path: |
+            apps/memory/.tree/verify/
+            verify.log
+          retention-days: 14
+
+      - name: Stop infrastructure
+        if: always() && steps.run.outputs.go == 'true'
+        run: docker compose down

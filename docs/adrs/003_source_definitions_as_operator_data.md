@@ -1,6 +1,6 @@
 # ADR-003: Source Definitions as Operator Data
 
-- **Status:** Accepted
+- **Status:** Accepted — amended by `tasks/202`: the source model gains `local_file` (a path read by the offline data worker, keyed on its resolved absolute path; never inferred, always typed), and `sources/end_to_end.yaml` joins the committed source files as the pinned `make memory-verify` corpus.
 - **Date:** 2026-06-27
 - **Deciders:** Paul (project owner)
 - **Context references:**

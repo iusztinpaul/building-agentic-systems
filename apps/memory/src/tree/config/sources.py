@@ -91,6 +91,20 @@ class YouTubeRssSource(BaseModel):
     uri: str = Field(min_length=1)
 
 
+class LocalFileSource(BaseModel):
+    """A local file, ingested from disk by the offline data worker.
+
+    ``uri`` is a filesystem path: absolute, or relative to the repo root (then the
+    process cwd), resolved by :func:`resolve_local_file`. The worker reads the file
+    and keys the Document on the RESOLVED absolute path, so one file has one
+    natural key however the YAML spells it. Never inferred: a bare path in a source
+    file needs ``type: local_file``.
+    """
+
+    type: Literal["local_file"] = "local_file"
+    uri: str = Field(min_length=1)
+
+
 class WebSource(BaseModel):
     """A generic web URL ingested via the URL dispatcher."""
 
@@ -105,6 +119,7 @@ SourceEntry = Annotated[
         HuggingFaceDatasetSource,
         YouTubeVideoSource,
         YouTubeRssSource,
+        LocalFileSource,
         WebSource,
     ],
     Field(discriminator="type"),
@@ -314,6 +329,16 @@ def _resolve_source_path(path: str | Path) -> Path:
         f"Source file {str(path)!r} not found under the module-derived repo "
         f"root ({repo_root_candidate}) or the process cwd ({cwd_candidate})."
     )
+
+
+def resolve_local_file(uri: str) -> Path:
+    """Resolve a :class:`LocalFileSource` ``uri`` to an existing absolute file path.
+
+    Same rules as a source-file path (absolute verbatim; relative → repo root, then
+    cwd). Raises ``FileNotFoundError`` naming both attempted locations.
+    """
+
+    return _resolve_source_path(uri).resolve()
 
 
 def load_sources(paths: list[str | Path]) -> list[SourceEntry]:

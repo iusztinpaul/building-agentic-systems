@@ -86,9 +86,9 @@ After every commit to git:
 
 When a feature is done and ready for PR, ALWAYS run:
 
-4. Run and verify the code end-to-end with the `run-pipelines-e2e` skill (`.agents/skills/run-pipelines-e2e/SKILL.md`), adapted to the changes you made.
+4. For a bigger memory change, add the `e2e` label to the PR: the E2E workflow runs `make memory-verify` on the modules the diff touches (`make memory-verify-scope` shows them) and must end `RESULT: PASS`. Locally, `make memory-verify MODULES=<modules>` runs the same checks. Bigger: extraction, chunking, indexing, retrieval, MCP, pipeline or orchestration logic, a dependency or model upgrade. Not bigger: docs, tests only, a config value, a rename. Bad: dropping the label because the unit tests pass, or merging on a FAIL you called flaky.
 
-NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite, and e2e verification happens by running the real pipelines instead.
+NEITHER app has an integration test suite (deleted deliberately — too slow for feedback loops); each `make <app>-tests` target runs the unit suite.
 
 # Developing New Features & Bug Fixes
 

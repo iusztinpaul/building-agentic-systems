@@ -5,101 +5,61 @@ description: "Run the memory pipelines end-to-end (serve workflows, then data �
 
 # Running pipelines & E2E
 
-By default, use the "Paul Iusztin" user when testing.
+## 1. Run the verifier — always first
 
-0. **Pick the memory mode.** `memory.mode` (ADR-006) decides how much of the pipeline runs: `rag` (the YAML default) writes `document` + parent/child `chunk` rows only, `graphrag` adds structural edges and LLM-extracted entities. Override per shell with `TREE_MEMORY__MODE=graphrag` and pass it to **every** command of the run — serve, pipeline, query, MCP — or the flow and the reader disagree about what is in the collection.
+```bash
+make memory-verify                              # rag (the YAML default), every default module
+make memory-verify MEMORY_MODE=both             # rag, then graphrag — before any PR touching memory
+make memory-verify MODULES=data,storage         # only what you touched (the pipeline runs only the phases they need)
+make memory-verify REUSE=yes MODULES=retrieval  # dispatch nothing; re-check what tree_verify holds
+make memory-verify FROM_DOCUMENTS=yes MODULES=memory  # skip the data phase; start from the stored documents
+make memory-verify MODULES=clustering           # opt-in: not in the default set
+make memory-verify-scope                        # the modules your branch's diff needs (BASE=origin/main)
+```
 
-   **Switching modes means a Mode reset first** — both modes start from scratch and there is no migration, so rows left over from the other mode make every count meaningless. The order:
+It ingests the pinned corpus `sources/end_to_end.yaml` into its own `tree_verify` database (user `verify@tree.local`, Opik project `tree-memory-verify`) on a private Prefect server it starts and stops itself, so it never touches `tree`, your serve process or the Docker worker. Exit 0 = `RESULT: PASS`. It prints a per-module table, every FAIL/WARN with its reason, phase latency, query p50 and cost by model; the full record is `apps/memory/.tree/verify/<stamp>-<mode>/report.json` next to the `serve.log`, `mcp.log` and `prefect-server.log` of that run — read those first when a phase fails.
 
-   ```bash
-   export TREE_MEMORY__MODE=graphrag     # ① set the new mode (YAML, or exported in the SERVING shell)
-   make memory-reset-mode                # dry run: prints env target, host, configured mode, row counts; exits 1
-   make memory-reset-mode CONFIRM=yes    # ② drops `memory` + `memory_clusters` for ALL users; keeps `documents` + `users`
-   make memory-serve-workflows &         # ③ re-serve (step 1)
-   make memory-run-pipeline              # ④ every document is pending again, so this rebuilds everything
-   ```
+Pick `MODULES` with `make memory-verify-scope`: it maps your diff through the ordered path rules in `verify.scope` (`apps/memory/src/tree/config/default.yaml`). On GitHub, the `e2e` PR label runs the same scope with `MEMORY_MODE=both` (`.github/workflows/e2e.yml`); a PR with no memory-app change verifies nothing. When you add a module or move code, update `verify.scope` in the same commit.
 
-   Read the dry run's `env target:` before confirming — `CONFIRM=yes` drops on every target, and the dry run warns when it is prod (or any `mongodb+srv` URI). Paste its row counts into the Log. Verifying a change in BOTH modes = run steps 1–3 twice, with a `make memory-reset-mode CONFIRM=yes` in between.
+A WARN does not fail the run (latency over budget, no Opik cost). A FAIL on `data: ingested: …` with a `ProxyError: 403` in `serve.log` is the sandbox network, not the code: the host must be allowed in the environment.
 
-   `users` survive the reset. A `graphrag` run re-creates each user's `person:self` node at its first extraction (and `make memory-signup` does it for an existing user), so no reseed step is needed after switching from `rag`.
+## 2. Manual runs — only for what the verifier does not cover
 
-1. **Serve the workflows** in the background to pick up the latest code: `make memory-serve-workflows &`. This process is the in-process Prefect worker — without it, deployments register but nothing executes. If a serve process is already running, kill it first and re-serve.
+Use the "Paul Iusztin" user. Switching the mode on YOUR database needs a Mode reset first (both modes start from scratch; there is no migration):
 
-   **IMPORTANT — worktrees and feature branches.** The Dockerized `prefect-worker` (started by `make local-start`) executes the **MAIN checkout baked into its image**, not your working tree. Dispatching a run while only that worker is up silently runs OLD code — the pipeline "passes" and proves nothing about your branch. When verifying a feature branch or a git worktree, run `make memory-serve-workflows` **from that worktree** (and stop it when done) so the run executes the code you changed. Same rule for the mode: export `TREE_MEMORY__MODE` in the shell that serves, because the flow reads it at flow entry inside the serving process.
+```bash
+export TREE_MEMORY__MODE=graphrag
+make memory-reset-mode                # dry run: env target, host, row counts; exits 1
+make memory-reset-mode CONFIRM=yes    # drops `memory` + `memory_clusters` for ALL users; keeps `documents` + `users`
+```
 
-2. **Run a pipeline** via its Make command (which streams logs to the terminal — use these instead of `prefect deployment run` directly so errors surface here). Each pipeline target takes `MODE=offline` (default) or `MODE=online`: step-by-step is `make memory-run-data-pipeline` → `make memory-run-memory-pipeline` → `make memory-run-indexing-pipeline`; or end-to-end in one run with `make memory-run-pipeline` (offline batch) / `make memory-run-pipeline MODE=online SOURCE="<url|path>"` (one realtime source).
+Then serve from the working tree (`make memory-serve-workflows &` — the Dockerized `prefect-worker` runs the MAIN checkout baked into its image, so dispatching with only it up tests old code) and run `make memory-run-pipeline` (or `MODE=online SOURCE="<url|path>"`). Read results with `make memory-search QUERY="…"`, `make memory-visualize-structure [QUERY=…]` and, after clustering, `make memory-visualize-embeddings HULLS=true`.
 
-   Every offline target is the SAME `offline-pipeline` deployment with a different set of **Offline phase**s on (`run_data` / `run_extraction` / `run_indexing` / `run_clustering`) — including `make memory-run-indexing-pipeline`, which since ADR-007 dispatches instead of running the flow in-process. So step 1's serve process is required for all of them, and the Prefect UI shows one flow run whose children are exactly the phases you asked for.
+Still manual:
 
-   **Clustering (optional, after indexing).** `make memory-run-clustering-pipeline` runs the fourth phase alone — it needs embeddings, so run it after indexing. The nightly cron runs the same phase; both make NO LLM call (clusters are named `Cluster 1 … Cluster K` by size). It is cached: a second run with no new, re-embedded or deleted chunk and no changed UMAP/HDBSCAN config logs `clustering UP TO DATE` and makes no UMAP fit — not a failure. Two gotchas that look like failures and are not: the first run on a fresh env spends ~40 s compiling umap's numba kernels before it clusters anything, and a corpus below `min_cluster_size` (default 15) is skipped with a log line naming the knob — for a small local corpus export `TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE=5` in the SERVING shell (the flow reads it inside the serve process, not in yours).
+* **The visual surfaces.** `make memory-visualize-structure` (and its MCP twin `visualize_memory_structure`) and `make memory-visualize-embeddings HULLS=true` write HTML only a human can judge. Before the embedding map, run `make memory-run-clustering-pipeline`; on a fresh env its first run spends ~40 s compiling umap's numba kernels, and a corpus below `min_cluster_size` (15) is skipped — export `TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE=5` in the SERVING shell for a small local corpus.
+* **`text_only` degradation.** Drop the vector index and query again: the answer carries `"search_mode": "text_only"` (never an empty list), i.e. degraded shows up as degraded. Restore it right away — leave nothing dropped while you write things up:
 
-3. **Verify the result.** Count what landed with `mongosh` over the `memory` collection, grouped by `kind` / `type` / `subtype` (in `rag`: `edge` count 0, parents and documents with NO `embedding` field, children with `{$type: "binData"}` — a float32 vector of 4098 bytes for 1024 dimensions), then read it back:
+  ```bash
+  mongosh "mongodb://$MONGO_INITDB_ROOT_USERNAME:$MONGO_INITDB_ROOT_PASSWORD@localhost:$MONGO_PORT/?directConnection=true" \
+    --quiet --eval 'db.getSiblingDB("tree").memory.dropSearchIndex("vector_index")'
+  make memory-run-indexing-pipeline   # rebuilds it
+  ```
 
-   ```bash
-   make memory-search QUERY="test query"
-   ```
+  Readiness prints in the `make memory-serve-workflows` terminal, NOT in the streamed flow-run log (a module logger Prefect does not forward; `tasks/132` moves it there). Locally it reads `Vector search index 'vector_index' reports neither 'status' nor 'queryable' (local mongot); treating it as ready`; on Atlas it is `ready (status=READY)`.
 
-   It prints the ranked parent chunks as TEXT (score, document title, heading path, a 300-char excerpt, matched-children count) identically in both modes, and writes no file. For the picture, in either mode:
+* **Session-end hook.** Verify the harness boundary the same way Claude Code does — pipe the `SessionEnd` JSON in (the unit fixture doubles as the payload) and read the receipt line:
 
-   ```bash
-   make memory-visualize-structure                      # no query: the most-recent documents
-   make memory-visualize-structure QUERY="test query"   # narrowed to the search results
-   ```
+  ```bash
+  echo '{"session_id":"e2e-1","transcript_path":"tests/unit/mcp/fixtures/session_end_transcript.jsonl","cwd":"'"$PWD"'","hook_event_name":"SessionEnd","reason":"other"}' \
+    | uv --directory apps/memory run python scripts/hook_session_end.py tree-memory-local
+  ```
 
-   It writes and opens `.tree/graphs/<slug>-<UTC-stamp>.html` following the mode: in `rag` the document → parent chunk → child chunk tree (`structure-<stamp>.html` with no query; its `part_of` edges are drawn from `parent_id`, never stored — the `edge` count stays 0), in `graphrag` the knowledge graph (`graph-<stamp>.html`). An empty memory or a query that finds nothing prints one line and exits 1 without a file. To smoke-test a file without a browser, run headless Chrome with `--dump-dom` over it and check the `<body data-layout="live" data-docs="D/D">` markers.
+  Expect: under 60 s (Claude Code's raised `SessionEnd` budget), one `Ingested session claude-session://e2e-1 duplicate=False flow_run_id=…` line, exit 0. Re-run it for `duplicate=True`. After the run indexes, a phrase from the transcript must come back through `search_memory` / `make memory-search`. Every failure path is a skip + exit 0 by design, so read the LOG, not the exit code.
 
-   If you clustered, check the **Embedding map** too — the one visual surface that works in BOTH modes:
+## 3. Operations with their own procedure
 
-   ```bash
-   make memory-visualize-embeddings HULLS=true
-   ```
-
-   It writes `.tree/graphs/embedding-map-<UTC-stamp>.html` and opens it; the legend shows one row per cluster. Two expected outcomes, not failures: with no clustering run the command prints ONLY `N/N chunks don’t have a 2D embedding. …` and exits 1 (nothing has coordinates to draw), and after ingesting anything since the last run the FIRST output line is `N/M chunks don’t have a 2D embedding. Run the clustering algorithm manually or wait for the scheduled offline pipeline to compute them.` (those points are off the map and counted in the legend). Ingest one document and re-run to see that stale warning appear — then re-cluster to clear it.
-
-   For the MCP surface, serve it in the same mode (e.g. `TREE_MEMORY__MODE=graphrag make memory-serve-mcp TRANSPORT=streamable-http` after a graphrag run; if port 8000 is taken, prefix `FASTMCP_PORT=<n>` and use that port in the URL below). Over HTTP every call must carry `horizon-actor-email` — without it each tool answers `configuration_error` — so call the tools through `fastmcp.Client` with the header set from `.env`'s `TREE_USER_IDENTIFIER` (`--env-file` loads it; a bare `uv run` does not):
-
-   ```bash
-   uv --directory apps/memory run --env-file ../../.env python - <<'EOF'
-   import asyncio, os
-   from fastmcp import Client
-   from fastmcp.client.transports import StreamableHttpTransport
-   async def main() -> None:
-       transport = StreamableHttpTransport("http://127.0.0.1:8000/mcp", headers={"horizon-actor-email": os.environ["TREE_USER_IDENTIFIER"]})
-       async with Client(transport) as client:
-           print(len(await client.list_tools()), "tools")
-           print((await client.call_tool("visualize_memory_embeddings", {"hulls": True})).content[0].text)
-   asyncio.run(main())
-   EOF
-   ```
-
-   It must carry the same warning line and no-run message as the CLI; where the CLI names a file, the HTTP answer names no path — a `graphs://<token>.html.gz` link and "The link expires in about 5 minutes." The stdio entry (`tree-memory-local`) needs no header: it reads `TREE_USER_IDENTIFIER` from `.env`. `rag` registers 8 tools, `graphrag` 14 — `visualize_memory_structure` in both (no `max_hops` in `rag`).
-
-   **The four tool-contract checks (ADR-008).** Every answer is JSON, so read the named field — not the prose:
-
-   * **Duplicate receipt.** Ingest the same URL twice: the first answers `"duplicate": false` + a `flow_run_id`, the second `"duplicate": true`, `"status": "duplicate"`, `flow_run_id: null` and dispatches nothing. Same `source_uri` both times — that is the key the retry (`SOURCE_URIS=`) takes.
-   * **`nothing_found` vs `found`.** An on-topic query answers `"outcome": "found"`; nonsense (`"zzzq wamble frobnitz"`) answers `"outcome": "nothing_found"` with `"parents": []` — empty now means empty, and that is what makes `min_vector_score` (ADR-008 §4) observable.
-   * **`text_only` degradation.** Drop the vector index and query again: the answer carries `"search_mode": "text_only"` (never an empty list), i.e. degraded shows up as degraded. Restore it right away — leave nothing dropped while you write things up:
-
-     ```bash
-     mongosh "mongodb://$MONGO_INITDB_ROOT_USERNAME:$MONGO_INITDB_ROOT_PASSWORD@localhost:$MONGO_PORT/?directConnection=true" \
-       --quiet --eval 'db.getSiblingDB("tree").memory.dropSearchIndex("vector_index")'
-     make memory-run-indexing-pipeline   # rebuilds it
-     ```
-
-     Readiness prints in the `make memory-serve-workflows` terminal, NOT in the streamed flow-run log (a module logger Prefect does not forward; `tasks/132` moves it there). Locally it reads `Vector search index 'vector_index' reports neither 'status' nor 'queryable' (local mongot); treating it as ready`; on Atlas it is `ready (status=READY)`.
-
-   * **Tool error envelope.** A blank `search_memory` query answers `{"error_type": "invalid_input", "retryable": false, "message": …}` — never an MCP protocol error.
-
-   **Session-end hook.** Verify the harness boundary the same way Claude Code does — pipe the `SessionEnd` JSON in (the unit fixture doubles as the payload) and read the receipt line:
-
-   ```bash
-   echo '{"session_id":"e2e-1","transcript_path":"tests/unit/mcp/fixtures/session_end_transcript.jsonl","cwd":"'"$PWD"'","hook_event_name":"SessionEnd","reason":"other"}' \
-     | uv --directory apps/memory run python scripts/hook_session_end.py tree-memory-local
-   ```
-
-   Expect: under 60 s (Claude Code's raised `SessionEnd` budget), one `Ingested session claude-session://e2e-1 duplicate=False flow_run_id=…` line, exit 0. Re-run it for `duplicate=True`. After the run indexes, a phrase from the transcript must come back through `search_memory` / `make memory-search`. Every failure path is a skip + exit 0 by design, so read the LOG, not the exit code.
-
-4. **After changing the embedding model (or the Embedding role).** Rows carry no model stamp, so nothing detects a half-migrated database: until you re-embed, stored voyage-3.5 vectors are scored against voyage-4 query vectors and `min_vector_score` may hide everything. Run the **Embedding reset** once per user, then the two phases that refill it:
+3. **After changing the embedding model (or the Embedding role).** Rows carry no model stamp, so nothing detects a half-migrated database: until you re-embed, stored voyage-3.5 vectors are scored against voyage-4 query vectors and `min_vector_score` may hide everything. Run the **Embedding reset** once per user, then the two phases that refill it:
 
    ```bash
    make memory-reset-embeddings                      # DRY RUN — prints the row count it would empty
@@ -110,7 +70,7 @@ By default, use the "Paul Iusztin" user when testing.
 
    Without `CONFIRM=yes` it changes nothing — that is the dry run, and the count it prints is what `Embedded N nodes` must match afterwards. It is idempotent and per user (`USER_IDENTIFIER=` / `USER_ID=`). Between the reset and the indexing run, search runs on the text leg only.
 
-5. **Models on Modal.** One target family serves both kinds — embedding models and LLMs — and takes the Hugging Face `repo_id` of a **Modal catalog** entry (`modal.embedding_models` / `modal.llm_models` in `apps/memory/src/tree/config/default.yaml`):
+4. **Models on Modal.** One target family serves both kinds — embedding models and LLMs — and takes the Hugging Face `repo_id` of a **Modal catalog** entry (`modal.embedding_models` / `modal.llm_models` in `apps/memory/src/tree/config/default.yaml`):
 
    ```bash
    make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B    # deploy
@@ -126,4 +86,4 @@ By default, use the "Paul Iusztin" user when testing.
 
    To see what a `make memory-deploy-model*` target would run WITHOUT deploying, add `DRY_RUN=yes`: it logs the redacted `modal` command and exits 0 without starting `modal`. That is the only safe way — a fake `modal` on `PATH` does NOT work under `make` / `uv run`, because `.venv/bin` comes first and the real CLI runs (on 2026-09-20 this deployed over a live endpoint).
 
-6. **Clean up.** Stop the serve process and any MCP server you started, stop every Modal model you deployed, and remove stray artefacts (`.tree/graphs/*.html`) so the worktree stays clean.
+5. **Clean up.** Stop the serve process and any MCP server you started, stop every Modal model you deployed, and remove stray artefacts (`.tree/graphs/*.html`) so the worktree stays clean.
