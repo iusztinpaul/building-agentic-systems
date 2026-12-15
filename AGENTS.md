@@ -36,7 +36,16 @@ Before writing code against any dependency or external service, use the `tech-do
 
 # Writing documentation
 
-Never explain the code in the documentation. The scope of the documentation is to explain the scope of the code and book, how to set up and run the code. Not to explain what the code does. We have the code for that. So keep it short and sweet.
+Never explain the code in the documentation. The documentation should add only extra knowledge on top, such as:
+- the scope of the code and book
+- how to set up and run the code
+- how to get the most out of the book
+- key decisions
+- landing page stuff
+
+And not to explain what the code does. We have the code for that, as the ONLY source of truth. So keep the docs short and sweet.
+
+Never repeat ideas. Instead, use references to existing docs.
 
 ## In code
 
