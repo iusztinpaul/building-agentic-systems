@@ -86,7 +86,7 @@ By default, use the "Paul Iusztin" user when testing.
      make memory-run-indexing-pipeline   # rebuilds it
      ```
 
-     Readiness prints in the `make memory-serve-workflows` terminal, NOT in the streamed flow-run log (a module logger Prefect does not forward; `tasks/132` moves it there). Locally it reads `Vector search index 'vector_index' reports neither 'status' nor 'queryable' (local mongot); treating it as ready`; on Atlas it is `ready (status=READY)`.
+     Readiness prints in the `make memory-serve-workflows` terminal, NOT in the streamed flow-run log (a module logger Prefect does not forward). Locally it reads `Vector search index 'vector_index' reports neither 'status' nor 'queryable' (local mongot); treating it as ready`; on Atlas it is `ready (status=READY)`.
 
    * **Tool error envelope.** A blank `search_memory` query answers `{"error_type": "invalid_input", "retryable": false, "message": …}` — never an MCP protocol error.
 

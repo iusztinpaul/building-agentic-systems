@@ -370,7 +370,7 @@ class TestChatRequestKnobs:
 
     def test_both_knobs_together(self, qwen_llm_entry) -> None:
         """Story 1: the seeded THINKING model — thinking off AND a budget wide
-        enough for the answer (``tasks/141`` round 1)."""
+        enough for the answer."""
 
         assert chat_request_knobs(qwen_llm_entry) == {
             "max_tokens": 4096,
@@ -576,7 +576,7 @@ class TestBuildLlmDeploySpec:
 
 # --- The spec's transport into the Modal container (ADR-009 §3) -------------
 #
-# The regression tests for the live crash of `tasks/141` round 1, cycle 4b:
+# The regression tests for a live crash:
 # `voyageai/voyage-4-nano` — the DEFAULT embedding model — could not be served
 # at all, because the spec arrived in the container corrupted and the App died
 # at import with `JSONDecodeError … char 330`.
@@ -594,7 +594,7 @@ def _as_the_image_build_renders_it(value: str) -> str:
     2. Modal's image build then UNESCAPES the directive's backslashes: each
        ``\\`` is dropped and the character after it kept. This is the layer
        nothing documents, so it is pinned to LIVE EVIDENCE instead: of the
-       three candidate models tried in ``tasks/141`` ("drop", "double",
+       three candidate models tried live ("drop", "double",
        "keep"), only "drop" reproduces the container's traceback byte for byte
        — ``Expecting ',' delimiter: line 1 column 331 (char 330)`` on
        voyage-4-nano's spec, with LFM2.5's quote-free spec intact. (A local

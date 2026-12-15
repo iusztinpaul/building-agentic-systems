@@ -333,8 +333,8 @@ class QueryConfig(BaseModel):
     ``min_vector_score`` is the bar the VECTOR leg of the hybrid search must
     clear before fusion (ADR-008 §3): Atlas normalises cosine similarity to
     ``(1 + cos) / 2``, so it is an absolute score, unlike the rank-based RRF
-    one. ``0.70`` is PROVISIONAL — re-pinned on voyage-4, 2026-09 (``tasks/141``
-    Log): the model scores lower than voyage-3.5, for which ``tasks/125`` pinned
+    one. ``0.70`` is PROVISIONAL — re-pinned on voyage-4, 2026-09:
+    the model scores lower than voyage-3.5, which was pinned at
     0.75, and at 0.75 an ON-TOPIC query kept nothing (top=0.735) while nonsense
     peaked at 0.649. Owned by Chapter 8's evals; override per shell with
     ``TREE_QUERY__MIN_VECTOR_SCORE=...``.
@@ -343,7 +343,7 @@ class QueryConfig(BaseModel):
     (ADR-015 §2): a row is a text candidate iff it contains at least
     ``K = max(1, ceil(ratio × M))`` of the query's M distinct content terms;
     ``0.0`` = any one term, ``1.0`` = all of them. There is no text score bar.
-    ``0.5`` is PROVISIONAL — pinned live, 2026-10-09 (``tasks/192`` Log): the
+    ``0.5`` is PROVISIONAL — pinned live, 2026-10-09: the
     lowest 0.1 step at which 4 off-topic queries keep 0 text candidates and 6
     on-topic ones keep at least 1 (at 0.4 "dark photon vector-like fermions"
     still kept 6 rows on "vector" + "like"). Owned by Chapter 8's evals;
@@ -846,7 +846,7 @@ class ModalModelConfig(BaseModel):
     def app_name(self) -> str:
         """The Modal app serving this model, on BOTH Serving paths.
 
-        ASSUMPTION H1, proven live in ``tasks/141``: ``modal endpoint create
+        ASSUMPTION H1, proven live: ``modal endpoint create
         --name N`` yields the Modal app ``ep-N``. H1 needs the ``ep-<N>``
         SHAPE, not a particular ``N``, so the prefix costs it nothing. The
         derivation lives in this ONE place so a wrong assumption costs a

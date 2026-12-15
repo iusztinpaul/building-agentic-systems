@@ -755,8 +755,8 @@ class TestQueryConfig:
     The ONE absolute score in retrieval (Atlas normalises cosine to
     ``(1 + cos) / 2``), so it is the only place a "nothing relevant" decision
     can sit. PROVISIONAL at 0.70 — re-pinned on voyage-4 by the two live
-    queries in ``tasks/141``'s log (nonsense top=0.649, on-topic top=0.735, so
-    the voyage-3.5 pin of 0.75 from ``tasks/125`` kept nothing on topic), and
+    queries (nonsense top=0.649, on-topic top=0.735, so
+    the voyage-3.5 pin of 0.75 kept nothing on topic), and
     Chapter 8's evals own it from here. Which is exactly why it is a knob.
     """
 
@@ -1335,8 +1335,8 @@ class TestModalCatalog:
         assert qwen_llm.max_model_len is None
         assert qwen_llm.app_name == "ep-tree-qwen3-5-0-8b"
         # A THINKING model: live, with thinking ON, it spent the smoke test's
-        # 256-token budget reasoning and answered with empty `content`
-        # (tasks/141 round 1). Both knobs are CLIENT-side request fields.
+        # 256-token budget reasoning and answered with empty `content`.
+        # Both knobs are CLIENT-side request fields.
         assert qwen_llm.max_tokens == 4096
         assert qwen_llm.chat_template_kwargs == {"enable_thinking": False}
 
@@ -1458,8 +1458,8 @@ class TestModalCatalog:
         one waits for ONE answer from a living one.
 
         The SDK's own defaults are 600 s and two SILENT retries, so one
-        thinking model held a caller for 13 minutes before it was killed
-        (``tasks/141``, cycle 4d). 300 s is half the SDK's default and the same
+        thinking model held a caller for 13 minutes before it was killed.
+        300 s is half the SDK's default and the same
         order as the chat smoke test's accidental ``aiohttp`` default.
         """
 
@@ -1531,7 +1531,7 @@ class TestModalCatalog:
     @pytest.mark.parametrize("max_tokens", [0, -1], ids=["zero", "negative"])
     def test_a_non_positive_max_tokens_is_refused(self, max_tokens: int) -> None:
         """A 0-token budget makes every completion empty — the exact live
-        failure this knob exists to fix (``tasks/141`` round 1)."""
+        failure this knob exists to fix."""
 
         with pytest.raises(ValidationError) as excinfo:
             ModalLLMModelConfig(repo_id="acme/small-llm", max_tokens=max_tokens)

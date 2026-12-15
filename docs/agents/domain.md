@@ -16,7 +16,7 @@ If the concept you need isn't in the glossary yet, either you're inventing langu
 
 ## ADRs
 
-This repo no longer keeps ADRs. Mentions such as `ADR-009` in the code, the glossary, the notes, and `tasks/` point to deleted records, which you can still read in the git history:
+This repo no longer keeps ADRs. Mentions such as `ADR-009` or `task 175` in the code, the glossary, and the notes point to deleted records, which you can still read in the git history. For the ADRs:
 
 ```bash
 git ls-tree --name-only 3a10c9b docs/adrs/

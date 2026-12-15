@@ -30,7 +30,7 @@ def endpoint_row(name: str, status: str = "live") -> dict[str, str]:
     """A ``modal endpoint list --json`` row (modal 1.5.5 columns).
 
     ``live`` and ``provisioning`` are the two statuses the live run saw
-    (``tasks/141``, 2026-09-21); the id is fake, as every id here is.
+    (2026-09-21); the id is fake, as every id here is.
     """
 
     return {

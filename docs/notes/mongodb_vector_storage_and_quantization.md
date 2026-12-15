@@ -6,7 +6,7 @@ next steps (real quantization) would buy. Written after the 2026-10 prod backfil
 `AutoReconnect … connection closed` at the same row count on every retry.
 
 Grounding: `apps/memory/src/tree/entities/memory.py` (`to_stored_vector` / `from_stored_vector`),
-task `tasks/done/175-binary-float32-embedding-storage.md` (measurements), ADR-006 §4,
+ADR-006 §4,
 `models.search_embedding` in `apps/memory/src/tree/config/default.yaml` (voyage-4, 1024 dims).
 
 ---

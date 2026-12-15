@@ -163,7 +163,7 @@ _ENDPOINT_CALLS: dict[str, tuple[str, str, set[str]]] = {
 # out in each because `tree` is not importable in the container (ADR-009 §3).
 # `/root/.cache` is what it may never be again: Modal refuses to mount a Volume
 # on a non-empty path, and the SGLang image COPYs a kernels cache into the
-# DEFAULT Hugging Face cache root (live, 2026-09-21, `tasks/141` round 1).
+# DEFAULT Hugging Face cache root (live, 2026-09-21).
 _HF_CACHE_CONSTANT = "HF_CACHE_DIR"
 _HF_CACHE_DIR = "/cache/huggingface"
 _HOME_CACHE = "/root/.cache"
@@ -796,7 +796,7 @@ def _assignments_to(module: ast.Module, name: str) -> list[ast.Assign]:
 def _assert_the_spec_crosses_as_base64(module: ast.Module, engine: str) -> None:
     """The spec's transport, pinned on both sides of ``modal.is_local()``.
 
-    ADR-009 §3, after the live crash of ``tasks/141`` round 1: the image layer
+    ADR-009 §3, after a live crash: the image layer
     bakes the BARE NAME the two branches share, the local branch fills it from
     ``encode_deploy_spec`` (the catalog's one encoder, imported HERE so a
     rename cannot drift), the container branch echoes the env var and decodes
@@ -875,7 +875,7 @@ def _assert_the_weights_volume_mounts_outside_the_home_cache(
 ) -> None:
     """ONE Volume, mounted at the script's own ``HF_CACHE_DIR``.
 
-    ADR-009 §3, after the live crash of ``tasks/141`` round 1: Modal refuses to
+    ADR-009 §3, after a live crash: Modal refuses to
     mount a Volume on a path that already holds files, and
     ``lmsysorg/sglang:v0.5.18`` COPYs its kernels-community cubin cache into
     the default Hugging Face cache root — so the App crash-looped before the

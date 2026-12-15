@@ -45,7 +45,7 @@ MODAL_SERVER_NAME = "Server"
 # The ONLY ``response_format`` a Modal chat request carries, on either Serving
 # path (ADR-009 §10): a path-blind client may send only what EVERY route
 # honours, and strict ``json_schema`` decoding is degenerate on a Dedicated
-# endpoint (``tasks/141`` round 2). ONE constant, imported by
+# endpoint. ONE constant, imported by
 # :class:`~tree.models.modal_llm.ModalLLM` AND by the chat smoke test, so the
 # command that proves a model sends the request the memory sends.
 CHAT_RESPONSE_FORMAT: dict[str, str] = {"type": "json_object"}
@@ -415,7 +415,7 @@ def encode_deploy_spec(spec: DeploySpec) -> str:
     value, so the raw JSON of a spec holding JSON-in-JSON values
     (``--pooler-config``, ``--hf-overrides``) arrived with its ``\\"`` turned
     into ``"`` and the container died at import with a ``JSONDecodeError``
-    (live, 2026-09-21, ``tasks/141``; a quote-free spec crossed intact, which
+    (live, 2026-09-21; a quote-free spec crossed intact, which
     is why no test saw it).
 
     The container decodes with the stdlib alone —
