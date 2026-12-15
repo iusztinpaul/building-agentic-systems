@@ -1,49 +1,31 @@
 # Contributing
 
-## Repo layout
+We accept fixes to the code and the guides, not new features. The [README](README.md#questions-feedback-and-contributing) explains why, and where to post questions and ideas.
 
-This is a monorepo — see [`README.md`](README.md#repo-layout) for the layout and [Base setup](setup/README.md) for the installation.
+## Sending a fix
 
-## Development workflow
+1. Fork the repository and go through [Base setup](setup/README.md) in your clone.
+2. Create a branch off `main`, such as `fix/my-fix` or `docs/my-fix`.
+3. Make the change. [Repo layout](README.md#repo-layout) shows where everything lives, and [`AGENTS.md`](AGENTS.md) holds the design and documentation rules, for people and agents alike.
+4. [Run the checks](#running-the-checks).
+5. Open a pull request against `main`.
 
-We accept fixes to the code and the guides, not features that extend the chapters' code. For ideas, open a [discussion](https://github.com/iusztinpaul/building-agentic-systems/discussions).
+## Running the checks
 
-1. Branch off `main`: `git checkout -b fix/my-fix` (or `docs/...`).
-2. Work inside the app that owns the change — memory code goes in `apps/memory/src/`, harness code in `apps/harness/src/`.
-3. Run targets via the root Makefile — `make help` lists them (see [QA and tests](#qa-and-tests)).
-4. Before committing: `make memory-format-fix && make memory-lint-fix && make pre-commit`.
-5. Open a PR against `main`. CI runs format, lint, and tests (`.github/workflows/ci.yml`).
+If you changed only docs, this is the only check you need:
 
-The development workflow, test conventions, and design rules live in [`AGENTS.md`](AGENTS.md).
+```bash
+make pre-commit
+```
 
-## QA and tests
-
-Run them only on the local environment (`make env-local`), with [Bun](setup/03_optional_tools.md#bun-for-the-harness) and both apps installed:
+For code changes, install [Bun](setup/03_optional_tools.md#bun-for-the-harness) and the packages of both apps once:
 
 ```bash
 make memory-build && make harness-install
 ```
 
-Run the unit tests of both apps, in about 2 minutes. Both suites must end with no failures:
+Then, run the same checks as the CI, on the local environment:
 
 ```bash
-make tests
+make format-check && make lint-check && make typecheck && make tests
 ```
-
-Run the format and lint checks. Every check must print `Passed` or `Skipped`:
-
-```bash
-make format-check && make lint-check && make pre-commit
-```
-
-## One-time local setup
-
-After cloning, tell git to ignore the monorepo-restructure commit in `blame` output so line authorship reflects the original authors:
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
-
-## Editor settings
-
-`.editorconfig` defines indent / line-ending / trailing-whitespace rules per file type. VS Code, JetBrains IDEs, and Zed read it natively; Vim / Emacs need a plugin. No manual setup beyond opening the repo.
