@@ -17,8 +17,8 @@ pipeline ``run-*`` targets need as ``USER_ID``.
 
 Usage::
 
-    make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com NAME="Paul Iusztin"
-    make memory-set-current-user USER_IDENTIFIER=pauliusztin@decodingai.com
+    make memory-signup USER_IDENTIFIER=your-email@example.com NAME="Your Name"
+    make memory-set-current-user USER_IDENTIFIER=your-email@example.com
     make memory-whoami
 """
 

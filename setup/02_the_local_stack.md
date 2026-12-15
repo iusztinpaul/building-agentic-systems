@@ -75,7 +75,7 @@ make memory-whoami
 Switch to another existing user:
 
 ```bash
-make memory-set-current-user USER_IDENTIFIER=<email>
+make memory-set-current-user USER_IDENTIFIER=their-email@example.com
 ```
 
 ## Next steps

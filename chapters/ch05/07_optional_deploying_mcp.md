@@ -98,10 +98,10 @@ Use a personal FastMCP Gateway API key, `fmcp_...`, as the bearer token. A servi
 Invite them to your FastMCP Gateway organization, then sign them up with the same email. It prints `Created user ...`:
 
 ```bash
-make memory-signup USER_IDENTIFIER=<their-email>
+make memory-signup USER_IDENTIFIER=their-email@example.com
 ```
 
-This also makes them the current user. Switch back with `make memory-set-current-user USER_IDENTIFIER=<your-email>`.
+This also makes them the current user. Switch back with `make memory-set-current-user USER_IDENTIFIER=your-email@example.com`.
 
 ## Using the deployed memory
 

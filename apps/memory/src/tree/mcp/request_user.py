@@ -56,7 +56,8 @@ def unknown_identifier_message(identifier: str) -> str:
         f"No user with identifier '{identifier}'. Locally, set "
         "TREE_USER_IDENTIFIER in .env to the email you signed up with, which "
         "`make memory-whoami` prints, and restart this server. If you have no "
-        "user yet, run `make memory-signup USER_IDENTIFIER=<your-email>` first. "
+        "user yet, first run `make memory-signup "
+        "USER_IDENTIFIER=your-email@example.com` with your own email. "
         "On Horizon the signed-up identifier must equal your Horizon account "
         "email."
     )

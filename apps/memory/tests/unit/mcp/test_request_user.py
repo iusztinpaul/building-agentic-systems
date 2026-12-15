@@ -255,7 +255,7 @@ async def test_an_unknown_identifier_names_signup_and_the_horizon_rule(
 
     message = str(raised.value)
     assert f"'{email}'" in message
-    assert "make memory-signup USER_IDENTIFIER=<your-email>" in message
+    assert "make memory-signup USER_IDENTIFIER=your-email@example.com" in message
     assert "must equal your Horizon account email" in message
 
 
@@ -289,7 +289,8 @@ def test_unknown_identifier_message_is_verbatim() -> None:
         "No user with identifier 'carol@example.com'. Locally, set "
         "TREE_USER_IDENTIFIER in .env to the email you signed up with, which "
         "`make memory-whoami` prints, and restart this server. If you have no "
-        "user yet, run `make memory-signup USER_IDENTIFIER=<your-email>` first. "
+        "user yet, first run `make memory-signup "
+        "USER_IDENTIFIER=your-email@example.com` with your own email. "
         "On Horizon the signed-up identifier must equal your Horizon account "
         "email."
     )

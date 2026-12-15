@@ -61,7 +61,7 @@ if [ "${deployments:-0}" -ge 4 ] 2>/dev/null; then ok "Prefect lists the pipelin
 fi
 
 if make --no-print-directory memory-whoami >/dev/null 2>&1; then ok "Your user exists"; else
-  fail "You have no user yet" "make memory-signup USER_IDENTIFIER=<your-email>"
+  fail "You have no user yet" "with your own email, run make memory-signup USER_IDENTIFIER=your-email@example.com"
 fi
 
 finish

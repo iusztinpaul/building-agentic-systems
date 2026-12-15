@@ -39,7 +39,7 @@ Drop `memory` and `memory_clusters`. It keeps `documents` and `users`:
 make memory-reset-mode CONFIRM=yes
 ```
 
-Build your memory again from the documents you already have, which calls Gemini once per parent chunk. The dry run's `become pending` count covers all users. For another user, add `USER_IDENTIFIER=<email>`:
+Build your memory again from the documents you already have, which calls Gemini once per parent chunk. The dry run's `become pending` count covers all users. For another user, add `USER_IDENTIFIER=their-email@example.com`:
 
 ```bash
 make memory-run-memory-pipeline

@@ -10,10 +10,10 @@ If you come from the cloud guides, switch back to the local environment. Otherwi
 make env-local
 ```
 
-Set `TREE_USER_IDENTIFIER` in `.env` to the email you signed up with in [Base setup](../../setup/README.md#4-create-your-user), which `make memory-whoami` prints. With another value, such as the default `you@example.com`, every memory tool answers `No user with identifier ...`:
+Set `TREE_USER_IDENTIFIER` in `.env` to the email you signed up with in [Base setup](../../setup/README.md#4-create-your-user), which `make memory-whoami` prints. **Replace `your-email@example.com`**, or every memory tool answers `No user with identifier ...`:
 
 ```bash
-TREE_USER_IDENTIFIER=<your-email>
+TREE_USER_IDENTIFIER=your-email@example.com
 ```
 
 ## 2. Connect Claude Code
