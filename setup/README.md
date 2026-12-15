@@ -1,6 +1,6 @@
-# Local setup
+# Base setup
 
-Install the tools, configure the environment, start the local Docker stack, and run the first checks. Every other guide assumes you went through this once.
+Set up the base every chapter builds on: the tools, the environment, and the local Docker stack. It does not set up the whole system. Each chapter adds its own API keys, pipelines, and deployments.
 
 ## Prerequisites
 

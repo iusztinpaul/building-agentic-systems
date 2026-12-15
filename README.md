@@ -46,13 +46,13 @@ https://github.com/iusztinpaul/building-agentic-systems
 
 ## Table of contents
 
-> **Tip:** Start with [Local setup](setup/README.md). Every other guide assumes you went through it once.
+> **Tip:** Start with [Base setup](setup/README.md), then follow the chapters in order. The full system is up only after you go through all of them.
 
 Each chapter folder has a `README.md` with a Quick start, a prompt for your agent, then the guides, code, commands, and resources of the chapter. Guides marked Bonus are optional.
 
 | Chapter | Guides | Full details |
 | --- | --- | --- |
-| Setup | [Local setup](setup/README.md) | [`setup/`](setup) |
+| Setup | [Base setup](setup/README.md) | [`setup/`](setup) |
 | Chapter 1: Designing your personal assistant | No code | [`chapters/ch01/`](chapters/ch01) |
 | Chapter 2: Ingesting your data | [Run the data pipeline](chapters/ch02/01_running_data_pipeline.md) | [`chapters/ch02/`](chapters/ch02) |
 | Chapter 3: Running and deploying data pipelines | [Offline batch processing](chapters/ch03/01_offline_pipeline.md)<br>[Deploying MongoDB](chapters/ch03/02_deploying_mongodb.md)<br>[Deploying Prefect](chapters/ch03/03_deploying_prefect.md) | [`chapters/ch03/`](chapters/ch03) |
@@ -78,7 +78,7 @@ Instead, the code is organized into deep modules that run by themselves:
 
 ## Prerequisites
 
-You need Python 3.14+ with uv, Docker with Docker Compose, GNU Make, and direnv. The harness also needs Bun. [Local setup](setup/README.md#prerequisites) has the full list and the installation steps.
+You need Python 3.14+ with uv, Docker with Docker Compose, GNU Make, and direnv. The harness also needs Bun. [Base setup](setup/README.md#prerequisites) has the full list and the installation steps.
 
 Everything runs locally on Docker, or in the cloud on MongoDB Atlas, Prefect Cloud, and FastMCP Gateway (formerly Prefect Horizon). The guides introduce each API key when a chapter needs it.
 
@@ -102,7 +102,7 @@ This is a monorepo. Each app owns its own build files; cross-app concerns stay a
 
 - `apps/memory/`: Python app (uv + Prefect + FastMCP).
 - `apps/harness/`: TypeScript agent (Bun + Ink).
-- `setup/`: the local setup guide.
+- `setup/`: the base setup guide.
 - `chapters/`: run instructions, one folder per book chapter (`ch01/` to `ch12/`).
 - `sources/`: the data-ingestion source files.
 - `docker/`: shared infra (MongoDB replica-set config, `mongot` search config).

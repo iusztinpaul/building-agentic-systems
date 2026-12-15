@@ -10,7 +10,7 @@ If you come from the cloud guides, switch back to the local environment. Otherwi
 make env-local
 ```
 
-Check that `TREE_USER_IDENTIFIER` in `.env` is the email you signed up with in [Local setup](../../setup/README.md#first-checks):
+Check that `TREE_USER_IDENTIFIER` in `.env` is the email you signed up with in [Base setup](../../setup/README.md#first-checks):
 
 ```bash
 TREE_USER_IDENTIFIER=<your-email>

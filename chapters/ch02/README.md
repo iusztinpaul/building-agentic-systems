@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Local setup](../../setup/README.md).
+Ingest ten Substack articles into MongoDB on the local Docker stack. No API keys needed. It assumes you went through [Base setup](../../setup/README.md).
 
 ```bash
 make env-local
@@ -22,7 +22,7 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Guide me through Chapter 2, "Ingesting your data", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch02/README.md.
-2. Check that the local setup from setup/README.md is done on my machine. If it is not,
+2. Check that the base setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
 3. Run the Quick start of chapters/ch02/README.md with me, then walk me through the chapter's
    guides in order. Ask before starting a guide marked Bonus.

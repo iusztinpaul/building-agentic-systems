@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Ask the harness about your memory. It needs a `GOOGLE_API_KEY` in `.env` and the local stack from [Local setup](../../setup/README.md).
+Ask the harness about your memory. It needs a `GOOGLE_API_KEY` in `.env` and the local stack from [Base setup](../../setup/README.md).
 
 ```bash
 make harness-install
@@ -18,7 +18,7 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Guide me through Chapter 6, "Implementing your custom harness", of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch06/README.md.
-2. Check that the local setup from setup/README.md is done on my machine. If it is not,
+2. Check that the base setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
 3. Run the Quick start of chapters/ch06/README.md with me, then walk me through the
    chapter's guides in order. Ask before starting a guide marked Bonus.

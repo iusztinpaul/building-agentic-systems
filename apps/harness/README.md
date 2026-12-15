@@ -12,7 +12,7 @@ Copy this prompt into a coding agent, such as Claude Code or Codex, opened in yo
 Help me set up and run the harness (apps/harness) of the book "Agent Engineering".
 
 1. Read README.md, AGENTS.md, and chapters/ch06/README.md.
-2. Check that the local setup from setup/README.md is done on my machine. If it is not,
+2. Check that the base setup from setup/README.md is done on my machine. If it is not,
    take me through it first.
 3. Run the Quick start of chapters/ch06/README.md with me, then walk me through its guides
    in order. Ask before starting a guide marked Bonus.

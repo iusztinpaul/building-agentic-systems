@@ -1,6 +1,6 @@
 # Running the data pipeline
 
-The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes you went through [Local setup](../../setup/README.md).
+The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes you went through [Base setup](../../setup/README.md).
 
 Let's run the whole data pipeline once, to build up the intuition before going through the code. `sources/light.yaml` contains 10 Substack articles and needs no API keys.
 
@@ -16,7 +16,7 @@ Start it, if it's not already running. `docker ps` must list four `tree-*` conta
 make local-start
 ```
 
-Create your user, if you haven't during the local setup. Use **your own email**. It prints `Set current user -> id=<user-id>`:
+Create your user, if you haven't during the base setup. Use **your own email**. It prints `Set current user -> id=<user-id>`:
 
 ```bash
 make memory-signup USER_IDENTIFIER=pauliusztin@decodingai.com
@@ -53,7 +53,7 @@ To see the order in which the flows ran (bottom to top), open the **Runs** tab f
 
 ![Figure 2.10 The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 
-To look at the documents themselves, connect mongosh or MongoDB Compass as shown in [Local setup](../../setup/README.md#first-checks).
+To look at the documents themselves, connect mongosh or MongoDB Compass as shown in [Base setup](../../setup/README.md#first-checks).
 
 ## Next steps
 

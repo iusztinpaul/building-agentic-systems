@@ -1,6 +1,6 @@
 # Running the harness
 
-The guide for Chapter 6 on running `tree`, the coding-agent harness. It assumes [Local setup](../../setup/README.md) is done.
+The guide for Chapter 6 on running `tree`, the coding-agent harness. It assumes [Base setup](../../setup/README.md) is done.
 
 ## 1. Install it
 
