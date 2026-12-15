@@ -85,8 +85,7 @@ Tools on the file path: `visualize_memory_structure`, `visualize_memory_embeddin
   ALWAYS picked the file branch on FastMCP Gateway, whatever the client advertised — and the host, which mounts
   the iframe from `tools/list`'s `_meta.ui.resourceUri` regardless, showed "No graph data in tool
   result.". The gate is now three-state (`viz_app._ui_capability`): an unknown capability answers the
-  payload block AND the `graphs://` link. Persisting the capabilities per FastMCP Gateway `mcp-session-id` is
-  `tasks/197-persist-mcp-client-capabilities-per-horizon-session.md`.
+  payload block AND the `graphs://` link.
 
 ### 5. One user is pinned at boot
 
