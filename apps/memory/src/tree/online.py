@@ -240,6 +240,32 @@ class IngestReceipt(BaseModel):
     )
 
 
+async def find_duplicate(
+    source_uri: str, user_id: PydanticObjectId
+) -> IngestReceipt | None:
+    """Return the duplicate receipt when the user already has ``source_uri``.
+
+    ONE indexed ``Document.find_one`` on ``(user_id, source_uri)``. A LATENT row
+    is a placeholder the leaf upgrades in place, so it is not a duplicate.
+
+    Returns:
+        An :class:`IngestReceipt` with ``duplicate=True`` and the existing
+        ``document_id``, or ``None`` when the source must be dispatched.
+    """
+
+    existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
+    if existing is None or existing.source_type == SourceType.LATENT:
+        return None
+    logger.info("Duplicate at submit time: %s", source_uri)
+    return IngestReceipt(
+        source_uri=source_uri,
+        duplicate=True,
+        document_id=str(existing.id),
+        flow_run_id=None,
+        status="duplicate",
+    )
+
+
 async def dispatch_online_pipeline(
     source: OnlineSource,
     user_id: PydanticObjectId,
@@ -249,13 +275,11 @@ async def dispatch_online_pipeline(
     """Submit ``source`` to the online pipeline; the ONE entry point for callers.
 
     Async-first: validates at the edge, derives the Document's natural key
-    (:func:`tree.data.online_pipeline.source_uri_for`), then does ONE indexed
-    pre-flight ``Document.find_one`` on ``(user_id, source_uri)``:
+    (:func:`tree.data.online_pipeline.source_uri_for`), then asks
+    :func:`find_duplicate`:
 
-    * a non-LATENT hit answers ``duplicate=True`` with the existing
-      ``document_id`` and dispatches NOTHING (a LATENT row is a placeholder the
-      leaf upgrades in place, so it is not a duplicate);
-    * a miss or LATENT hit fires the ``online-pipeline`` core deployment
+    * a duplicate answers with its receipt and dispatches NOTHING;
+    * otherwise it fires the ``online-pipeline`` core deployment
       fire-and-forget (``timeout=0``) — ONE worker-side flow run does the data
       step AND the extraction, so the caller returns in the time it takes to
       create a flow run.
@@ -279,16 +303,8 @@ async def dispatch_online_pipeline(
     validate_online_source(source)
 
     source_uri = source_uri_for(source)
-    existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
-    if existing is not None and existing.source_type != SourceType.LATENT:
-        logger.info("Duplicate at submit time: %s", source_uri)
-        return IngestReceipt(
-            source_uri=source_uri,
-            duplicate=True,
-            document_id=str(existing.id),
-            flow_run_id=None,
-            status="duplicate",
-        )
+    if duplicate := await find_duplicate(source_uri, user_id):
+        return duplicate
 
     flow_run = await run_deployment(
         "online-pipeline/online-pipeline",
