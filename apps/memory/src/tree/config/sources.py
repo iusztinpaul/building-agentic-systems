@@ -260,7 +260,7 @@ class SourcesConfig(BaseModel):
 # in a source checkout ONLY: a pip-installed ``tree`` (every Prefect Managed
 # run) sits in site-packages, where parents[5] is the install prefix
 # (``/usr/local``) and no ``sources/`` exists — hence the paths below stay
-# RELATIVE so :func:`_resolve_source_path` can fall back to the cwd.
+# RELATIVE so :func:`resolve_source_path` can fall back to the cwd.
 # Shallow installs (the docker-compose worker at ``/app/src/tree/...``) have
 # fewer than six ancestors, so clamp to the filesystem root instead of raising.
 _PARENTS = Path(__file__).resolve().parents
@@ -291,7 +291,7 @@ def _source_type_literals() -> frozenset[str]:
 _SOURCE_TYPE_LITERALS = _source_type_literals()
 
 
-def _resolve_source_path(path: str | Path) -> Path:
+def resolve_source_path(path: str | Path) -> Path:
     """Resolve one source-file path to an existing file.
 
     Absolute paths are used verbatim. RELATIVE paths are resolved by trying the
@@ -328,12 +328,12 @@ def load_sources(paths: list[str | Path]) -> list[SourceEntry]:
     Each file is parsed as YAML (the flat top-level-list shape the source files
     use) and validated through :class:`SourcesConfig`, so untyped entries still
     infer their ``type``. Results are concatenated in ``paths`` order. Relative
-    paths use the two-strategy resolution in :func:`_resolve_source_path`.
+    paths use the two-strategy resolution in :func:`resolve_source_path`.
     """
 
     entries: list[SourceEntry] = []
     for path in paths:
-        resolved = _resolve_source_path(path)
+        resolved = resolve_source_path(path)
         raw = yaml.safe_load(resolved.read_text()) or []
         config = SourcesConfig.model_validate(raw)
         entries.extend(config.sources)

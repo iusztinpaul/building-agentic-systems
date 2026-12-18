@@ -23,7 +23,7 @@ from tree.config.sources import (
 from tree.config.sources import (
     BACKFILL_PATH,
     LISTEN_PATH,
-    _resolve_source_path,
+    resolve_source_path,
     build_uri_sources,
     default_configured_sources,
     load_sources,
@@ -87,7 +87,7 @@ def checkout(monkeypatch, tmp_path) -> Path:
 
 class TestPathConstants:
     def test_default_paths_stay_relative(self):
-        """Relative, so :func:`_resolve_source_path`'s cwd fallback can run.
+        """Relative, so :func:`resolve_source_path`'s cwd fallback can run.
 
         An absolute path takes the is-file-or-raise branch and never reaches the
         cwd fallback — see the managed-run regression below.
@@ -97,8 +97,8 @@ class TestPathConstants:
         assert not LISTEN_PATH.is_absolute()
 
     def test_both_default_paths_resolve_under_the_repo_root(self, checkout: Path):
-        assert _resolve_source_path(BACKFILL_PATH).is_file()
-        assert _resolve_source_path(LISTEN_PATH).is_file()
+        assert resolve_source_path(BACKFILL_PATH).is_file()
+        assert resolve_source_path(LISTEN_PATH).is_file()
 
     def test_resolves_via_cwd_when_the_module_derived_repo_root_is_wrong(
         self, checkout: Path, monkeypatch, tmp_path
@@ -119,7 +119,7 @@ class TestPathConstants:
         monkeypatch.setattr(sources_module, "_REPO_ROOT", bogus_root)
         monkeypatch.chdir(checkout)
 
-        assert _resolve_source_path(BACKFILL_PATH).is_file()
+        assert resolve_source_path(BACKFILL_PATH).is_file()
 
 
 class TestLoadSources:

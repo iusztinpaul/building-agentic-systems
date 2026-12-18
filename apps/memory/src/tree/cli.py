@@ -25,7 +25,6 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
@@ -36,6 +35,7 @@ from prefect.client.schemas.filters import LogFilter, LogFilterFlowRunId
 from prefect.utilities.urls import url_for
 
 from tree.config.settings import settings
+from tree.config.sources import resolve_source_path
 from tree.data.file.file import read_file
 from tree.data.online_pipeline import FileSource, OnlineSource, UrlSource
 from tree.db import init_mongodb
@@ -133,8 +133,11 @@ def build_online_source(source: str, title: str | None) -> OnlineSource:
 
     Files are READ HERE, at the edge where they exist — the pipeline only
     carries the text payload (``FileSource.content``); ``path`` is identity.
-    Resolved to an absolute path so the dedup key (source_uri) is stable
-    regardless of the CLI's working directory.
+    A relative path is resolved against the repo root, then the cwd (see
+    :func:`resolve_source_path`), because ``make memory-*`` runs this from
+    ``apps/memory/``: ``SOURCE="data/notes/x.md"`` typed at the repo root
+    still finds the file. The result is absolute, so the dedup key
+    (source_uri) is stable regardless of the CLI's working directory.
 
     ``title`` applies only to files (a URL's title comes from the fetched page).
     """
@@ -142,7 +145,7 @@ def build_online_source(source: str, title: str | None) -> OnlineSource:
     scheme = urlparse(source).scheme.lower()
     if scheme in {"http", "https"}:
         return UrlSource(uri=source)
-    path = str(Path(source).resolve())
+    path = str(resolve_source_path(source).resolve())
     return FileSource(path=path, content=read_file(path), title=title)
 
 

@@ -86,10 +86,10 @@ make memory-run-data-pipeline MODE=online SOURCE="https://www.anthropic.com/engi
 
 If the URL is already in the database, the online pipeline prints `Already ingested: <url>` and runs nothing.
 
-One local file, through the online pipeline. It needs the full path:
+One local file, through the online pipeline. A relative path resolves against the repository root:
 
 ```bash
-make memory-run-data-pipeline MODE=online SOURCE="$PWD/data/notes/rdf-vs-labeled-property-graphs.md" TITLE="My notes"
+make memory-run-data-pipeline MODE=online SOURCE="data/notes/rdf-vs-labeled-property-graphs.md" TITLE="My notes"
 ```
 
 ## Next steps

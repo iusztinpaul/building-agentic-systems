@@ -50,6 +50,39 @@ class TestBuildOnlineSource:
         assert source.content == "# hello"
         assert source.title == "My notes"
 
+    def test_repo_root_relative_path_resolves_outside_the_repo_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange — `make memory-*` runs scripts from apps/memory/, not the root.
+        monkeypatch.chdir(tmp_path)
+
+        source = build_online_source("data/notes/owning-your-context-layer.md", None)
+
+        assert isinstance(source, FileSource)
+        assert Path(source.path).is_absolute()
+        assert source.path.endswith("data/notes/owning-your-context-layer.md")
+        assert source.content
+
+    def test_cwd_relative_path_resolves(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "local.md").write_text("# local")
+        monkeypatch.chdir(tmp_path)
+
+        source = build_online_source("local.md", title=None)
+
+        assert isinstance(source, FileSource)
+        assert source.path == str((tmp_path / "local.md").resolve())
+        assert source.content == "# local"
+
+    def test_missing_relative_path_names_both_locations(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+
+        with pytest.raises(FileNotFoundError, match="repo root"):
+            build_online_source("does/not/exist.md", title=None)
+
 
 class TestWaitForDispatch:
     async def test_waits_on_the_submitted_flow_run(self, mocker) -> None:
