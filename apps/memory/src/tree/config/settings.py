@@ -107,10 +107,11 @@ class Settings(BaseSettings):
     # Prefect Horizon (FastMCP Cloud) — the managed hosting for the
     # ``tree-memory`` MCP server. ``tree_memory_cloud_url`` is YOUR deployed
     # server endpoint (``https://<name>.fastmcp.app/mcp``). The server is
-    # protected by Horizon Authentication (OAuth + org membership), so clients
-    # authenticate via the browser OAuth flow — there is no static token to
-    # configure here (see :func:`tree.mcp.client.get_cloud_client`).
+    # protected by Horizon Authentication (OAuth + org membership).
+    # ``tree_memory_cloud_api_key`` is a personal Horizon API key (``fmcp_…``)
+    # that :func:`tree.mcp.client.get_cloud_proxy` sends as a bearer token.
     tree_memory_cloud_url: str = ""
+    tree_memory_cloud_api_key: SecretStr = SecretStr("")
     # Skip the index-bootstrap (ensure_indexes + live vector-index assertion)
     # in the MCP lifespan. On a serverless host (Prefect Horizon / Lambda) that
     # boot work — creating the Atlas vector index and polling mongot until it

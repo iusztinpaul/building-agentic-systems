@@ -8,6 +8,7 @@ Usage:
     make memory-serve-mcp
     make memory-serve-mcp TRANSPORT=streamable-http
     uv run python scripts/serve_mcp.py --transport http
+    uv run python scripts/serve_mcp.py --cloud   # stdio proxy to the deployed server
 """
 
 from __future__ import annotations
@@ -28,12 +29,20 @@ init_logger()
     default=None,
     help="Transport protocol to use. Defaults to FastMCP's stdio.",
 )
-def main(transport: str | None) -> None:
+@click.option(
+    "--cloud",
+    is_flag=True,
+    help="Serve a proxy to the deployed server instead of the local one.",
+)
+def main(transport: str | None, cloud: bool) -> None:
     """Start the MCP server."""
 
-    # Imported after ``init_logger()`` so the server's import-time logs land
-    # in the configured handlers.
-    from tree.mcp.server import mcp
+    if cloud:
+        from tree.mcp.client import get_cloud_proxy
+
+        mcp = get_cloud_proxy()
+    else:
+        from tree.mcp.server import mcp
 
     logging.getLogger("mcp.server.lowlevel.server").setLevel(logging.WARNING)
     if transport:

@@ -22,6 +22,8 @@ Usage::
 from __future__ import annotations
 
 from fastmcp import Client
+from fastmcp.server import create_proxy
+from fastmcp.server.providers.proxy import FastMCPProxy
 
 from tree.config.settings import settings
 
@@ -66,3 +68,26 @@ def get_cloud_client() -> Client:
         )
 
     return Client(settings.tree_memory_cloud_url, auth="oauth")
+
+
+def get_cloud_proxy() -> FastMCPProxy:
+    """Build a stdio-servable proxy to the cloud ``tree-memory`` server.
+
+    Signs in with ``settings.tree_memory_cloud_api_key``, a personal Horizon
+    API key sent as a bearer token, so no browser opens. It lets a client
+    that only spawns stdio servers (Claude Code, Pi, the harness) reach the
+    deployed server through the same ``.mcp.json`` entry as the local one.
+
+    Raises ``ValueError`` when the URL or the key is not set.
+    """
+
+    api_key = settings.tree_memory_cloud_api_key.get_secret_value()
+    if not settings.tree_memory_cloud_url or not api_key:
+        raise ValueError(
+            "Set TREE_MEMORY_CLOUD_URL and TREE_MEMORY_CLOUD_API_KEY in "
+            ".env.prod to reach your deployed MCP server."
+        )
+
+    return create_proxy(
+        Client(settings.tree_memory_cloud_url, auth=api_key), name="Tree Memory"
+    )

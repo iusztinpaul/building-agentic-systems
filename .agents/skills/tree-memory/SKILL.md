@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Tree Memory
 
-A facade over Tree's MCP server — `tree-memory` (cloud) or `tree-memory-local` (this repo). Each tool's description says what it takes and returns; this skill says which tools to **chain**, in what order, and why.
+A facade over Tree's MCP server, `tree-memory`. Each tool's description says what it takes and returns; this skill says which tools to **chain**, in what order, and why.
 
 The query or instruction to run is: $ARGUMENTS
 
@@ -73,7 +73,7 @@ A tool marked `—` is absent in that mode; the mode file names the chain to use
 
 - `N/M chunks don’t have a 2D embedding. Run the clustering algorithm manually or wait for the scheduled offline pipeline to compute them.` — repeat it. With a picture: the map is real but under-reports. Without one (no clustering run yet): that line IS the answer. Offer to run `make memory-run-clustering-pipeline`.
 
-**Every visual answer carries a `graphs://…html.gz` link**: on `tree-memory-local` share the local path it also gives; on `tree-memory` (cloud) read the linked blob within its expiry (about 5 minutes), base64-decode + gunzip it to a local `.html` (`base64 -d < blob.b64 | gunzip > map.html`) and open it; an expired link → re-run the visual tool once.
+**Every visual answer carries a `graphs://…html.gz` link**: when it also gives a local path (the local server), share that path; otherwise (the deployed server) read the linked blob within its expiry (about 5 minutes), base64-decode + gunzip it to a local `.html` (`base64 -d < blob.b64 | gunzip > map.html`) and open it; an expired link → re-run the visual tool once.
 
 ---
 

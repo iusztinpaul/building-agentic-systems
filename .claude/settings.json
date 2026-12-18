@@ -3,8 +3,7 @@
     "MCP_TIMEOUT": "240000"
   },
   "enabledMcpjsonServers": [
-    "tree-memory",
-    "tree-memory-local"
+    "tree-memory"
   ],
   "skillOverrides": {
     "bright-data-mcp": "off",
@@ -18,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv --directory apps/memory run python scripts/hook_session_end.py tree-memory-local",
+            "command": "uv --directory apps/memory run python scripts/hook_session_end.py tree-memory",
             "timeout": 60
           }
         ]

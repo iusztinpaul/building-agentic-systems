@@ -72,7 +72,7 @@ By default, use the "Paul Iusztin" user when testing.
    EOF
    ```
 
-   It must carry the same warning line and no-run message as the CLI; where the CLI names a file, the HTTP answer names no path — a `graphs://<token>.html.gz` link and "The link expires in about 5 minutes." The stdio entry (`tree-memory-local`) needs no header: it reads `TREE_USER_IDENTIFIER` from `.env`. `visualize_memory_structure` is registered in both modes (no `max_hops` in `rag`).
+   It must carry the same warning line and no-run message as the CLI; where the CLI names a file, the HTTP answer names no path — a `graphs://<token>.html.gz` link and "The link expires in about 5 minutes." The stdio entry (`tree-memory`, on `local`) needs no header: it reads `TREE_USER_IDENTIFIER` from `.env`. `visualize_memory_structure` is registered in both modes (no `max_hops` in `rag`).
 
    **The four tool-contract checks (ADR-008).** Every answer is JSON, so read the named field — not the prose:
 
@@ -94,7 +94,7 @@ By default, use the "Paul Iusztin" user when testing.
 
    ```bash
    echo '{"session_id":"e2e-1","transcript_path":"tests/unit/mcp/fixtures/session_end_transcript.jsonl","cwd":"'"$PWD"'","hook_event_name":"SessionEnd","reason":"other"}' \
-     | uv --directory apps/memory run python scripts/hook_session_end.py tree-memory-local
+     | uv --directory apps/memory run python scripts/hook_session_end.py tree-memory
    ```
 
    Expect: under 60 s (Claude Code's raised `SessionEnd` budget), one `Ingested session claude-session://e2e-1 duplicate=False flow_run_id=…` line, exit 0. Re-run it for `duplicate=True`. After the run indexes, a phrase from the transcript must come back through `search_memory` / `make memory-search`. Every failure path is a skip + exit 0 by design, so read the LOG, not the exit code.

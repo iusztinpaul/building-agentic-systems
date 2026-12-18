@@ -279,7 +279,7 @@ def test_missing_header_message_is_verbatim() -> None:
 def test_missing_env_message_is_verbatim() -> None:
     assert MISSING_ENV_MESSAGE == (
         "TREE_USER_IDENTIFIER is empty in this stdio server's environment. Set "
-        'it in the "env" block of the tree-memory-local entry (.mcp.json), or '
+        'it in the "env" block of the tree-memory entry (.mcp.json), or '
         "in .env, which that entry loads with --env-file."
     )
 

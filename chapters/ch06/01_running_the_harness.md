@@ -10,7 +10,7 @@ The harness needs [Bun](../../setup/03_optional_tools.md#bun-for-the-harness) an
 make harness-install
 ```
 
-The memory tools also need the local stack, from `make local-start`, the memory from [Chapter 5](../ch05/README.md), and the `TREE_USER_IDENTIFIER` from [Running the MCP server](../ch05/05_running_mcp_server.md#1-choose-the-environment-and-the-user). Without the stack, the harness still runs with its native tools only.
+The memory tools also need the local stack, from `make local-start`, the memory from [Chapter 5](../ch05/README.md), and the `TREE_USER_IDENTIFIER` from [Running the MCP server](../ch05/06_running_mcp_server.md#1-choose-the-environment-and-the-user). Without the stack, the harness still runs with its native tools only.
 
 ## 2. Run it
 
@@ -31,7 +31,7 @@ In the REPL, tools that write ask first: `[y]` allows the call once, `[a]` allow
 
 ## 4. Memory tools
 
-At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the local MCP server, `tree-memory-local`, so the memory tools are available from the first prompt. It skips the deployed `tree-memory`, as it supports only local servers. [Running the MCP server](../ch05/05_running_mcp_server.md) covers the server itself.
+At startup, the harness reads the repo-root [`.mcp.json`](../../.mcp.json) and spawns the MCP server, `tree-memory`, so the memory tools are available from the first prompt. [Running the MCP server](../ch05/06_running_mcp_server.md) covers the server itself.
 
 ## 5. Sessions
 

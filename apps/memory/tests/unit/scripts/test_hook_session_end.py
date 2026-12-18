@@ -49,7 +49,7 @@ def repo(tmp_path: Path) -> Path:
     """A checkout whose root carries a ``.mcp.json``."""
 
     (tmp_path / ".mcp.json").write_text(
-        json.dumps({"mcpServers": {"tree-memory-local": {"command": "uv"}}}),
+        json.dumps({"mcpServers": {"tree-memory": {"command": "uv"}}}),
         encoding="utf-8",
     )
     return tmp_path
@@ -72,7 +72,7 @@ def test_runs_with_no_env_file_variables() -> None:
     # pydantic; the spawned MCP server loads `.env` through its own `.mcp.json`
     # args, not through this process.
     completed = subprocess.run(
-        [sys.executable, "scripts/hook_session_end.py", "tree-memory-local"],
+        [sys.executable, "scripts/hook_session_end.py", "tree-memory"],
         input="{}",
         capture_output=True,
         text=True,
@@ -132,13 +132,13 @@ def test_calls_run_with_the_repo_root_mcp_json(
     assert server_name == "tree-memory"
 
 
-def test_defaults_to_the_local_server(cli_module, mock_run, repo: Path) -> None:
+def test_defaults_to_the_tree_memory_server(cli_module, mock_run, repo: Path) -> None:
     result = CliRunner().invoke(
         cli_module.main, [], input=json.dumps({"cwd": str(repo)})
     )
 
     assert result.exit_code == 0
-    assert mock_run.await_args.args[2] == "tree-memory-local"
+    assert mock_run.await_args.args[2] == "tree-memory"
 
 
 def test_parsed_stdin_is_passed_on_to_run(cli_module, mock_run, repo: Path) -> None:

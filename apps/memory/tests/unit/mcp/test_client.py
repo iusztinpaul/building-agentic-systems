@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastmcp.client.auth.oauth import OAuth
+from pydantic import SecretStr
 
 from tree.config.settings import settings
 from tree.mcp import client as client_module
@@ -49,22 +50,39 @@ def test_cloud_client_requires_the_readers_own_url(
         client_module.get_cloud_client()
 
 
+def test_cloud_proxy_signs_in_with_the_api_key(
+    mocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "tree_memory_cloud_api_key", SecretStr("fmcp_reader"))
+    client_cls = mocker.patch.object(client_module, "Client")
+    mocker.patch.object(client_module, "create_proxy")
+
+    client_module.get_cloud_proxy()
+
+    client_cls.assert_called_once_with(_URL, auth="fmcp_reader")
+
+
+def test_cloud_proxy_requires_the_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "tree_memory_cloud_api_key", SecretStr(""))
+
+    with pytest.raises(ValueError, match="TREE_MEMORY_CLOUD_API_KEY"):
+        client_module.get_cloud_proxy()
+
+
 def _servers(config: str) -> dict[str, dict]:
     repo_root = Path(__file__).resolve().parents[5]
     return json.loads((repo_root / config).read_text())["mcpServers"]
 
 
-def test_claude_code_reads_the_deployed_server_from_the_environment() -> None:
-    url = _servers(".mcp.json")["tree-memory"]["url"]
+@pytest.mark.parametrize("config", [".mcp.json", ".pi/mcp.json"])
+def test_clients_have_one_tree_memory_server_picked_by_env_target(
+    config: str,
+) -> None:
+    """One launcher entry serves both targets, so no client sees two servers."""
 
-    assert url.startswith("${TREE_MEMORY_CLOUD_URL:-")
-    assert "//set-tree-memory-cloud-url/" in url
+    servers = _servers(config)
 
-
-def test_pi_reads_the_deployed_server_from_the_environment() -> None:
-    """Pi rejects variables in ``url``, so a stdio bridge reads the address instead."""
-
-    server = _servers(".pi/mcp.json")["tree-memory"]
-
-    assert "url" not in server
-    assert "${TREE_MEMORY_CLOUD_URL:?" in server["args"][-1]
+    assert [name for name in servers if name.startswith("tree-memory")] == [
+        "tree-memory"
+    ]
+    assert servers["tree-memory"]["args"] == ["scripts/mcp_tree_memory.sh"]

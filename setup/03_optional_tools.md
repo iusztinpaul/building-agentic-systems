@@ -24,7 +24,7 @@ Optionally, install [ripgrep](https://github.com/BurntSushi/ripgrep#installation
 
 ## direnv: for the MCP clients and the cloud
 
-The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) also loads it into your terminal, for the programs you start without `make`, such as Claude Code. Chapter 5 uses it to connect your clients to the deployed MCP server.
+The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) also loads it into your terminal, for the programs you start without `make`, such as Claude Code, which reads the MongoDB MCP server's credentials from it.
 
 1. [Install direnv](https://direnv.net/docs/installation.html).
 2. [Add its hook to your shell](https://direnv.net/docs/hook.html). For zsh, the default on macOS:

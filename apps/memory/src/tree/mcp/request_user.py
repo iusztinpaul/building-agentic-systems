@@ -44,7 +44,7 @@ MISSING_HEADER_MESSAGE = (
 
 MISSING_ENV_MESSAGE = (
     "TREE_USER_IDENTIFIER is empty in this stdio server's environment. Set it "
-    'in the "env" block of the tree-memory-local entry (.mcp.json), or in '
+    'in the "env" block of the tree-memory entry (.mcp.json), or in '
     ".env, which that entry loads with --env-file."
 )
 

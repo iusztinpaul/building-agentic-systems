@@ -18,8 +18,8 @@ The memory is a knowledge graph: documents and chunks plus extracted entities (p
    - Good: "how many open tasks?" → `query_memory` → an aggregate row (e.g. a count of 4) → answer.
    - Bad: `search_memory("tasks")`, then counting the 10 returned rows.
 2. **Deep search → selective reads.** `deep_search_memory` answers a YAML index; scan each entry's `context`, then fetch only what you need:
-   - `tree-memory-local` — `Read` `<directory>/<file>` for the chosen entries.
-   - `tree-memory` (cloud) — the files live on the remote host: answer from the `context` lines, or run `search_memory` on the entity names they mention.
+   - Local server — `Read` `<directory>/<file>` for the chosen entries.
+   - Deployed server, where `<directory>` is not on your machine — the files live on the remote host: answer from the `context` lines, or run `search_memory` on the entity names they mention.
    - Bad: reading every file in the index.
 3. **Answer + picture → `visualize=true` on the same reader call.** An aggregate from `query_memory` cannot be drawn and ends with `Visualization skipped: returned documents lack 'kind' field.` — relay the rows and drop `visualize` for counting questions.
 4. **A structure view with no matches draws an empty picture** (`0 nodes, 0 edges` in its summary line) — tell the user nothing matched.

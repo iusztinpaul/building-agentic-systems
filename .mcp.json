@@ -1,21 +1,9 @@
 {
   "mcpServers": {
     "tree-memory": {
-      "type": "http",
-      "url": "${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}"
-    },
-    "tree-memory-local": {
       "command": "bash",
       "args": [
-        "scripts/mcp_wait_for_session_start.sh",
-        "uv",
-        "--directory",
-        "apps/memory",
-        "run",
-        "--env-file",
-        "../../.env",
-        "python",
-        "scripts/serve_mcp.py"
+        "scripts/mcp_tree_memory.sh"
       ],
       "env": {
         "ENV_FILE_PATH": "../../.env"

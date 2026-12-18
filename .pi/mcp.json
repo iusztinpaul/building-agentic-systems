@@ -1,28 +1,9 @@
 {
   "mcpServers": {
     "tree-memory": {
-      "command": "uv",
+      "command": "bash",
       "args": [
-        "run",
-        "--no-project",
-        "--env-file",
-        ".env",
-        "sh",
-        "-c",
-        "exec uvx fastmcp-remote==3.4.14 \"${TREE_MEMORY_CLOUD_URL:?set it in .env}\""
-      ],
-      "timeout": 300
-    },
-    "tree-memory-local": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "apps/memory",
-        "run",
-        "--env-file",
-        "../../.env",
-        "python",
-        "scripts/serve_mcp.py"
+        "scripts/mcp_tree_memory.sh"
       ],
       "env": {
         "ENV_FILE_PATH": "../../.env"
