@@ -4,10 +4,7 @@
       "command": "bash",
       "args": [
         "scripts/mcp_tree_memory.sh"
-      ],
-      "env": {
-        "ENV_FILE_PATH": "../../.env"
-      }
+      ]
     }
   }
 }

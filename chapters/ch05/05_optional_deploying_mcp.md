@@ -43,9 +43,12 @@ Expected output, as the request isn't signed in:
 
 ## Connecting your clients
 
-Claude Code, in the terminal or in the desktop app's Code tab, and Pi connect through the same `tree-memory` entry of [`.mcp.json`](../../.mcp.json). The active environment picks what it serves: the local server on `make env-local`, and your deployed server on `make env-prod`.
+Claude Code, in the terminal or in the desktop app's Code tab, connects through the `tree-memory` entry of [`.mcp.json`](../../.mcp.json), and Pi through the same entry of [`.pi/mcp.json`](../../.pi/mcp.json). The active environment picks what it serves: the local server on `make env-local`, and your deployed server on `make env-prod`.
 
-1. In FastMCP Gateway, create a personal API key, `fmcp_...`. A service-account key carries no email, so its calls fail with `configuration_error`.
+1. In FastMCP Gateway, click your name at the bottom left, then **API Keys** → **Create API Key**, and copy the key, `fmcp_...`. Use this personal key: a service-account key carries no email, so its calls fail with `configuration_error`.
+
+    ![The API Keys panel from FastMCP Gateway](assets/5_4_4_gateway_api_keys.png)
+
 2. Add your server's address and the key to `.env.prod`. For example, for our server, named `tree-memory`:
 
     ```bash
@@ -60,13 +63,13 @@ Claude Code, in the terminal or in the desktop app's Code tab, and Pi connect th
     ```
 
 4. From this repository, start a new session of Claude Code, in the terminal or the desktop app's Code tab, or of Pi. In a session that was already open, reconnect `tree-memory` from `/mcp`.
-5. Check it, from a terminal in this repository:
+5. Check it, from a terminal in this repository, with `pi mcp list` for Pi:
 
     ```bash
     claude mcp get tree-memory
     ```
 
-    Expected output includes `Status: ✔ Connected`.
+    Expected output includes `Status: ✔ Connected`. It shows the same on `make env-local`, so the proof that your deployed server answers is the **Logs** tab, as shown in [Using the deployed memory](#using-the-deployed-memory).
 
 To go back to the local server, run `make env-local`, then reconnect `tree-memory` from `/mcp`.
 
@@ -100,45 +103,11 @@ This also makes them the current user. Switch back with `make memory-set-current
 
 ## Using the deployed memory
 
-With `make env-prod` active, paste these prompts into Claude Code, one at a time. In Pi, replace `/tree-memory` with `/skill:tree-memory`.
+With `make env-prod` active, run the prompts from [Running the MCP server](06_running_mcp_server.md#3-use-the-memory). They behave the same, except:
 
-Ingest a local file:
-
-```text
-/tree-memory Ingest the file data/notes/owning-your-context-layer.md
-```
-
-Expected outcome: a `source_uri` and a `flow_run_id`. The file becomes searchable after its run finishes on Prefect Cloud.
-
-Ingest an article, with the same outcome:
-
-```text
-/tree-memory Ingest https://www.anthropic.com/engineering/contextual-retrieval
-```
-
-Search the memory:
-
-```text
-/tree-memory What do I know about context layers?
-```
-
-Expected outcome: an answer with citations and a list of references.
-
-See how the memory is structured:
-
-```text
-/tree-memory Show me the structure of my memory for "context engineering"
-```
-
-Expected outcome: a download link that expires after about 5 minutes. The agent saves it as an HTML file you can open in your browser. To keep the links for longer, set `TREE_MCP__GRAPH_FILE_TTL_SECONDS` (default `300`) in FastMCP Gateway and redeploy.
-
-See the embedding map, with the same outcome:
-
-```text
-/tree-memory Show me the embedding map of my memory
-```
-
-If it answers that no chunk has a 2D embedding, run `make memory-run-clustering-pipeline` on `make env-prod`.
+- The ingestions run on Prefect Cloud. A source already in the memory comes back as a duplicate, and runs nothing.
+- The pictures come as a download link that expires after about 5 minutes. Claude Code saves it as an HTML file you can open in your browser, while Pi may answer with the link only. To keep the links for longer, set `TREE_MCP__GRAPH_FILE_TTL_SECONDS` (default `300`) in FastMCP Gateway and redeploy.
+- If the embedding map answers that no chunk has a 2D embedding, run `make memory-run-clustering-pipeline` on `make env-prod`.
 
 Every prompt adds at least one `tools/call` row to the **Logs** tab from FastMCP Gateway. Click on a failed one to see its error:
 

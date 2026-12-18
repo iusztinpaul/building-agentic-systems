@@ -20,7 +20,11 @@ Trust the project when asked, as Pi ignores its MCP servers and skills otherwise
 
 ## 2. Check the MCP server
 
-Type `/mcp` within Pi.
+Type `/mcp` within Pi, or, without starting a session, run:
+
+```bash
+pi mcp list
+```
 
 Expected outcome: `tree-memory` shows as connected. It's declared in [`.pi/mcp.json`](../../.pi/mcp.json), and serves the same server as in Claude Code.
 

@@ -51,7 +51,7 @@ Ingest a local file:
 /tree-memory ingest the file data/notes/owning-your-context-layer.md
 ```
 
-Expected outcome: a `source_uri` and a `flow_run_id`. The ingestion runs in the background, and the file becomes searchable after its run finishes at http://127.0.0.1:4200/dashboard. If the file is already in the memory, the agent reports a duplicate and runs nothing.
+Expected outcome: a `source_uri` and a `flow_run_id`. The ingestion runs in the background, and the file becomes searchable after its run finishes at http://127.0.0.1:4200/dashboard. If the file is already in the memory, the agent reports a duplicate and runs nothing. If the run stays `Scheduled`, the worker is down: run `make local-start`.
 
 Ingest an article, with the same outcome:
 
@@ -85,7 +85,7 @@ Expected outcome: a 2D map opens in your browser, where every dot is a child chu
 
 ## 4. Store your Claude Code sessions
 
-When a Claude Code session ends in this repository, a hook from `.claude/settings.json` stores its text in your local memory, if it has at least 200 words. To turn it off, set `"disableAllHooks": true` in `.claude/settings.local.json`.
+When a Claude Code session ends in this repository, a hook from `.claude/settings.json` stores its text in the memory that `make env-status` shows, if it has at least 200 words. To turn it off, set `"disableAllHooks": true` in `.claude/settings.local.json`.
 
 ## Next steps
 
