@@ -9,7 +9,7 @@ The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect
 FastMCP Gateway has no static IPs on its free plan. It still reaches the database, as [Deploying MongoDB](../ch03/02_optional_deploying_mongodb.md#3-create-the-cluster) opened the cluster to any IP.
 
 1. Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Your account's email must be the one you signed up with in [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as the server finds your user by it.
-2. Pick a server name. It becomes your address: `https://<your-server-name>.fastmcp.app/mcp`.
+2. Pick a server name. It becomes your address: `https://<your-server-name>.fastmcp.app/mcp`. As each address is unique, and ours already uses `tree-memory`, pick another name, such as `tree-memory-<your-github-handle>`.
 3. Set the entrypoint to `apps/memory/src/tree/mcp/server.py:mcp`.
 4. Keep **Authentication** enabled. Without it, anyone can read and write your memory.
 5. Add the environment variables. Copy the contents of `.env.prod`, without its `TREE_USER_IDENTIFIER` line, paste them into the **Add variable** dialog, scoped to **Production**, and add these two:
@@ -43,33 +43,50 @@ Expected output, as the request isn't signed in:
 
 ## Connecting your clients
 
-Add the server's address to both `.env` and `.env.prod`:
+> **Connect Claude through one option only: the terminal or the desktop app.** Each adds its own `tree-memory` server, with its own sign-in. With both, Claude Code lists two `tree-memory` servers, as it also loads your desktop app connectors, and you can't tell which one answers. To switch, remove the first one, as each option shows.
 
-```bash
-TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
-```
+### Option A: Claude Code in the terminal
 
-Start your client from a terminal in this repository, so [direnv](../../setup/03_optional_tools.md#direnv-for-the-mcp-clients-and-the-cloud) loads the address. Expected outcome, for each client: `tree-memory` shows as connected.
+1. Add your server's address to both `.env` and `.env.prod`. For example, for our server, named `tree-memory`:
 
-A quick alternative to installing direnv: paste your address in place of `${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}` in [`.mcp.json`](../../.mcp.json) for Claude Code, and of `${TREE_MEMORY_CLOUD_URL:?set it in .env}` in [`.pi/mcp.json`](../../.pi/mcp.json) for Pi.
+    ```bash
+    TREE_MEMORY_CLOUD_URL=https://tree-memory.fastmcp.app/mcp
+    ```
 
-### Claude Code
+2. Open a terminal in this repository, where [direnv](../../setup/03_optional_tools.md#direnv-for-the-mcp-clients-and-the-cloud) loads the address. Without direnv, paste your address in place of `${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}` in [`.mcp.json`](../../.mcp.json).
+3. Start `claude`, and approve the project's MCP servers when it asks.
+4. Run `/mcp`, select `tree-memory`, and sign in with your FastMCP Gateway account in the browser that opens.
+5. Check it:
 
-Start `claude`, run `/mcp`, select `tree-memory`, and sign in with your FastMCP Gateway account.
+    ```bash
+    claude mcp get tree-memory
+    ```
+
+    Expected output includes `Status: ✔ Connected`.
+
+To remove it, run `claude mcp logout tree-memory`.
+
+### Option B: Claude desktop app
+
+1. Open the **Plugins** page, then **Your plugins** → **Connectors** → **Add** → **Add custom connector**. On the web, it's [claude.ai/customize/connectors](https://claude.ai/customize/connectors) → **+ Add** → **Add custom connector**.
+2. Paste your server's address, such as ours, `https://tree-memory.fastmcp.app/mcp`, and click **Continue**.
+3. Name it `tree-memory`, set **Sign-in method** to **OAuth**, and click **Add**.
+4. Sign in with your FastMCP Gateway account in the browser that opens.
+5. In a chat, turn it on from **+** → **Connectors**. The Code tab loads it in every session.
+6. In a Code tab session in this repository, run `/mcp`, select this repository's `tree-memory`, the one that asks you to sign in, and choose **Disable**. The app doesn't load `.env`, so that entry can't connect anyway, and disabling it leaves your connector as the only one.
+7. Check it, in a new Code tab session:
+
+    ```text
+    /tree-memory working?
+    ```
+
+    Expected outcome: an answer citing passages from your memory.
+
+To remove it, open the connector's **⋯** menu on the **Connectors** tab, and choose **Remove**.
 
 ### Pi
 
-Start `pi`. Your browser opens to sign in on the first connection.
-
-### Optional: Claude desktop app
-
-- **Code tab:** the app doesn't load direnv, so add the address once, from this repository. Then, start a new session and sign in with `/mcp`:
-
-    ```bash
-    claude mcp add --scope local --transport http tree-memory https://<your-server-name>.fastmcp.app/mcp
-    ```
-
-- **Chats:** open **Customize** → **Connectors** → **Add** → **Add custom connector**, and paste the address. This makes your memory available in any conversation, outside this repository.
+Pi reads the address from `.env`, so add it as in Option A, step 1. Start `pi`. Your browser opens to sign in on the first connection.
 
 ### Optional: Python clients
 
