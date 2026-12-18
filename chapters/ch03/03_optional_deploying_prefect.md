@@ -142,6 +142,8 @@ make memory-deploy-prefect GROUPS=data GIT_REF=<branch-or-commit>
 
 **Never run `make memory-serve-workflows` on `make env-prod`.** It overwrites the cloud deployments, which then show up as `work_pool=<none — clobbered, re-run up>` in the status. Run `make memory-deploy-prefect-setup-up` to restore them.
 
+**Treat a failed CD run as a production incident.** When our Prefect Cloud API key expired, every CD run failed with `401` for hours, the deployments silently stayed pinned to the old commit, and the new `offline-pipeline` deployment was never registered. Service accounts, Prefect's non-expiring keys for CI, start at the Team plan, so on Hobby or Starter, give the API key a long expiration and set a reminder before it lapses.
+
 </details>
 
 ## Running the backfill in the cloud
@@ -193,6 +195,8 @@ gh secret set PREFECT_API_URL
 ```bash
 gh secret set PREFECT_API_KEY
 ```
+
+Without both secrets, CD passes but skips the deployment, with the notice `Skipped: no PREFECT_API_URL / PREFECT_API_KEY repository secrets.`, so a fork that deploys nothing stays green. Setting only one of them makes CD fail.
 
 Expected outcome: after the next push to `main`, the **CD** workflow passes, and `make memory-deploy-prefect-setup-status` prints `ref=commit:<sha>` instead of `ref=branch:main`.
 
