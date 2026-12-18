@@ -51,6 +51,8 @@ TREE_MEMORY_CLOUD_URL=https://<your-server-name>.fastmcp.app/mcp
 
 Start your client from a terminal in this repository, so [direnv](../../setup/03_optional_tools.md#direnv-for-the-mcp-clients-and-the-cloud) loads the address. Expected outcome, for each client: `tree-memory` shows as connected.
 
+A quick alternative to installing direnv: paste your address in place of `${TREE_MEMORY_CLOUD_URL:-https://set-tree-memory-cloud-url/mcp}` in [`.mcp.json`](../../.mcp.json) for Claude Code, and of `${TREE_MEMORY_CLOUD_URL:?set it in .env}` in [`.pi/mcp.json`](../../.pi/mcp.json) for Pi.
+
 ### Claude Code
 
 Start `claude`, run `/mcp`, select `tree-memory`, and sign in with your FastMCP Gateway account.
