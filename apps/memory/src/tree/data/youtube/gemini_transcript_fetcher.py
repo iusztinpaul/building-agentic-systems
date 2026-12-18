@@ -1,4 +1,4 @@
-"""YouTube transcript fetcher backed by Gemini 3.8 Flash agentic video processing."""
+"""YouTube transcript fetcher backed by Gemini 4 Hydrogen video understanding."""
 
 from __future__ import annotations
 
@@ -21,11 +21,7 @@ from tree.observability import track, update_current_span
 logger = logging.getLogger(__name__)
 
 
-# Agentic video processing runs only on Gemini 3.8 Flash, 3.6 Flash and
-# 3.5 Flash-Lite (https://ai.google.dev/gemini-api/docs/video-understanding,
-# read 2026-10-17). ``gemini-3.7-flash`` is still accepted but the API serves
-# it as ``gemini-3.8-flash`` (verified live 2026-10-17), so we pin the latter.
-_DEFAULT_MODEL = "gemini-3.8-flash"
+_DEFAULT_MODEL = "gemini-4-hydrogen"
 
 _TRANSCRIPT_PROMPT = (
     "Return the verbatim spoken transcript of this YouTube video in English "
@@ -37,12 +33,11 @@ _TRANSCRIPT_PROMPT = (
 class _TranscriptResponse(BaseModel):
     """The structured output Gemini must return for one video.
 
-    Agentic processing returns its working notes in the answer when the
-    answer is plain text (``thought / Let's see: / 00:01 "All right..."``
-    instead of the transcript). Measured live
-    on a 19s clip, 2026-10-17: static processing 0/8 leaked, agentic plain
-    text 6/16, agentic with this schema 0/12. So the schema stays, even
-    though plain text looks simpler.
+    A guard against the model returning its working notes instead of the
+    transcript (``thought / Let's see: / 00:01 "All right..."``). Measured
+    live on a 19s clip, 2026-10-17 (Gemini 3.8 Flash): static processing 0/8
+    leaked, agentic plain text 6/16, agentic with this schema 0/12. Static
+    processing rarely leaks, so the schema is cheap insurance.
     """
 
     transcript: str
@@ -55,12 +50,15 @@ class GeminiTranscriptFetcher:
     over the slots it could not transcribe, or over the whole batch when
     Bright Data is unavailable or unconfigured.
 
-    Sends the YouTube video URL to Gemini 3.8 Flash through the Interactions
-    API as a ``{"type": "video", "processing": "agentic"}`` input and asks the
-    model to return a verbatim transcript. On an 18 min video agentic
-    processing measured 14,906 tokens vs 111,810 for the default fixed 1 FPS
-    (static) sampling; on a 19s clip it costs ~50% more. Interactions are
-    not stored server-side (``store=False``).
+    Sends the YouTube video URL to Gemini 4 Hydrogen through the Interactions
+    API as a ``{"type": "video"}`` input with the default fixed 1 FPS (static)
+    sampling and asks the model to return a verbatim transcript. Agentic
+    processing (``"processing": "agentic"``) is not used: measured on Hydrogen
+    (2026-12-17), an 18 min video cost ~$0.24 static vs $0.26-$0.34 agentic
+    (90,417-144,903 input tokens vs 117,667, plus ~2.5x the thought tokens),
+    and a 19s clip ~45% more agentic. Static ``content_layers`` (transcript or
+    audio only) are ignored for YouTube URLs.
+    Interactions are not stored server-side (``store=False``).
 
     Costs Gemini video tokens per call, and every fallback into it is
     WARNING-logged by `fetch_transcripts_batch`. Returns ``None`` only on
@@ -140,14 +138,14 @@ class GeminiTranscriptFetcher:
             plain_text=text,
         )
 
-    @track(type="llm", name="gemini-agentic-video-transcript")
+    @track(type="llm", name="gemini-video-transcript")
     async def _call_gemini(self, canonical_url: str) -> Any:
         """Single Gemini call. Kept thin so tests can patch one method."""
 
         interaction = await self._client.aio.interactions.create(
             model=self.model,
             input=[
-                {"type": "video", "uri": canonical_url, "processing": "agentic"},
+                {"type": "video", "uri": canonical_url},
                 {"type": "text", "text": _TRANSCRIPT_PROMPT},
             ],
             response_mime_type="application/json",
@@ -196,10 +194,10 @@ class GeminiTranscriptFetcher:
 def _record_interaction_usage(interaction: Any) -> None:
     """Record the interaction's token usage on the current Opik span, fail-open.
 
-    In agentic mode the video tokens are reported under ``tool_use`` (the
-    model's own processing calls), so they count as prompt tokens; thought
-    tokens count as completion tokens. E.g. a 19s clip measured 162 input +
-    812 tool-use prompt tokens and 113 output + 593 thought completion tokens.
+    Input and tool-use tokens (the latter non-zero only in agentic mode)
+    count as prompt tokens; output and thought tokens count as completion
+    tokens. E.g. a static 19s clip on Hydrogen measured 2,006 input prompt
+    tokens and 65 output + 609 thought completion tokens.
     """
 
     try:

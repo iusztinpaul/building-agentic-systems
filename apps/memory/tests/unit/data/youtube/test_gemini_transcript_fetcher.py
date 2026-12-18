@@ -4,7 +4,7 @@ These tests are fully mocked: no real Gemini calls, no network. The fetcher
 is exercised against a stubbed `google.genai.Client` so that the assertions
 focus exclusively on the fetcher's contract (Protocol conformance, order
 preservation, error semantics, and call-site shape — an
-`aio.interactions.create(...)` call with an agentic `video` input).
+`aio.interactions.create(...)` call with a static `video` input).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _stub_response(text: str, *, status: str = "completed") -> SimpleNamespace:
         status=status,
         output_text=json.dumps({"transcript": text}),
         errors=None,
-        model="gemini-3.8-flash",
+        model="gemini-4-hydrogen",
         usage=SimpleNamespace(
             total_input_tokens=162,
             total_tool_use_tokens=812,
@@ -127,7 +127,7 @@ class TestInit:
 
         fetcher = GeminiTranscriptFetcher(api_key=SecretStr("test"))
 
-        assert fetcher.model == "gemini-3.8-flash"
+        assert fetcher.model == "gemini-4-hydrogen"
 
     def test_settings_key_used_when_no_explicit_key(self, mocker):
         mocker.patch(
@@ -139,7 +139,7 @@ class TestInit:
         # Should not raise.
         fetcher = GeminiTranscriptFetcher()
 
-        assert fetcher.model == "gemini-3.8-flash"
+        assert fetcher.model == "gemini-4-hydrogen"
 
 
 # --- Happy path & call-site shape -------------------------------------------
@@ -164,11 +164,11 @@ class TestFetchMany:
         assert transcript.segments[0].start_seconds == 0.0
         assert transcript.segments[0].duration_seconds == 0.0
 
-        # Verify the call shape: one agentic video input + the text prompt,
+        # Verify the call shape: one static video input + the text prompt,
         # not stored server-side.
         assert len(client.aio.interactions.calls) == 1
         call = client.aio.interactions.calls[0]
-        assert call["model"] == "gemini-3.8-flash"
+        assert call["model"] == "gemini-4-hydrogen"
         assert call["store"] is False
         assert call["response_mime_type"] == "application/json"
         assert call["response_format"]["required"] == ["transcript"]
@@ -176,7 +176,6 @@ class TestFetchMany:
         assert video == {
             "type": "video",
             "uri": "https://www.youtube.com/watch?v=" + VIDEO_ID_A,
-            "processing": "agentic",
         }
         assert prompt["type"] == "text"
         assert "transcript" in prompt["text"]
@@ -195,7 +194,7 @@ class TestFetchMany:
 
         update_span.assert_called_once_with(
             provider="google_ai",
-            model="gemini-3.8-flash",
+            model="gemini-4-hydrogen",
             usage={
                 "prompt_tokens": 162 + 812,
                 "completion_tokens": 113 + 593,
