@@ -30,7 +30,7 @@ import logging
 import os
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import click
 import httpx
@@ -53,14 +53,7 @@ ATLAS_ACCEPT = f"application/vnd.atlas.{ATLAS_API_VERSION}+json"
 FREE_TIER = "Free"
 FREE_TIER_INSTANCE_SIZE = "M0"
 
-PREFECT_MANAGED_EGRESS_CIDRS = (
-    "184.73.85.134/32",
-    "52.4.218.198/32",
-    "44.217.117.74/32",
-    "18.233.38.236/32",
-    "54.227.144.94/32",
-    "50.19.165.169/32",
-)
+OPEN_ACCESS_CIDR = "0.0.0.0/0"
 
 CLIENT_ID_ENV = "MDB_MCP_API_CLIENT_ID"
 CLIENT_SECRET_ENV = "MDB_MCP_API_CLIENT_SECRET"
@@ -72,7 +65,9 @@ class ClusterSpec:
 
     Defaults intentionally match the live prod cluster so ``up`` with no flags
     re-creates it exactly. ``db_username``/``db_password`` drive the seed
-    database user; ``access_cidrs`` drive the project IP access list.
+    database user; ``access_cidrs`` drive the project IP access list, open to
+    any IP by default, so the database relies on password authentication and
+    TLS only.
     """
 
     project_name: str = "Tree"
@@ -82,7 +77,7 @@ class ClusterSpec:
     region: str = "WESTERN_EUROPE"
     db_username: str | None = None
     db_password: str | None = None
-    access_cidrs: tuple[str, ...] = field(default_factory=tuple)
+    access_cidrs: tuple[str, ...] = (OPEN_ACCESS_CIDR,)
 
     @property
     def is_free_tier(self) -> bool:
@@ -268,28 +263,7 @@ def _spec_from_options(
         region=region,
         db_username=os.environ.get("MONGO_INITDB_ROOT_USERNAME"),
         db_password=os.environ.get("MONGO_INITDB_ROOT_PASSWORD"),
-        access_cidrs=_access_cidrs(),
     )
-
-
-def _access_cidrs() -> tuple[str, ...]:
-    """Project IP access list: Prefect Managed egress IPs plus ``ATLAS_ACCESS_CIDRS``.
-
-    Prefect publishes the static egress IPs of its managed work pools
-    (https://www.prefect.io/docs/v3/how-to-guides/deployment_infra/managed).
-    Operator CIDRs (your shell's IP, ``0.0.0.0/0`` for Horizon) are appended
-    and de-duplicated.
-    """
-
-    env_cidrs = tuple(
-        c.strip()
-        for c in os.environ.get("ATLAS_ACCESS_CIDRS", "").split(",")
-        if c.strip()
-    )
-    extra = tuple(
-        dict.fromkeys(c for c in env_cidrs if c not in PREFECT_MANAGED_EGRESS_CIDRS)
-    )
-    return (*PREFECT_MANAGED_EGRESS_CIDRS, *extra)
 
 
 # Shared CLI options so every command manages an arbitrary cluster, not a hardcoded one.

@@ -16,7 +16,7 @@ make memory-atlas-up        # cluster + DB user + IP access list, waits for IDLE
 ```
 
 Owns ONLY infra: the cluster, the database user, and network access
-(including the Prefect/FastMCP Gateway egress CIDRs via `ATLAS_ACCESS_CIDRS`). It does
+(the access list is always `0.0.0.0/0`). It does
 NOT create app data or indexes.
 
 * Collection (Beanie) indexes are self-healing: every `init_mongodb()` call

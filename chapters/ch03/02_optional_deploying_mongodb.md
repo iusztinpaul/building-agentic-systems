@@ -79,11 +79,10 @@ Set these variables:
 | `MONGO_SCHEME` | `mongodb+srv` |
 | `MONGO_HOST` | Empty for now, as Atlas assigns it when it creates the cluster |
 | `MONGO_CONNECTION_STRING` | Comment out the local line and uncomment the `mongodb+srv` one below it |
-| `ATLAS_ACCESS_CIDRS` | Your IP from above, as `<ip>/32` |
 
 ### 3. Create the cluster
 
-This creates the M0 cluster and the database user, and opens the network to your IP and to Prefect Cloud:
+This creates the M0 cluster and the database user, and opens the network to any IP, `0.0.0.0/0`, so your machine, Prefect Cloud, and later FastMCP Gateway all reach it:
 
 ```bash
 make memory-atlas-up
@@ -108,9 +107,11 @@ This is how the cluster looks in the Atlas console:
 
 ![The `tree` cluster in the Atlas console](assets/3_2_3_atlas_cluster.png)
 
-And the project's IP access list, with the six Prefect IPs plus yours:
+And the project's IP access list, open to any IP, from the `Tree` project → **Security** → **Database & Network Access** → **IP Access List**:
 
-![The project IP access list after `atlas-up`: the six Prefect egress IPs plus your `ATLAS_ACCESS_CIDRS` entry (blurred)](assets/3_2_3_atlas_ip_access_list.png)
+![The project IP access list after `atlas-up`: a single `0.0.0.0/0` entry](assets/3_2_3_atlas_ip_access_list.png)
+
+> **Tradeoff:** We open the cluster to any IP for simplicity, as FastMCP Gateway's free plan has no static IPs and yours changes with every network. Only the database password and TLS protect it, so keep the password long and never commit `.env.prod`. For a tighter setup, replace `0.0.0.0/0` in the project's IP access list with the [six static IPs of Prefect Managed](https://docs.prefect.io/v3/how-to-guides/deployment_infra/managed) plus your own.
 
 ### 4. Check the cluster
 
@@ -159,8 +160,6 @@ For ad-hoc work, such as `atlas clusters list`, use the official [MongoDB Atlas 
 **The database user is skipped silently.** If `MONGO_INITDB_ROOT_USERNAME` or `MONGO_INITDB_ROOT_PASSWORD` is empty, the script creates no user and prints no warning. `make memory-check-db` then fails to authenticate.
 
 **Changing the password doesn't update Atlas.** An existing user keeps the old password when you re-run `make memory-atlas-up`. Change it in the Atlas console first, then in `.env.prod`.
-
-**A new network means a new IP.** If `make memory-check-db` times out, update `ATLAS_ACCESS_CIDRS` and re-run `make memory-atlas-up`.
 
 **Don't run the tests against Atlas.** They fail with *"The maximum number of FTS indexes has been reached for this instance size"*. Run them on `make env-local`.
 

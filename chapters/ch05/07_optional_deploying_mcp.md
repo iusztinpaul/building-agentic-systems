@@ -4,29 +4,9 @@
 
 The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes you ran the memory pipeline in the cloud, as shown in [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md).
 
-## 1. Open the database to FastMCP Gateway
+## Deploying the server
 
-FastMCP Gateway has static IPs only on its paid plans, so the Atlas cluster must accept connections from any IP. Only its username, password, and TLS protect it from then on. Add `0.0.0.0/0` to `ATLAS_ACCESS_CIDRS` in `.env.prod`, next to your own IP:
-
-```bash
-ATLAS_ACCESS_CIDRS=203.0.113.4/32,0.0.0.0/0
-```
-
-Switch to production, which prints `Env target: prod (.env.prod)`:
-
-```bash
-make env-prod
-```
-
-Apply it:
-
-```bash
-make memory-atlas-up
-```
-
-Expected outcome: the command ends with your cluster's address, and `0.0.0.0/0` shows up in the project's IP access list from Atlas.
-
-## 2. Deploy the server
+FastMCP Gateway has no static IPs on its free plan. It still reaches the database, as [Deploying MongoDB](../ch03/02_optional_deploying_mongodb.md#3-create-the-cluster) opened the cluster to any IP.
 
 1. Sign in at [horizon.prefect.io](https://horizon.prefect.io) with GitHub, give its GitHub App access to your fork, and select it. Your account's email must be the one you signed up with in [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as the server finds your user by it.
 2. Pick a server name. It becomes your address: `https://<your-server-name>.fastmcp.app/mcp`.

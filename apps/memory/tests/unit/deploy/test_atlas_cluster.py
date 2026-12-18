@@ -24,8 +24,6 @@ sys.modules["atlas_cluster"] = _module
 _spec.loader.exec_module(_module)
 
 ClusterSpec = _module.ClusterSpec
-_access_cidrs = _module._access_cidrs
-PREFECT_MANAGED_EGRESS_CIDRS = _module.PREFECT_MANAGED_EGRESS_CIDRS
 
 
 def test_free_tier_region_config_is_tenant_backed() -> None:
@@ -70,24 +68,8 @@ def test_create_body_is_a_replicaset_with_one_region_config() -> None:
     assert region_configs[0]["providerName"] == "TENANT"
 
 
-def test_access_cidrs_defaults_to_prefect_managed_egress(monkeypatch) -> None:
-    monkeypatch.delenv("ATLAS_ACCESS_CIDRS", raising=False)
-
-    cidrs = _access_cidrs()
-
-    assert cidrs == PREFECT_MANAGED_EGRESS_CIDRS
-    assert "0.0.0.0/0" not in cidrs
-
-
-def test_access_cidrs_appends_and_dedupes_env_cidrs(monkeypatch) -> None:
-    monkeypatch.setenv(
-        "ATLAS_ACCESS_CIDRS",
-        f"0.0.0.0/0, {PREFECT_MANAGED_EGRESS_CIDRS[0]} ,1.2.3.4/32,1.2.3.4/32",
-    )
-
-    cidrs = _access_cidrs()
-
-    assert cidrs == (*PREFECT_MANAGED_EGRESS_CIDRS, "0.0.0.0/0", "1.2.3.4/32")
+def test_access_cidrs_default_to_any_ip() -> None:
+    assert ClusterSpec().access_cidrs == ("0.0.0.0/0",)
 
 
 def test_db_user_body_grants_read_write_on_admin() -> None:

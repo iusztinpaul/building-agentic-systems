@@ -191,7 +191,7 @@ opaque). We never draw or run it.
 - Per-run **cold start = clone + `pip install` every container** — real latency; keep the
   install slim (heavy `sentence-transformers`/`modal` backends live in the opt-in `local-models`
   extra, *not* pulled).
-- Runs on Prefect's infra → egress/allow-listing needed for Atlas (`ATLAS_ACCESS_CIDRS`).
+- Runs on Prefect's infra → Atlas must allow its egress IPs (we allow `0.0.0.0/0`).
 
 ---
 
