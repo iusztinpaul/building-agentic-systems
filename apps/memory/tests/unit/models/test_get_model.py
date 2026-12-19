@@ -431,7 +431,7 @@ class TestLLMIdentity:
 
     def test_default_identity(self, mocker) -> None:
         """The shipped ``default.yaml`` renders
-        ``gemini:gemini-4-hydrogen``.
+        ``gemini:gemini-helium``.
 
         The module-level ``_mock_app_config`` fixture installs a ``MagicMock``
         for ``app_config``; this test puts the REAL import-time singleton back
@@ -440,7 +440,7 @@ class TestLLMIdentity:
 
         mocker.patch("tree.models.get_model.app_config", real_app_config)
 
-        assert llm_identity() == "gemini:gemini-4-hydrogen"
+        assert llm_identity() == "gemini:gemini-helium"
 
     def test_reads_the_config_at_call_time(self, mocker) -> None:
         """Nothing is frozen at import time: Prefect re-imports this module in

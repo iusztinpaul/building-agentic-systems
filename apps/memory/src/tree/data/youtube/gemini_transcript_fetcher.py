@@ -1,4 +1,4 @@
-"""YouTube transcript fetcher backed by Gemini 4 Hydrogen video understanding."""
+"""YouTube transcript fetcher backed by Gemini Helium video understanding."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from tree.observability import track, update_current_span
 logger = logging.getLogger(__name__)
 
 
-_DEFAULT_MODEL = "gemini-4-hydrogen"
+_DEFAULT_MODEL = "gemini-helium"
 
 _TRANSCRIPT_PROMPT = (
     "Return the verbatim spoken transcript of this YouTube video in English "
@@ -50,10 +50,12 @@ class GeminiTranscriptFetcher:
     over the slots it could not transcribe, or over the whole batch when
     Bright Data is unavailable or unconfigured.
 
-    Sends the YouTube video URL to Gemini 4 Hydrogen through the Interactions
-    API as a ``{"type": "video"}`` input with the default fixed 1 FPS (static)
-    sampling and asks the model to return a verbatim transcript. Agentic
-    processing (``"processing": "agentic"``) is not used: measured on Hydrogen
+    Sends the YouTube video URL to Gemini Helium through the Interactions
+    API as a ``{"type": "video"}`` input pinned to fixed 1 FPS sampling
+    (``"processing": "static"``) and asks the model to return a verbatim
+    transcript. The pin is explicit because Helium defaults to ``"auto"``,
+    which routes longer videos to agentic processing on google-genai >= 2.34.0.
+    Agentic processing is not used: measured on Hydrogen
     (2026-12-17), an 18 min video cost ~$0.24 static vs $0.26-$0.34 agentic
     (90,417-144,903 input tokens vs 117,667, plus ~2.5x the thought tokens),
     and a 19s clip ~45% more agentic. Static ``content_layers`` (transcript or
@@ -145,7 +147,7 @@ class GeminiTranscriptFetcher:
         interaction = await self._client.aio.interactions.create(
             model=self.model,
             input=[
-                {"type": "video", "uri": canonical_url},
+                {"type": "video", "uri": canonical_url, "processing": "static"},
                 {"type": "text", "text": _TRANSCRIPT_PROMPT},
             ],
             response_mime_type="application/json",

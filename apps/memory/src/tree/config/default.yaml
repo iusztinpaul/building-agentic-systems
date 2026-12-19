@@ -68,7 +68,7 @@ models:
   # search_embedding: {provider: openrouter, model: qwen/qwen3-embedding-8b, dimensions: 1024}
   llm:
     provider: gemini
-    model: gemini-4-hydrogen
+    model: gemini-helium
   # Transient embedding used only by resolution's semantic stage
   # (computed on the entity NAME, dropped afterward, never persisted).
   resolution_embedding:

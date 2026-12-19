@@ -26,7 +26,7 @@ Type `/mcp` within Pi, or, without starting a session, run:
 pi mcp list
 ```
 
-Expected outcome: `tree-memory` shows as connected. It's declared in [`.pi/mcp.json`](../../.pi/mcp.json), and serves the same server as in Claude Code.
+Expected outcome: `tree-memory: connected, 8 tools (direct, project)`. It's declared in [`.pi/mcp.json`](../../.pi/mcp.json), and serves the same server as in Claude Code. Its `direct` [exposure](https://docs.pi.dev/latest/mcp#control-tool-exposure) shows the model its tools and `read_mcp_resource`, which saves the pictures from your deployed server. With Pi's default, `codemode`, the model can't find that tool and answers with the link only.
 
 ## 3. Use the memory
 

@@ -183,7 +183,7 @@ def llm_identity() -> str:
     re-imports this module inside flow-run subprocesses, and a
     ``TREE_MODELS__LLM__MODEL=gemini-3.8-flash`` override must move the
     identity with it. With the shipped defaults the value is
-    ``"gemini:gemini-4-hydrogen"``.
+    ``"gemini:gemini-helium"``.
     """
 
     cfg = app_config.models.llm
