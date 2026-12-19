@@ -55,7 +55,7 @@ from tree.models.base import (
     vectors_in_input_order,
 )
 from tree.models.exceptions import ExtractionError, ModelError
-from tree.models.throttle import acquire_voyage_slot
+from tree.models.throttle import RATE_LIMIT_BACKOFF_SECONDS, acquire_embedding_slot
 from tree.observability import record_embedding_usage, track
 
 logger = logging.getLogger(__name__)
@@ -90,21 +90,6 @@ def _record_voyage_cost(model: str, body: dict) -> None:
     except Exception as exc:  # noqa: BLE001 — telemetry must never break embed
         logger.debug("Opik Voyage cost recording no-op: %s", exc)
 
-
-# Default exponential-backoff schedule for HTTP 429 rate limits. Kept tight
-# (8 attempts, capped at 60s each) so a real outage still surfaces inside a few
-# minutes while comfortably riding out a free-tier 3 RPM window. Mirrors the
-# multimodal client's schedule. See the module docstring for the rationale.
-_DEFAULT_RATE_LIMIT_BACKOFF_SECONDS: tuple[float, ...] = (
-    2.0,
-    4.0,
-    8.0,
-    16.0,
-    30.0,
-    60.0,
-    60.0,
-    60.0,
-)
 
 # Known native output dimensions per Voyage **text** model id. Used when the
 # caller does not request Matryoshka truncation via ``output_dimension``.
@@ -162,9 +147,7 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
         output_dimension: int | None = None,
         truncation: bool = True,
         timeout: float = 120.0,
-        rate_limit_backoff_seconds: tuple[float, ...] = (
-            _DEFAULT_RATE_LIMIT_BACKOFF_SECONDS
-        ),
+        rate_limit_backoff_seconds: tuple[float, ...] = (RATE_LIMIT_BACKOFF_SECONDS),
     ) -> None:
         if not api_key:
             raise ModelError(
@@ -247,9 +230,9 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
         backoff_iter = iter(self._rate_limit_backoff_seconds)
         while True:
             try:
-                # One ``voyage-embeddings`` slot per real POST attempt (fail-open;
-                # placement rationale in ``acquire_voyage_slot``).
-                await acquire_voyage_slot()
+                # One ``embedding-requests`` slot per real POST attempt (fail-open;
+                # placement rationale in ``acquire_embedding_slot``).
+                await acquire_embedding_slot()
                 timeout = aiohttp.ClientTimeout(total=self._timeout)
                 async with aiohttp.ClientSession(
                     timeout=timeout, trust_env=True

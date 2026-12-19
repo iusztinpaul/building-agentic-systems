@@ -3,7 +3,7 @@
 Provision the **persistent worker** side of the pipelines — entirely through code,
 mirroring ``deploy/atlas_cluster.py``. Where ``atlas_cluster.py`` owns the MongoDB
 cluster, this owns the Prefect Cloud **Managed work pool**, the config blocks the
-flows read at run time, the ``voyage-embeddings`` global concurrency limit that
+flows read at run time, the ``embedding-requests`` global concurrency limit that
 paces Voyage embed POSTs (ADR-002 §1), and the 4 core deployments bound to that pool
 (``data-etl-worker``, ``memory-extract-etl-worker``, ``online-pipeline``,
 ``offline-pipeline``). Once ``up`` runs,
@@ -14,7 +14,7 @@ Split of responsibilities:
 
 * **This script** (``up`` / ``update`` / ``status`` / ``down``) owns the *infra*:
   the Managed work pool, the Secret blocks + Variables that carry runtime config,
-  the ``voyage-embeddings`` limit, and the deployment definitions (git-sourced
+  the ``embedding-requests`` limit, and the deployment definitions (git-sourced
   from ``main``).
 * **The CD path** (``deploy/prefect_pipelines.py``) only pushes *code/spec updates*
   to the same deployments — it reuses :func:`managed_env_templates` (whose values
@@ -55,7 +55,7 @@ import os
 import click
 import httpx
 from prefect.blocks.system import Secret
-from prefect.client.orchestration import get_client
+from prefect.client.orchestration import PrefectClient, get_client
 from prefect.client.schemas.actions import WorkPoolCreate
 from prefect.client.schemas.filters import WorkPoolFilter, WorkPoolFilterName
 from prefect.exceptions import ObjectAlreadyExists, ObjectNotFound
@@ -63,7 +63,7 @@ from prefect.variables import Variable
 
 from tree.config.app_config import app_config
 from tree.logging import init_logger
-from tree.models.throttle import VOYAGE_EMBED_LIMIT
+from tree.models.throttle import EMBEDDING_LIMIT, LEGACY_EMBEDDING_LIMIT
 from tree.orchestrator import (
     MANAGED_WORK_POOL,
     PAT_BLOCK_NAME,
@@ -184,21 +184,33 @@ async def _ensure_work_pool(name: str) -> None:
             logger.info("Work pool %r already exists (created concurrently).", name)
 
 
-async def _ensure_voyage_limit() -> None:
-    """Create or update the ``voyage-embeddings`` limit from ``voyage_rpm``.
+async def _ensure_embedding_limit() -> None:
+    """Create or update the ``embedding-requests`` limit from ``embedding_rpm``.
 
-    One slot per Voyage POST, refilled at ``voyage_rpm / 60`` slots/s, so every
-    run in the workspace shares the key's requests-per-minute budget. Raising
-    ``voyage_rpm`` (e.g. 3 → 2000 after adding a payment method) and re-running
-    ``up`` updates the limit in place.
+    One slot per embedding POST, whatever the provider, refilled at
+    ``embedding_rpm / 60`` slots/s, so every run in the workspace shares one
+    requests-per-minute budget. Changing ``embedding_rpm`` (e.g. 2000 → 3 on a
+    Voyage free-tier key) and re-running ``up`` updates the limit in place. The
+    ``voyage-embeddings`` limit it replaces is deleted.
     """
 
-    rpm = app_config.concurrency.voyage_rpm
+    rpm = app_config.concurrency.embedding_rpm
     async with get_client() as client:
         await client.upsert_global_concurrency_limit_by_name(
-            VOYAGE_EMBED_LIMIT, limit=rpm, slot_decay_per_second=rpm / 60
+            EMBEDDING_LIMIT, limit=rpm, slot_decay_per_second=rpm / 60
         )
-    logger.info("Upserted limit %r (%d RPM).", VOYAGE_EMBED_LIMIT, rpm)
+        await _delete_limit(client, LEGACY_EMBEDDING_LIMIT)
+    logger.info("Upserted limit %r (%d RPM).", EMBEDDING_LIMIT, rpm)
+
+
+async def _delete_limit(client: PrefectClient, name: str) -> None:
+    """Delete the global concurrency limit ``name``; absent is fine."""
+
+    try:
+        await client.delete_global_concurrency_limit_by_name(name)
+        logger.info("Deleted limit %s", name)
+    except ObjectNotFound:
+        logger.info("Limit %s already absent", name)
 
 
 def _git_ref(pull_steps: list[dict] | None) -> str:
@@ -226,13 +238,13 @@ async def _status(work_pool: str, groups: tuple[str, ...]) -> None:
         except ObjectNotFound:
             click.echo(f"work pool: {work_pool} <missing — run `up`>")
         try:
-            gcl = await client.read_global_concurrency_limit_by_name(VOYAGE_EMBED_LIMIT)
+            gcl = await client.read_global_concurrency_limit_by_name(EMBEDDING_LIMIT)
             click.echo(
                 f"limit: {gcl.name} limit={gcl.limit} "
                 f"decay={gcl.slot_decay_per_second}/s active={gcl.active}"
             )
         except ObjectNotFound:
-            click.echo(f"limit: {VOYAGE_EMBED_LIMIT} <missing — run `up`>")
+            click.echo(f"limit: {EMBEDDING_LIMIT} <missing — run `up`>")
         for full_name in deployment_full_names(groups):
             try:
                 dep = await client.read_deployment_by_name(full_name)
@@ -279,11 +291,8 @@ async def _down(work_pool: str, groups: tuple[str, ...]) -> None:
                 logger.info("Deleted work pool %s", work_pool)
             except ObjectNotFound:
                 logger.info("Work pool %s already absent", work_pool)
-            try:
-                await client.delete_global_concurrency_limit_by_name(VOYAGE_EMBED_LIMIT)
-                logger.info("Deleted limit %s", VOYAGE_EMBED_LIMIT)
-            except ObjectNotFound:
-                logger.info("Limit %s already absent", VOYAGE_EMBED_LIMIT)
+            await _delete_limit(client, EMBEDDING_LIMIT)
+            await _delete_limit(client, LEGACY_EMBEDDING_LIMIT)
     logger.warning(
         "Blocks and variables are kept: delete %s and the tree-* blocks and "
         "variables in the Prefect UI if you no longer need them.",
@@ -336,7 +345,7 @@ def up(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
 
     _seed_config_stores()
     asyncio.run(_ensure_work_pool(work_pool))
-    asyncio.run(_ensure_voyage_limit())
+    asyncio.run(_ensure_embedding_limit())
     ids = deploy_cloud_pipelines(
         work_pool_name=work_pool,
         git_ref=git_ref,
@@ -382,7 +391,7 @@ def down(work_pool: str, groups: tuple[str, ...], yes: bool) -> None:
     pool_note = (
         ""
         if groups
-        else f", the '{work_pool}' work pool and the {VOYAGE_EMBED_LIMIT} limit"
+        else f", the '{work_pool}' work pool and the {EMBEDDING_LIMIT} limit"
     )
     if not yes:
         click.confirm(f"Delete {scope}deployments{pool_note}?", abort=True)

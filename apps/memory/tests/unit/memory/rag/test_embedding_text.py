@@ -1122,7 +1122,7 @@ class TestInputTypeThreading:
 
 
 class TestEmbedChunkResilientDoesNotRateLimit:
-    """ADR-002 §1 (amended): the ``voyage-embeddings`` rate limit lives at the
+    """ADR-002 §1 (amended): the ``embedding-requests`` rate limit lives at the
     real network POST inside the Voyage clients, NOT in ``embedding_text``.
 
     ``_embed_chunk_resilient`` must NOT import or call ``rate_limit`` — gating it
@@ -1138,7 +1138,7 @@ class TestEmbedChunkResilientDoesNotRateLimit:
         # Assert: the rate-limit symbol and import are gone from this module —
         # the wrap relocated to the Voyage clients.
         assert not hasattr(embedding_text_module, "rate_limit")
-        assert not hasattr(embedding_text_module, "_VOYAGE_EMBED_LIMIT")
+        assert not hasattr(embedding_text_module, "_EMBEDDING_LIMIT")
 
     async def test_cached_model_chunk_issues_no_real_post_and_no_throttle(
         self,
@@ -1161,7 +1161,7 @@ class TestEmbedChunkResilientDoesNotRateLimit:
         vectors = await _embed_chunk_resilient(model, ["entity text"])
 
         # Assert: the cached vector returns unchanged; because no Voyage client
-        # is reached, no ``voyage-embeddings`` slot is ever acquired (the timeout
+        # is reached, no ``embedding-requests`` slot is ever acquired (the timeout
         # regression). The per-client acquisition is asserted in the client tests.
         assert vectors == [[9.0, 9.0]]
 

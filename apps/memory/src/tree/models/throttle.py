@@ -1,9 +1,9 @@
-"""The shared Voyage embed throttle: one Prefect rate-limit acquire per POST.
+"""The shared embedding throttle and 429 backoff schedule, for every provider.
 
-Both Voyage clients (:mod:`tree.models.voyage_embedding`,
-:mod:`tree.models.voyage_multimodal_embedding`) call
-:func:`acquire_voyage_slot` — this module is the only Prefect ``rate_limit``
-call site in ``tree``.
+Every remote embedding client (Voyage, Modal, OpenRouter) calls
+:func:`acquire_embedding_slot` once per request attempt and retries HTTP 429
+on :data:`RATE_LIMIT_BACKOFF_SECONDS` — this module is the only Prefect
+``rate_limit`` call site in ``tree``.
 """
 
 import asyncio
@@ -22,8 +22,25 @@ from tree.config.app_config import app_config
 logger = logging.getLogger(__name__)
 
 # The Prefect global concurrency limit (ADR-002 §1) that throttles every real
-# Voyage embed POST across separate flow runs.
-VOYAGE_EMBED_LIMIT = "voyage-embeddings"
+# embedding request across separate flow runs, whatever the provider.
+EMBEDDING_LIMIT = "embedding-requests"
+
+# The limit's name before it covered every provider; the setup script deletes it.
+LEGACY_EMBEDDING_LIMIT = "voyage-embeddings"
+
+# Exponential backoff for HTTP 429, shared by every embedding client: tight
+# enough that a real outage surfaces within minutes, long enough to ride out a
+# free-tier 3 RPM window.
+RATE_LIMIT_BACKOFF_SECONDS: tuple[float, ...] = (
+    2.0,
+    4.0,
+    8.0,
+    16.0,
+    30.0,
+    60.0,
+    60.0,
+    60.0,
+)
 
 # "Cannot reach the limiter" (ADR-013 §5). prefect 3.6's
 # ``aacquire_concurrency_slots`` wraps every acquire failure in
@@ -39,19 +56,19 @@ _LIMITER_UNAVAILABLE = (
 )
 
 
-async def acquire_voyage_slot() -> None:
-    """Acquire one ``voyage-embeddings`` slot before a real Voyage POST.
+async def acquire_embedding_slot() -> None:
+    """Acquire one ``embedding-requests`` slot before a real embedding request.
 
     Placement (ADR-002 §1): callers await this immediately before each real
     network POST attempt, INSIDE their 429-backoff loop, so a 429-retry
     re-acquires a fresh slot, and AFTER their ``if not texts: return []``
     short-circuit, so an empty call never occupies a slot. A
-    ``_CachedSingleEmbedding`` cache hit never reaches a Voyage client, so it
+    ``_CachedSingleEmbedding`` cache hit never reaches a provider client, so it
     is never throttled. ``strict=False`` makes an absent limit a no-op (Prefect
     logs its own "do not exist - skipping acquisition" warning).
 
     Fail-open (ADR-013 §5, task 178): the limiter is a courtesy to the shared
-    free-tier key — Voyage's own 429 backoff is the quota guard. When the
+    free-tier key — each client's own 429 backoff is the quota guard. When the
     limiter cannot be reached (stale ``PREFECT_API_KEY``, Prefect down, HTTP
     error, timeout) this logs ONE WARNING and returns, so the POST proceeds.
     Any other exception propagates unchanged.
@@ -63,15 +80,13 @@ async def acquire_voyage_slot() -> None:
     starts once this request reaches the head of that queue. Passing the same
     ``timeout_seconds`` lets the service drop a hung request so the queue
     drains. Trade-off: the bound also caps a legitimate throttling wait; past
-    it the POST proceeds and Voyage's 429 backoff guards the quota.
+    it the POST proceeds and the client's 429 backoff guards the quota.
     """
 
-    bound = app_config.concurrency.voyage_slot_acquire_timeout_seconds
+    bound = app_config.concurrency.embedding_slot_acquire_timeout_seconds
     try:
         await asyncio.wait_for(
-            rate_limit(
-                VOYAGE_EMBED_LIMIT, occupy=1, timeout_seconds=bound, strict=False
-            ),
+            rate_limit(EMBEDDING_LIMIT, occupy=1, timeout_seconds=bound, strict=False),
             timeout=bound,
         )
     except _LIMITER_UNAVAILABLE as exc:
@@ -80,7 +95,7 @@ async def acquire_voyage_slot() -> None:
         detail = str(exc.__cause__ or "") or str(exc)
         logger.warning(
             "Prefect rate limiter %r unavailable: %s — embedding without throttle",
-            VOYAGE_EMBED_LIMIT,
+            EMBEDDING_LIMIT,
             detail,
         )
     except TimeoutError:
@@ -89,6 +104,6 @@ async def acquire_voyage_slot() -> None:
         logger.warning(
             "Prefect rate limiter %r unavailable: no reply within %s s"
             " — embedding without throttle",
-            VOYAGE_EMBED_LIMIT,
+            EMBEDDING_LIMIT,
             bound,
         )

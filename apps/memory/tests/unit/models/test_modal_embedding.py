@@ -30,6 +30,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import openai as openai_sdk
@@ -781,7 +782,6 @@ class TestContentRejection:
             (openai_sdk.AuthenticationError, 401),
             (openai_sdk.PermissionDeniedError, 403),
             (openai_sdk.NotFoundError, 404),
-            (openai_sdk.RateLimitError, 429),
         ],
     )
     async def test_a_non_400_status_is_carried_unchanged(
@@ -814,6 +814,69 @@ class TestContentRejection:
 
         assert excinfo.value.status_code == 503
         assert server.poll.await_count == 2
+
+
+def _rate_limited() -> openai_sdk.RateLimitError:
+    """The SDK's 429, as a quota-bound server answers."""
+
+    request = httpx.Request("POST", f"{_URL}/v1/embeddings")
+    return openai_sdk.RateLimitError(
+        "slow down", response=httpx.Response(429, request=request), body=None
+    )
+
+
+class TestRateLimit:
+    """The Voyage client's contract: one ``embedding-requests`` slot per
+    attempt and HTTP 429 retried on the shared backoff schedule."""
+
+    async def test_a_429_is_retried_after_the_backoff(
+        self, server, openai, mocker
+    ) -> None:
+        sleep = mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        openai.answers = [_rate_limited(), _response([_vector(2048)])]
+        model = _model(rate_limit_backoff_seconds=(2.0,))
+
+        vectors = await model.embed(["cats"])
+
+        assert len(vectors) == 1
+        assert len(openai.calls) == 2
+        sleep.assert_awaited_once_with(2.0)
+
+    async def test_an_exhausted_schedule_raises_429(
+        self, server, openai, mocker
+    ) -> None:
+        mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        openai.answer = _rate_limited()
+        model = _model(rate_limit_backoff_seconds=(1.0, 1.0))
+
+        with pytest.raises(
+            ExtractionError, match="rate-limit retries exhausted"
+        ) as excinfo:
+            await model.embed(["cats"])
+
+        assert excinfo.value.status_code == 429
+        assert len(openai.calls) == 3
+
+    async def test_every_attempt_acquires_one_slot(
+        self, server, openai, mocker
+    ) -> None:
+        mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        acquire = mocker.patch.object(
+            modal_embedding, "acquire_embedding_slot", AsyncMock()
+        )
+        openai.answers = [_rate_limited(), _response([_vector(2048)])]
+
+        await _model(rate_limit_backoff_seconds=(0.0,)).embed(["cats"])
+
+        assert acquire.await_count == 2
+
+    async def test_an_empty_batch_acquires_no_slot(self, mocker) -> None:
+        acquire = mocker.patch.object(
+            modal_embedding, "acquire_embedding_slot", AsyncMock()
+        )
+
+        assert await _model().embed([]) == []
+        acquire.assert_not_awaited()
 
 
 class TestRequestTimeout:

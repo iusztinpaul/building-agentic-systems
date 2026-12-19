@@ -6,9 +6,9 @@ such as ``qwen/qwen3-embedding-8b`` or ``google/gemini-4-hydrogen``.
 
 The embedding client keeps the Voyage text client's contract so the batching
 layer (:mod:`tree.memory.rag.embedding_text`) and the Prefect caches treat both
-the same: an HTTP 429 backoff loop, ``ExtractionError.status_code`` on every
-HTTP failure, and vectors returned in input order. It does not take a
-``voyage-embeddings`` slot, as that limit guards the Voyage key only.
+the same: one ``embedding-requests`` slot per request attempt, the shared HTTP
+429 backoff schedule, ``ExtractionError.status_code`` on every HTTP failure,
+and vectors returned in input order and checked against ``dimensions``.
 
 API docs: https://openrouter.ai/docs/api-reference/embeddings
 """
@@ -29,7 +29,7 @@ from tree.models.base import (
     vectors_in_input_order,
 )
 from tree.models.exceptions import ExtractionError, ModelError
-from tree.models.voyage_embedding import _DEFAULT_RATE_LIMIT_BACKOFF_SECONDS
+from tree.models.throttle import RATE_LIMIT_BACKOFF_SECONDS, acquire_embedding_slot
 from tree.observability import record_embedding_usage, track, update_current_span
 
 logger = logging.getLogger(__name__)
@@ -100,9 +100,7 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
         model: str,
         dimensions: int,
         timeout: float = 120.0,
-        rate_limit_backoff_seconds: tuple[float, ...] = (
-            _DEFAULT_RATE_LIMIT_BACKOFF_SECONDS
-        ),
+        rate_limit_backoff_seconds: tuple[float, ...] = RATE_LIMIT_BACKOFF_SECONDS,
     ) -> None:
         _require_api_key(api_key)
         self._api_key = api_key
@@ -126,8 +124,8 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
         Raises:
             ExtractionError: the backoff schedule ran out (message contains
                 ``"rate-limit retries exhausted"``), any other non-200 status
-                (``status_code`` set), a malformed response, or a transport
-                failure.
+                (``status_code`` set), a malformed response, vectors of the
+                wrong width, or a transport failure.
         """
 
         if not texts:
@@ -149,6 +147,7 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
 
         backoff_iter = iter(self._rate_limit_backoff_seconds)
         while True:
+            await acquire_embedding_slot()
             try:
                 timeout = aiohttp.ClientTimeout(total=self._timeout)
                 async with aiohttp.ClientSession(
@@ -193,13 +192,15 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
                             )
 
                         _record_embedding_cost(self._model, body)
-                        return vectors_in_input_order(
-                            [
-                                (item.get("index", position), item["embedding"])
-                                for position, item in enumerate(data)
-                            ],
-                            len(texts),
-                            provider="OpenRouter embeddings API",
+                        return self._checked_vectors(
+                            vectors_in_input_order(
+                                [
+                                    (item.get("index", position), item["embedding"])
+                                    for position, item in enumerate(data)
+                                ],
+                                len(texts),
+                                provider="OpenRouter embeddings API",
+                            )
                         )
             except ExtractionError:
                 raise
@@ -207,6 +208,26 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
                 raise ExtractionError(
                     f"OpenRouter embeddings call failed: {exc}"
                 ) from exc
+
+    def _checked_vectors(self, vectors: list[list[float]]) -> list[list[float]]:
+        """Return ``vectors`` when every one is ``dimensions`` wide.
+
+        An upstream model that ignores ``dimensions`` would otherwise write
+        vectors of another width into the vector index.
+
+        Raises:
+            ExtractionError: a vector is not ``dimensions`` wide (no
+                ``status_code``, so the batching layer re-raises it).
+        """
+
+        for vector in vectors:
+            if len(vector) != self._dimensions:
+                raise ExtractionError(
+                    f"{self._model} returned {len(vector)}-d vectors but "
+                    f"dimensions is {self._dimensions} — pick a model that "
+                    "supports this size or change models.<block>.dimensions."
+                )
+        return vectors
 
 
 class OpenRouterLLM(BaseLLM):

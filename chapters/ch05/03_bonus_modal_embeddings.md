@@ -80,6 +80,8 @@ models:
     dimensions: 1024
 ```
 
+If you set the `embedding-requests` limit to `3` for a free Voyage key in [guide 1](01_setup_memory_pipeline.md), raise it back to `2000`, as it throttles Modal too.
+
 Stop the Docker worker, as it has neither the new config nor your Modal login. It ends with `Container tree-prefect-worker Stopped`:
 
 ```bash

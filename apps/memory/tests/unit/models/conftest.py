@@ -47,7 +47,7 @@ def limiter_401() -> ConcurrencySlotAcquisitionError:
         )
     )
     error = ConcurrencySlotAcquisitionError(
-        "Unable to acquire concurrency slots on ['voyage-embeddings']"
+        "Unable to acquire concurrency slots on ['embedding-requests']"
     )
     error.__cause__ = cause
     return error

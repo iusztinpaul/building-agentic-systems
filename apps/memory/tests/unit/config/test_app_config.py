@@ -392,7 +392,7 @@ class TestConcurrencyConfig:
     def test_concurrency_block_loaded_from_default_yaml(self, frozen_config_path):
         config = load_app_config(frozen_config_path)
 
-        assert config.concurrency.voyage_rpm == 3
+        assert config.concurrency.embedding_rpm == 3
         assert config.concurrency.runner_global_limit == 4
 
     def test_concurrency_defaults_when_absent(self, tmp_path):
@@ -402,16 +402,18 @@ class TestConcurrencyConfig:
         config = load_app_config(custom)
 
         assert config.concurrency == ConcurrencyConfig()
-        assert config.concurrency.voyage_rpm == 3
+        assert config.concurrency.embedding_rpm == 2000
         assert config.concurrency.runner_global_limit == 4
 
     def test_concurrency_block_loaded_from_custom_yaml(self, tmp_path):
         custom = tmp_path / "concurrency.yaml"
-        custom.write_text("concurrency:\n  voyage_rpm: 60\n  runner_global_limit: 8\n")
+        custom.write_text(
+            "concurrency:\n  embedding_rpm: 60\n  runner_global_limit: 8\n"
+        )
 
         config = load_app_config(custom)
 
-        assert config.concurrency.voyage_rpm == 60
+        assert config.concurrency.embedding_rpm == 60
         assert config.concurrency.runner_global_limit == 8
 
 

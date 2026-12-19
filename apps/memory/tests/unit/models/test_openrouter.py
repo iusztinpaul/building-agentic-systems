@@ -171,6 +171,39 @@ class TestEmbed:
         ):
             await model.embed(["hello"])
 
+    async def test_wrong_width_raises_without_status(self, model) -> None:
+        session, _ = _session(_response(json_data=_ok([[1.0, 0.0]])))
+        with (
+            patch("tree.models.openrouter.aiohttp.ClientSession", return_value=session),
+            pytest.raises(ExtractionError, match="returned 2-d vectors") as exc,
+        ):
+            await model.embed(["hello"])
+
+        assert exc.value.status_code is None
+
+    async def test_every_attempt_acquires_one_slot(self, model) -> None:
+        session, _ = _session(
+            _response(status=429, json_data={"error": "x"}),
+            _response(json_data=_ok([[1.0, 0.0, 0.0]])),
+        )
+        with (
+            patch("tree.models.openrouter.aiohttp.ClientSession", return_value=session),
+            patch(
+                "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
+            ) as acquire,
+        ):
+            await model.embed(["hello"])
+
+        assert acquire.await_count == 2
+
+    async def test_empty_input_acquires_no_slot(self, model) -> None:
+        with patch(
+            "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
+        ) as acquire:
+            await model.embed([])
+
+        acquire.assert_not_awaited()
+
     async def test_runs_under_the_shared_batcher(self, model) -> None:
         session, post = _session(
             _response(json_data=_ok([[1.0, 0.0, 0.0]])),

@@ -260,7 +260,7 @@ def serve_deployments(limit: int) -> None:
     """Register and serve every workflow deployment with admission control.
 
     ``limit`` is forwarded to ``prefect.serve`` — admission control (ADR-002 §4)
-    capping concurrent flow runs near ``concurrency.voyage_rpm`` so we never admit
+    capping concurrent flow runs near ``concurrency.embedding_rpm`` so we never admit
     more runs than the shared embed budget can feed. Configures Opik once at
     startup (no-op without ``OPIK_API_KEY``).
     """

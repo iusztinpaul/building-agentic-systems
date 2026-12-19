@@ -7,7 +7,7 @@ The guide for deploying the memory pipeline to Prefect Cloud, from Chapter 5, se
 ## Before you deploy
 
 - Set `VOYAGE_API_KEY` in `.env.prod`, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
-- On a free Voyage key, also set `voyage_rpm: 3` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml).
+- On a free Voyage key, also set `embedding_rpm: 3` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml).
 
 ## Deploying with `GROUPS`
 

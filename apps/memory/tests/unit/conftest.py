@@ -126,10 +126,10 @@ def modal_seam(mocker) -> SimpleNamespace:
 
 
 @pytest.fixture(autouse=True)
-def _noop_voyage_rate_limit(mocker) -> None:
-    """No-op the shared Voyage ``rate_limit`` for unit tests (no Prefect server).
+def _noop_embedding_rate_limit(mocker) -> None:
+    """No-op the shared embedding ``rate_limit`` for unit tests (no Prefect server).
 
-    Both Voyage clients (ADR-002 §1) await ``acquire_voyage_slot`` immediately
+    Every embedding client (ADR-002 §1) awaits ``acquire_embedding_slot`` immediately
     before every real network POST, which calls Prefect's ``rate_limit``. With
     ``strict=False`` a missing limit is already a no-op, but the call still
     spends ~3s trying to reach a Prefect server that unit boxes don't run. Stub

@@ -53,6 +53,8 @@ models:
     dimensions: 1024
 ```
 
+If you set the `embedding-requests` limit to `3` for a free Voyage key in [guide 1](01_setup_memory_pipeline.md), raise it back to `2000`, as it throttles OpenRouter too.
+
 Rebuild the Docker worker, so it picks up the key and the new config. It ends with `Container tree-prefect-worker Started`:
 
 ```bash

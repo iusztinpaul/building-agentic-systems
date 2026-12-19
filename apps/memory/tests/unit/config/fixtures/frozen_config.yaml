@@ -107,7 +107,7 @@ dream:
   enable_supersession_judge: false
 
 concurrency:
-  voyage_rpm: 3
+  embedding_rpm: 3
   runner_global_limit: 4
 
 mcp:
