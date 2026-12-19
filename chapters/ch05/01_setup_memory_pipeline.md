@@ -34,7 +34,7 @@ Expected outcome: `docker ps` lists the four `tree-*` containers again.
 
 ## 2. Match the rate limit to your key
 
-The limits of your Voyage key decide how fast the pipeline runs. See [How far the Voyage free tier takes you](../../README.md#how-far-the-voyage-free-tier-takes-you) for the numbers.
+The limits of your Voyage key decide how fast the pipeline runs. See [How far the free tiers take you](../../README.md#how-far-the-free-tiers-take-you) for the numbers.
 
 **On Tier 1**, there is nothing to change, so you can skip to the [next guide](02_running_memory_pipeline.md).
 
