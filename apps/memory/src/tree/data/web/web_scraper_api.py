@@ -11,9 +11,6 @@ Collection is ALWAYS async (trigger + poll), never the sync ``/scrape``
 endpoint: a measured collection took ~173 s for a single video, so the sync
 endpoint's 1-minute window would 202-fall-through into this exact polling
 logic on virtually every call (ADR-004, Decision 2).
-
-Reference:
-    .agents/skills/bright-data-best-practices/references/web-scraper-api.md
 """
 
 from __future__ import annotations

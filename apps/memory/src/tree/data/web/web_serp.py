@@ -23,9 +23,6 @@ Bright Data sometimes answers HTTP 200 with a plain-text cooldown sentence
 ("This query recently failed and cannot be attempted at this time…"). The
 page is waited out ONCE (``_COOLDOWN_RETRY_SECONDS``) and re-requested; a
 second cooldown raises :class:`BrightDataCooldownError`.
-
-Reference:
-    .agents/skills/bright-data-best-practices/references/serp-api.md
 """
 
 from __future__ import annotations

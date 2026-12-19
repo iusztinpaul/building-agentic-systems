@@ -5,9 +5,6 @@ Thin async wrapper around the Bright Data Web Unlocker REST endpoint
 pure: no MongoDB, no Prefect, no ``Document`` — just credential handling,
 URL validation, and the HTTP call. Persistence and orchestration live in
 the data pipeline that builds on top of this client.
-
-Reference:
-    .claude/skills/bright-data-best-practices/references/web-unlocker.md
 """
 
 from __future__ import annotations
