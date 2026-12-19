@@ -55,7 +55,11 @@ Created global concurrency limit with name 'embedding-requests' and ID '0fb8d561
 
 In the cloud, `make memory-deploy-prefect-setup-up` creates the limit from `embedding_rpm` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), which ships with the Tier 1 value. On a free key, set it to `3` before you deploy.
 
-The limit throttles every embedding provider, so the same `embedding-requests` name also covers [Modal](03_bonus_modal_embeddings.md) and [OpenRouter](04_bonus_openrouter_embeddings.md). If you created a `voyage-embeddings` limit with an earlier version of this guide, delete it with `prefect gcl delete voyage-embeddings`; in the cloud, `make memory-deploy-prefect-setup-up` deletes it for you.
+The limit throttles every embedding provider, so the same `embedding-requests` name also covers [Modal](03_bonus_modal_embeddings.md) and [OpenRouter](04_bonus_openrouter_embeddings.md). If you created a `voyage-embeddings` limit with an earlier version of this guide, delete it; in the cloud, `make memory-deploy-prefect-setup-up` deletes it for you:
+
+```bash
+PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl delete voyage-embeddings
+```
 
 ## 3. Recommended: add a payment method
 
