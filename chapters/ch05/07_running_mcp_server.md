@@ -85,7 +85,7 @@ Expected outcome: a 2D map opens in your browser, where every dot is a child chu
 
 ## 4. Optional: Connect to your deployed server
 
-If you deployed the server, as shown in [Deploying the MCP server](05_optional_deploying_mcp.md), connect to it instead. Claude Code, in the terminal or in the desktop app's Code tab, connects through the `tree-memory` entry of [`.mcp.json`](../../.mcp.json), and Pi through the same entry of [`.pi/mcp.json`](../../.pi/mcp.json). The active environment picks what it serves: the local server on `make env-local`, and your deployed server on `make env-prod`.
+If you deployed the server, as shown in [Deploying the MCP server](06_optional_deploying_mcp.md), connect to it instead. Claude Code, in the terminal or in the desktop app's Code tab, connects through the `tree-memory` entry of [`.mcp.json`](../../.mcp.json), and Pi through the same entry of [`.pi/mcp.json`](../../.pi/mcp.json). The active environment picks what it serves: the local server on `make env-local`, and your deployed server on `make env-prod`.
 
 1. In FastMCP Gateway, click your name at the bottom left, then **API Keys** → **Create API Key**, and copy the key, `fmcp_...`. Use this personal key: a service-account key carries no email, so its calls fail with `configuration_error`.
 
@@ -151,4 +151,4 @@ When a Claude Code session ends in this repository, a hook from `.claude/setting
 
 ## Next steps
 
-To use the memory from Pi instead of Claude Code, continue with [Running the MCP server from Pi](07_bonus_pi_mcp.md). To search the web from the command line, skip to [Searching and scraping the web from the CLI](08_bonus_web_search.md). To run the harness, skip to [Chapter 6](../ch06/README.md).
+To use the memory from Pi instead of Claude Code, continue with [Running the MCP server from Pi](08_bonus_pi_mcp.md). To search the web from the command line, skip to [Searching and scraping the web from the CLI](09_bonus_web_search.md). To run the harness, skip to [Chapter 6](../ch06/README.md).

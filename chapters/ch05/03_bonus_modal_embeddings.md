@@ -2,7 +2,7 @@
 
 Bonus guide for serving an open-weight embedding model on Modal instead of using Voyage AI, from Chapter 5, section `5.2.3` of the book. For your first run, we still recommend Voyage AI, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
-[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model).
+[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model). To call a hosted model instead, with no GPU to deploy, see [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md).
 
 ## 1. Set up Modal
 
@@ -174,4 +174,4 @@ When Modal supports a model, it picks the GPU and the serving engine for you. Ot
 
 ## Next steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](06_running_mcp_server.md).
+To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](07_running_mcp_server.md).

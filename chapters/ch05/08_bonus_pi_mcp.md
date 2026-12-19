@@ -1,6 +1,6 @@
 # Running the MCP server from Pi
 
-Bonus guide for Chapter 5 on using the memory from [Pi](https://pi.dev), an open-source harness. It assumes the local MCP server works, as shown in [Running the MCP server](06_running_mcp_server.md).
+Bonus guide for Chapter 5 on using the memory from [Pi](https://pi.dev), an open-source harness. It assumes the local MCP server works, as shown in [Running the MCP server](07_running_mcp_server.md).
 
 ## 1. Install Pi
 
@@ -38,8 +38,8 @@ Pi loads the same skill as Claude Code, but you call it with `/skill:tree-memory
 
 Expected outcome: an answer with citations and a list of references.
 
-The other prompts from [Running the MCP server](06_running_mcp_server.md#3-use-the-memory) work the same way.
+The other prompts from [Running the MCP server](07_running_mcp_server.md#3-use-the-memory) work the same way.
 
 ## Next steps
 
-To search the web from the command line, continue with [Searching and scraping the web from the CLI](08_bonus_web_search.md). To run the harness, skip to [Chapter 6](../ch06/README.md).
+To search the web from the command line, continue with [Searching and scraping the web from the CLI](09_bonus_web_search.md). To run the harness, skip to [Chapter 6](../ch06/README.md).
