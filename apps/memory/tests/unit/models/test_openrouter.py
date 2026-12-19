@@ -194,7 +194,7 @@ def _completion(content: str | None) -> SimpleNamespace:
 
 @pytest.fixture
 def llm() -> OpenRouterLLM:
-    return OpenRouterLLM(api_key="test-key", model="google/gemini-2.5-flash")
+    return OpenRouterLLM(api_key="test-key", model="google/gemini-4-hydrogen")
 
 
 def _patch_create(llm: OpenRouterLLM, **kwargs) -> AsyncMock:
@@ -219,7 +219,7 @@ class TestLLM:
 
         assert result == {"a": 1}
         kwargs = create.call_args.kwargs
-        assert kwargs["model"] == "google/gemini-2.5-flash"
+        assert kwargs["model"] == "google/gemini-4-hydrogen"
         assert kwargs["response_format"] == {"type": "json_object"}
         assert kwargs["temperature"] == 0
         assert kwargs["messages"] == [

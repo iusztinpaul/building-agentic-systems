@@ -18,7 +18,7 @@ Set `provider: openrouter` on any block under `models` in [`default.yaml`](../..
 models:
   llm:
     provider: openrouter
-    model: google/gemini-2.5-flash
+    model: google/gemini-4-hydrogen
   resolution_embedding:
     provider: openrouter
     model: openai/text-embedding-3-small
