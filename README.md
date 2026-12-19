@@ -110,7 +110,7 @@ The embedding model is the only paid API the memory pipeline calls at scale. The
 | :-- | :-- | :-- |
 | Voyage, no payment method | 200M tokens per model, at 3 requests and 10K tokens per minute | Full backfill in ~5 hours. Set `embedding_rpm: 3` |
 | Voyage, payment method added (Tier 1) | The same 200M tokens, at 2,000 requests and 8M tokens per minute | Full backfill in ~10 minutes, still free. The default `embedding_rpm: 2000` |
-| [Modal](chapters/ch05/03_bonus_modal_embeddings.md) | $30 of compute every month, automatically | Per hour a model runs: `voyage-4-nano` and Qwen3 Embedding 0.6B on an A10G, $0.99 (~30 hours free), Qwen3 Embedding 8B on an H100, $4.29 (~7 hours free). CPU and memory add 20–35% |
+| [Modal](chapters/ch05/03_bonus_modal_embeddings.md) | $30 of compute every month, automatically | Per hour a model runs: `voyage-4-nano` and Qwen3 Embedding 0.6B on an A10G, $0.99 (~30 hours free), Qwen3 Embedding 8B on an H100, $4.29 (~7 hours free) |
 | [OpenRouter](chapters/ch05/04_bonus_openrouter_embeddings.md) | None for the models we use. Only `:free` variants, such as `nvidia/nemotron-3.5-embed-8b:free`, at 20 requests per minute and 50 per day | Full backfill costs ~$0.03 with `qwen/qwen3-embedding-8b` ($0.01 per 1M tokens) and ~$0.18 with `mongodb/voyage-4` ($0.06 per 1M tokens) |
 
 To set up your key and its rate limit, see [Setting up the memory pipeline](chapters/ch05/01_setup_memory_pipeline.md).
