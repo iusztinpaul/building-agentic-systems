@@ -2,7 +2,7 @@
 
 Bonus guide for serving an open-weight embedding model on Modal instead of using Voyage AI, from Chapter 5, section `5.2.3` of the book. For your first run, we still recommend Voyage AI, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
-[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model). To call a hosted model instead, with no GPU to deploy, see [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md).
+[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model).
 
 ## 1. Set up Modal
 

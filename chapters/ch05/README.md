@@ -30,6 +30,9 @@ end, search the memory with a question of mine and show me the chunks that came 
 2. [Running the memory pipeline](02_running_memory_pipeline.md), section 5.2
 3. Bonus: [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), section 5.2.3 (optional)
 4. Bonus: [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md), section 5.2.3 (optional)
+
+   Guides 3 and 4 are two independent ways to swap Voyage for another embedding model: serve an open-weight model yourself on Modal, or call a hosted one through OpenRouter. Follow either one, or both to compare them.
+
 5. Optional: [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md), section 5.2.5
 6. Optional: [Deploying the MCP server](06_optional_deploying_mcp.md), section 5.4.4
 7. [Running the MCP server](07_running_mcp_server.md), section 5.5.1
