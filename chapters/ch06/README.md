@@ -10,15 +10,6 @@ PROMPT="what do I have on AI agents in memory?" make harness-run
 make harness-dev
 ```
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
-
-```text
-Guide me through Chapter 6 of the book "Agent Engineering".
-Read docs/agents/guiding-readers.md, then follow it through chapters/ch06/README.md.
-```
-
 ## Guides
 
 1. [Running the harness](01_running_the_harness.md)

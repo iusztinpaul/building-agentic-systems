@@ -11,17 +11,6 @@ make memory-check-db
 
 Expected outcome: the run ends with `Done. Flow completed successfully.`, and the last command prints `tree.documents: 214 docs`. [Running the data pipeline](01_running_data_pipeline.md) goes through it step by step.
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
-
-```text
-Guide me through Chapter 2 of the book "Agent Engineering".
-Read docs/agents/guiding-readers.md, then follow it through chapters/ch02/README.md. At the
-end, show me a few of the ingested documents in MongoDB and point me to the code under Code
-that produced them.
-```
-
 ## Guides
 
 1. [Running the data pipeline](01_running_data_pipeline.md), section 2.2

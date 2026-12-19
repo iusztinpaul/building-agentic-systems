@@ -12,15 +12,6 @@ make memory-reset-mode CONFIRM=yes
 make memory-run-memory-pipeline
 ```
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
-
-```text
-Guide me through Chapter 9 of the book "Agent Engineering".
-Read docs/agents/guiding-readers.md, then follow it through chapters/ch09/README.md.
-```
-
 ## Guides
 
 1. [Switching memory modes](01_switching_memory_modes.md)
