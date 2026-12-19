@@ -4,7 +4,8 @@
       "command": "bash",
       "args": [
         "scripts/mcp_tree_memory.sh"
-      ]
+      ],
+      "exposure": "direct"
     }
   }
 }

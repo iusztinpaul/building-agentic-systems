@@ -122,7 +122,7 @@ To go back to the local server, run `make env-local`, then reconnect `tree-memor
 With `make env-prod` active, run the prompts from [step 3](#3-use-the-memory). They behave the same, except:
 
 - The ingestions run on Prefect Cloud. A source already in the memory comes back as a duplicate, and runs nothing.
-- The pictures come as a download link that expires after about 5 minutes. Claude Code saves it as an HTML file you can open in your browser, while Pi may answer with the link only. To keep the links for longer, set `TREE_MCP__GRAPH_FILE_TTL_SECONDS` (default `300`) in FastMCP Gateway and redeploy.
+- The pictures come as a download link that expires after about 5 minutes. Claude Code and Pi save it as an HTML file you can open in your browser. To keep the links for longer, set `TREE_MCP__GRAPH_FILE_TTL_SECONDS` (default `300`) in FastMCP Gateway and redeploy.
 - If the embedding map answers that no chunk has a 2D embedding, run `make memory-run-clustering-pipeline` on `make env-prod`.
 
 Every prompt adds at least one `tools/call` row to the **Logs** tab from FastMCP Gateway. Click on a failed one to see its error:
