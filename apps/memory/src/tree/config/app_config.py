@@ -36,7 +36,7 @@ class LLMConfig(BaseModel):
 
     ``provider: gemini | openrouter | modal``, switched in YAML exactly like
     the two embedding blocks; Gemini stays the default. Under ``openrouter``,
-    ``model`` is an OpenRouter id such as ``google/gemini-4-hydrogen``. Under ``modal``, ``model`` is a
+    ``model`` is an OpenRouter id such as ``google/gemini-helium``. Under ``modal``, ``model`` is a
     **Modal catalog** ``repo_id`` from ``modal.llm_models`` (deploy it first
     with ``make memory-deploy-model MODEL=<repo_id>``) — an id that is unknown,
     or that names an embedding entry, fails at construction before any GPU

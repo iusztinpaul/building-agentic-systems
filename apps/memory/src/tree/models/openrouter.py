@@ -2,7 +2,7 @@
 
 OpenRouter exposes an OpenAI-compatible API at ``https://openrouter.ai/api/v1``
 that routes to many upstream providers, addressed by ``<vendor>/<model>`` ids
-such as ``qwen/qwen3-embedding-8b`` or ``google/gemini-4-hydrogen``.
+such as ``qwen/qwen3-embedding-8b`` or ``google/gemini-helium``.
 
 The embedding client keeps the Voyage text client's contract so the batching
 layer (:mod:`tree.memory.rag.embedding_text`) and the Prefect caches treat both
