@@ -189,7 +189,7 @@ opaque). We never draw or run it.
   + `dream-consolidation-all-users`, with the Coordinators AND indexing demoted to inline subflows.
   **No slot is spare** (in `rag` mode dream is deactivated, so 4 register). Raising concurrency = paid plan.
 - Per-run **cold start = clone + `pip install` every container** — real latency; keep the
-  install slim (heavy `sentence-transformers`/`modal` backends live in the opt-in `local-models`
+  install slim (the `modal` SDK lives in the opt-in `modal`
   extra, *not* pulled).
 - Runs on Prefect's infra → Atlas must allow its egress IPs (we allow `0.0.0.0/0`).
 
@@ -279,13 +279,13 @@ wins:
 - **`serve(limit=6)`** (`runner_global_limit`) — admission cap on the LOCAL runner only.
 - **Pool / per-worker limits** — the flow-axis cap in Hybrid; in Managed it's the pool
   concurrency limit (plan-bounded), no `--limit`.
-- **`voyage-embeddings` global concurrency limit** — the one **machine-count-invariant** layer:
-  a server-side GCL (`limit = voyage_rpm = 3`, `slot_decay = rpm/60`) that caps Voyage embedding
-  POSTs across *every* run/container/topology at once. `strict=False` → no-ops when absent
-  (dev/tests). Created/updated from `voyage_rpm` by `make memory-deploy-prefect-setup-up`.
+- **`embedding-requests` global concurrency limit** — the one **machine-count-invariant** layer:
+  a server-side GCL (`limit = embedding_rpm = 2000`, 3 on a free Voyage key, `slot_decay = rpm/60`) that caps embedding
+  POSTs of every provider across *every* run/container/topology at once. `strict=False` → no-ops when absent
+  (dev/tests). Created/updated from `embedding_rpm` by `make memory-deploy-prefect-setup-up`.
   See ADR-002. Fail-open (ADR-013 §5, task 178): if the
-  limiter can't be reached or doesn't reply within `voyage_slot_acquire_timeout_seconds`, the POST
-  proceeds with one WARNING — Voyage's own 429 backoff remains the quota guard.
+  limiter can't be reached or doesn't reply within `embedding_slot_acquire_timeout_seconds`, the POST
+  proceeds with one WARNING — each client's own 429 backoff remains the quota guard.
 
 Only the GCL protects the shared API regardless of how many workers/containers exist — pool and
 worker limits scale *with* hardware and can't, alone, keep us under a vendor rate ceiling.
@@ -341,7 +341,7 @@ batch loads). A single worker container is internally parallel regardless of the
 only controls how many such containers run side by side. Effective throughput = (containers in
 parallel) × (in-container task concurrency).
 
-> Data-pipeline scope: the `voyage-embeddings` GCL does **not** gate this — that throttles
+> Data-pipeline scope: the `embedding-requests` GCL does **not** gate this — that throttles
 > embeddings in extraction/indexing. The data pipeline's real external throttle is the source
 > scrapers (Bright Data, transcript fetch), not a Prefect limit; flow-level parallelism here is
 > purely the pool/plan cap.

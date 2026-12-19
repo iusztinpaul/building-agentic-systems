@@ -1,6 +1,6 @@
 # Running the memory pipeline
 
-The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
+The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md). For how long each run takes on your key, see [Costs](../../README.md#costs).
 
 > **Note:** Duplicates are not ingested again. If you already ran the light run or the full backfill, the pipeline skips what is already in and processes only the rest. Thus, if you ran the Chapter 3 backfill but not the memory pipeline, the first run embeds all of its ~10,000 documents, which takes about 10 minutes on Tier 1.
 
@@ -140,4 +140,4 @@ The score only orders the results. Even the best match scores around `0.03`. If 
 
 ## Next steps
 
-To host your own embedding model, continue with [Deploying embedding models on Modal](03_bonus_modal_embeddings.md). To run the pipeline in the cloud, skip to [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](06_running_mcp_server.md).
+To host your own embedding model, continue with [Deploying embedding models on Modal](03_bonus_modal_embeddings.md). To run the pipeline in the cloud, skip to [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](07_running_mcp_server.md).

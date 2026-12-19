@@ -21,8 +21,8 @@ else
   [ -f .env ] || cp .env.example .env
 fi
 
-# Python 3.14 + memory deps (incl. sentence-transformers / modal, as in CI).
-(cd apps/memory && uv sync --extra local-models)
+# Python 3.14 + memory deps (incl. the modal extra, as in CI).
+(cd apps/memory && uv sync --extra modal)
 
 # Harness deps.
 (cd apps/harness && bun install --frozen-lockfile)

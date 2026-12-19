@@ -34,8 +34,9 @@ _DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("default.yaml")
 class LLMConfig(BaseModel):
     """Which LLM every ``generate_json`` call goes to (ADR-009 §10).
 
-    ``provider: gemini | modal``, switched in YAML exactly like the two
-    embedding blocks; Gemini stays the default. Under ``modal``, ``model`` is a
+    ``provider: gemini | openrouter | modal``, switched in YAML exactly like
+    the two embedding blocks; Gemini stays the default. Under ``openrouter``,
+    ``model`` is an OpenRouter id such as ``google/gemini-helium``. Under ``modal``, ``model`` is a
     **Modal catalog** ``repo_id`` from ``modal.llm_models`` (deploy it first
     with ``make memory-deploy-model MODEL=<repo_id>``) — an id that is unknown,
     or that names an embedding entry, fails at construction before any GPU
@@ -247,30 +248,29 @@ class DreamConfig(BaseModel):
 
 
 class ConcurrencyConfig(BaseModel):
-    """Pipeline-parallelism + Voyage rate-limiting knobs (ADR-002).
+    """Pipeline-parallelism + embedding rate-limiting knobs (ADR-002).
 
     These govern how aggressively the memory pipeline runs concurrently and
-    how the shared free-tier Voyage embedding key is throttled across separate
-    flow runs:
+    how embedding requests are throttled across separate flow runs, whatever
+    the provider (Voyage, Modal, OpenRouter):
 
-    * ``voyage_rpm`` — requests/minute the shared free-tier Voyage key allows.
-      Drives the server-side ``voyage-embeddings`` Prefect global concurrency
-      limit (limit = ``voyage_rpm``, slot-decay-per-second = ``voyage_rpm / 60``),
-      created/updated by ``make memory-deploy-prefect-setup-up``. Fail-open: an
+    * ``embedding_rpm`` — embedding requests/minute across every run. Drives
+      the server-side ``embedding-requests`` Prefect global concurrency limit
+      (limit = ``embedding_rpm``, slot-decay-per-second = ``embedding_rpm / 60``),
+      created/updated by ``make memory-deploy-prefect-setup-up``. Good: 2000 for
+      a paid Voyage key, 3 for a Voyage free-tier key. Fail-open: an
       unreachable limiter warns and the call proceeds (task 178).
-    * ``runner_global_limit`` — admission control for ``serve(limit=...)``;
-      kept close to ``voyage_rpm`` so we don't admit far more runs than the
-      embed budget can feed.
-    * ``voyage_slot_acquire_timeout_seconds`` — wall-clock bound on one
-      ``voyage-embeddings`` slot acquire (task 178). A limiter that never
+    * ``runner_global_limit`` — admission control for ``serve(limit=...)``.
+    * ``embedding_slot_acquire_timeout_seconds`` — wall-clock bound on one
+      ``embedding-requests`` slot acquire (task 178). A limiter that never
       replies fails open after this instead of Prefect's ~6-8 min retry budget.
       Also caps a legitimate throttling wait, so keep it above the worst
-      contention wait (``runner_global_limit x 60 / voyage_rpm``).
+      contention wait (``runner_global_limit x 60 / embedding_rpm``).
     """
 
-    voyage_rpm: int = 3
+    embedding_rpm: int = 2000
     runner_global_limit: int = 4
-    voyage_slot_acquire_timeout_seconds: float = 120.0
+    embedding_slot_acquire_timeout_seconds: float = 120.0
 
 
 class DataConfig(BaseModel):

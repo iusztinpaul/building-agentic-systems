@@ -22,7 +22,7 @@ dependencies = [
     "pyyaml>=6.0",
     "openai>=1.0",
     # Imported at module level by `tree.models.voyage_embedding` (the DEFAULT
-    # embedding path), so it is a base dependency, not a `local-models` one —
+    # embedding path), so it is a base dependency, not an extra —
     # it only ever arrived transitively, via the Prefect/Opik stack.
     "aiohttp>=3.10",
     "datasets>=3.0",
@@ -46,24 +46,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local/open-source embedding backends (PyTorch-heavy). NOT needed by the cloud
-# pipelines, which embed via the Voyage API and reason via Gemini — so they live
-# in an opt-in extra to keep the Prefect Managed per-run install (a `pip install`
-# of this package from the cloned repo) slim. Install locally with
-# `uv sync --extra local-models` when you need SentenceTransformer/Modal models.
-local-models = [
-    "sentence-transformers>=4.0",
-    "torch>=2.10",
+# The Modal SDK, needed only to deploy and serve self-hosted models on Modal.
+# The cloud pipelines embed via Voyage and reason via Gemini, so it stays out of
+# the slim Prefect Managed per-run `pip install`. Install with `uv sync --extra modal`.
+modal = [
     "modal[api-proxy-support]>=1.5.5",
 ]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[tool.uv.sources]
-torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tree"]

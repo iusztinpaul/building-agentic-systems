@@ -825,7 +825,7 @@ class TestAddEntityRoutesThroughChokepoint:
 
     ``add_entity`` must NOT call ``embedding_model.embed(...)`` directly — it
     routes through ``_embed_chunk_resilient`` for the Voyage-400 bisect-and-skip
-    resilience. The shared ``voyage-embeddings`` rate limit lives at the real
+    resilience. The shared ``embedding-requests`` rate limit lives at the real
     network POST inside the Voyage clients, NOT in this path. Routing must
     preserve the previous degrade semantics.
     """
@@ -952,7 +952,7 @@ class TestCachedDedupAcquiresNoRateLimitSlot:
     ``_CachedSingleEmbedding`` into ``add_entity`` so the per-entity dedup embed
     reuses a pre-computed vector with ZERO network I/O.
 
-    A cache HIT must therefore acquire NO ``voyage-embeddings`` slot — gating it
+    A cache HIT must therefore acquire NO ``embedding-requests`` slot — gating it
     serialized ~40 zero-POST lookups behind the 3-RPM throttle and timed out
     extraction. A cache MISS (a real Voyage client) DOES acquire a slot. The
     ``rate_limit`` symbol lives only in ``tree.models.throttle`` (the one helper
@@ -1020,7 +1020,7 @@ class TestCachedDedupAcquiresNoRateLimitSlot:
 
         # Assert — the real POST acquired exactly one slot, with documented args.
         rate_limit.assert_awaited_once_with(
-            "voyage-embeddings", occupy=1, timeout_seconds=ANY, strict=False
+            "embedding-requests", occupy=1, timeout_seconds=ANY, strict=False
         )
 
 

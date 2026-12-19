@@ -116,7 +116,7 @@ class TestGetCatalogEntry:
         message = str(excinfo.value)
         assert "Unknown Modal model 'BAAI/bge-m3'" in message
         assert (
-            f"Modal catalog ids — embeddings: {_QWEN}, {_VOYAGE}; "
+            f"Modal catalog ids — embeddings: {_QWEN}, Qwen/Qwen3-Embedding-8B, {_VOYAGE}; "
             f"llms: {_LFM}, {_QWEN_LLM}." in message
         )
         assert "modal.embedding_models or modal.llm_models" in message
@@ -1158,7 +1158,7 @@ class TestTruncateEmbedding:
 def test_catalog_does_not_import_modal() -> None:
     """The helpers are pure config: importing them must NOT pull in the
     ``modal`` SDK, so the MCP boot path and the unit suite never pay for it
-    (and the module stays importable without the ``local-models`` extra)."""
+    (and the module stays importable without the ``modal`` extra)."""
 
     result = subprocess.run(
         [

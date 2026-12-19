@@ -1,8 +1,8 @@
 # Deploying the MCP server
 
-> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](06_running_mcp_server.md).
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](07_running_mcp_server.md).
 
-The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes you ran the memory pipeline in the cloud, as shown in [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md).
+The guide for deploying the Tree MCP server to FastMCP Gateway (formerly Prefect Horizon), from Chapter 5, section `5.4.4` of the book. It assumes you ran the memory pipeline in the cloud, as shown in [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md).
 
 ## Deploying the server
 
@@ -55,8 +55,8 @@ This also makes them the current user. Switch back with `make memory-set-current
 
 Delete the server from FastMCP Gateway, within its **Settings** tab.
 
-To tear down everything else too, continue in reverse order with the [memory pipeline](04_optional_deploying_memory.md#teardown), the [data pipeline](../ch03/03_optional_deploying_prefect.md#teardown), and the [MongoDB Atlas cluster](../ch03/02_optional_deploying_mongodb.md#teardown).
+To tear down everything else too, continue in reverse order with the [memory pipeline](05_optional_deploying_memory.md#teardown), the [data pipeline](../ch03/03_optional_deploying_prefect.md#teardown), and the [MongoDB Atlas cluster](../ch03/02_optional_deploying_mongodb.md#teardown).
 
 ## Next steps
 
-To connect Claude Code and Pi to your deployed server, continue with [Running the MCP server](06_running_mcp_server.md#4-optional-connect-to-your-deployed-server).
+To connect Claude Code and Pi to your deployed server, continue with [Running the MCP server](07_running_mcp_server.md#4-optional-connect-to-your-deployed-server).

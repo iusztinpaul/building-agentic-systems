@@ -91,7 +91,7 @@ Expected output:
 Saved Secret block tree-github-pat (GitHub PAT)
 Seeded 14 runtime config store(s).
 Created prefect:managed work pool 'tree-managed'.
-Upserted limit 'voyage-embeddings' (2000 RPM).
+Upserted limit 'embedding-requests' (2000 RPM).
 Deploying the code of https://github.com/<your-username>/building-agentic-systems.git @ main
 Deployed data-etl-worker to tree-managed
 Deployed online-pipeline to tree-managed
@@ -111,7 +111,7 @@ Expected output:
 
 ```text
 work pool: tree-managed type=prefect:managed status=WorkPoolStatus.READY
-limit: voyage-embeddings limit=2000 decay=33.333333333333336/s active=True
+limit: embedding-requests limit=2000 decay=33.333333333333336/s active=True
   data-etl-worker/data-etl-worker: work_pool=tree-managed ref=branch:main
   online-pipeline/online-pipeline: work_pool=tree-managed ref=branch:main
   offline-pipeline/offline-pipeline: work_pool=tree-managed ref=branch:main

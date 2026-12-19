@@ -34,26 +34,29 @@ Expected outcome: `docker ps` lists the four `tree-*` containers again.
 
 ## 2. Match the rate limit to your key
 
-| | Requests/minute | Tokens/minute | Time for the full backfill |
-| :-- | --: | --: | :-- |
-| No payment method | 3 | 10K | ~5 hours |
-| Tier 1 (payment method added) | 2,000 | 8M | ~10 minutes |
+The limits of your Voyage key decide how fast the pipeline runs. See [Costs](../../README.md#costs) for the numbers.
 
 **On Tier 1**, there is nothing to change, so you can skip to the [next guide](02_running_memory_pipeline.md).
 
 **On a free key**, create the limit on your local Prefect server, so the pipelines stay under it:
 
 ```bash
-PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl create voyage-embeddings --limit 3 --slot-decay-per-second 0.05
+PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl create embedding-requests --limit 3 --slot-decay-per-second 0.05
 ```
 
 Expected output:
 
 ```text
-Created global concurrency limit with name 'voyage-embeddings' and ID '0fb8d561-...'.
+Created global concurrency limit with name 'embedding-requests' and ID '0fb8d561-...'.
 ```
 
-In the cloud, `make memory-deploy-prefect-setup-up` creates the limit from `voyage_rpm` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), which ships with the Tier 1 value. On a free key, set it to `3` before you deploy.
+In the cloud, `make memory-deploy-prefect-setup-up` creates the limit from `embedding_rpm` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), which ships with the Tier 1 value. On a free key, set it to `3` before you deploy.
+
+The limit throttles every embedding provider, so the same `embedding-requests` name also covers [Modal](03_bonus_modal_embeddings.md) and [OpenRouter](04_bonus_openrouter_embeddings.md). If you created a `voyage-embeddings` limit with an earlier version of this guide, delete it; in the cloud, `make memory-deploy-prefect-setup-up` deletes it for you:
+
+```bash
+PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl delete voyage-embeddings
+```
 
 ## 3. Recommended: add a payment method
 
@@ -62,16 +65,16 @@ Add a payment method to your Atlas organization's billing to move your key to Ti
 If you created the free limit before, update it:
 
 ```bash
-PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl update voyage-embeddings --limit 2000 --slot-decay-per-second 33.33
+PREFECT_API_URL=http://127.0.0.1:4200/api uv --directory apps/memory run prefect gcl update embedding-requests --limit 2000 --slot-decay-per-second 33.33
 ```
 
 Expected output:
 
 ```text
-Updated global concurrency limit with name 'voyage-embeddings'.
+Updated global concurrency limit with name 'embedding-requests'.
 ```
 
-In the cloud, set `voyage_rpm` back to `2000` and run `make memory-deploy-prefect-setup-up` again.
+In the cloud, set `embedding_rpm` back to `2000` and run `make memory-deploy-prefect-setup-up` again.
 
 If you prefer not to add a payment method, you can also [host your own embedding model on Modal](03_bonus_modal_embeddings.md).
 

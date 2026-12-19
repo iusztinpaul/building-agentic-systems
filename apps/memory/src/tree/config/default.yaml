@@ -52,6 +52,20 @@ models:
   # Serve the LLM yourself instead; deploy it first:
   # make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M
   # llm: {provider: modal, model: LiquidAI/LFM2.5-350M}
+  # Or route it through OpenRouter (needs OPENROUTER_API_KEY):
+  # llm: {provider: openrouter, model: google/gemini-helium}
+  # The same embedding models on every provider that serves them, so you can
+  # compare them; keep dimensions at 1024 to match the vector index:
+  #   voyage-4:             voyage -> voyage-4, openrouter -> mongodb/voyage-4
+  #   voyage-4-nano:        modal -> voyageai/voyage-4-nano
+  #   Qwen3-Embedding-0.6B: modal -> Qwen/Qwen3-Embedding-0.6B
+  #   Qwen3-Embedding-8B:   modal -> Qwen/Qwen3-Embedding-8B, openrouter -> qwen/qwen3-embedding-8b
+  # search_embedding: {provider: voyage, model: voyage-4, dimensions: 1024}
+  # search_embedding: {provider: openrouter, model: mongodb/voyage-4, dimensions: 1024}
+  # search_embedding: {provider: modal, model: voyageai/voyage-4-nano, dimensions: 1024}
+  # search_embedding: {provider: modal, model: Qwen/Qwen3-Embedding-0.6B, dimensions: 1024}
+  # search_embedding: {provider: modal, model: Qwen/Qwen3-Embedding-8B, dimensions: 1024}
+  # search_embedding: {provider: openrouter, model: qwen/qwen3-embedding-8b, dimensions: 1024}
   llm:
     provider: gemini
     model: gemini-helium
@@ -77,7 +91,7 @@ models:
 extraction:
   # Across runs: worker runs per user (min(num_shards, pending docs)).
   # Read by the process that RUNS the flow, so a change needs a `make memory-serve-workflows` restart (local) or a push
-  # (Prefect Managed). Every shard still waits on the voyage-embeddings limit.
+  # (Prefect Managed). Every shard still waits on the embedding-requests limit.
   num_shards: 4
   # Within ONE worker run (a shard, or the online pipeline's single doc):
   llm_concurrency: 5 # parallel LLM calls over one document's parent chunks
@@ -167,30 +181,30 @@ dream:
   # incremental delta (cost: bounded LLM calls per partition).
   enable_supersession_judge: false
 
-# Pipeline-parallelism + Voyage rate-limiting
+# Pipeline-parallelism + embedding rate-limiting
 concurrency:
-  # Voyage key limits for voyage-4, Tier 1 (unlocked by adding a payment
-  # method; https://docs.voyageai.com/docs/rate-limits). Without a payment
-  # method Voyage caps the key at 3 RPM / 10K TPM, so on a no-credit-card key
-  # swap in the commented value — the Tier 1 number would only buy 429s
-  # (the TPM side is held by models.embedding_batch.max_total_tokens):
-  # voyage_rpm: 3
-  #
-  # Requests/minute. Drives the server-side `voyage-embeddings` Prefect global
-  # concurrency limit (limit = voyage_rpm, slot-decay-per-second =
-  # voyage_rpm / 60), which `make memory-deploy-prefect-setup-up`
+  # Embedding requests/minute across every run, whatever the provider (Voyage,
+  # Modal, OpenRouter). Drives the server-side `embedding-requests` Prefect
+  # global concurrency limit (limit = embedding_rpm, slot-decay-per-second =
+  # embedding_rpm / 60), which `make memory-deploy-prefect-setup-up`
   # creates/updates — re-run it after changing this, no code change needed.
+  # 2000 matches Voyage Tier 1 (https://docs.voyageai.com/docs/rate-limits).
+  # Free-tier mode: a Voyage key without a payment method is capped at
+  # 3 RPM / 10K TPM, so swap in the commented value (the TPM side is held by
+  # models.embedding_batch.max_total_tokens):
+  # embedding_rpm: 3
+  #
   # Fail-open: an unreachable limiter warns and the call proceeds (task 178);
-  # Voyage's own 429 backoff remains the quota guard.
-  voyage_rpm: 2000
+  # each client's own 429 backoff remains the quota guard.
+  embedding_rpm: 2000
   # Prefect runner global concurrency limit
   runner_global_limit: 6
-  # Wall-clock bound (s) on one `voyage-embeddings` slot acquire (task 178). A
+  # Wall-clock bound (s) on one `embedding-requests` slot acquire (task 178). A
   # limiter that accepts but never replies fails open after this instead of
   # Prefect's ~6-8 min retry budget. It also caps a LEGITIMATE throttling wait,
-  # so keep it above runner_global_limit x one slot's decay (60 / voyage_rpm):
+  # so keep it above runner_global_limit x one slot's decay (60 / embedding_rpm):
   # 6 x 0.03 s at 2000 RPM, 6 x 20 s = 120 s at the free-tier 3 RPM.
-  voyage_slot_acquire_timeout_seconds: 120
+  embedding_slot_acquire_timeout_seconds: 120
 
 # Data-pipeline batching, shared by every platform's ETL.
 data:
@@ -250,6 +264,12 @@ modal:
       # MUST stay double-quoted: single quotes would make \n a literal backslash-n.
       query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
       document_prompt: "" # Qwen3 instructs the query side only
+    - repo_id: Qwen/Qwen3-Embedding-8B
+      revision: 1d8ad4ca9b3dd8059ad90a75d4983776a23d44af # HF sha of `main`, 2026-12-19
+      native_dimensions: 4096
+      matryoshka_dimensions: [1024] # the client truncates to the 1024-d vector_index
+      query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+      document_prompt: ""
     # NOT in Modal's catalog, and its Hub card names no base model -> vLLM App,
     # which is also the only way to get the architecture override + MEAN
     # pooling a managed recipe cannot express.

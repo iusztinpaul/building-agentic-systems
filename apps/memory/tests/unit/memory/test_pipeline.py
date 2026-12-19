@@ -2983,18 +2983,18 @@ class TestWorkerPrewarm:
         assert warmed == [("LLM", "RESOLUTION-EMBEDDING", "SEARCH-EMBEDDING")]
 
     @pytest.mark.parametrize("mode", ["rag", "graphrag"])
-    async def test_worker_seam_builds_nothing_for_sentence_transformers(
+    async def test_worker_seam_builds_nothing_for_non_modal_providers(
         self, mocker, monkeypatch, test_database, ingested_document, modal_seam, mode
     ) -> None:
-        """Story 1 (#149 QA, finding 2): a ``sentence-transformers`` run must not
-        load torch weights for a model that has nothing to warm — in EITHER
-        mode, and even when every document is already in the embed cache."""
+        """Story 1 (#149 QA, finding 2): a run must not build a model that has
+        nothing to warm — in EITHER mode, and even when every document is
+        already in the embed cache."""
 
         user, document = ingested_document
         modal_seam.providers(
             llm="gemini",
-            resolution="sentence-transformers",
-            search="sentence-transformers",
+            resolution="openrouter",
+            search="openrouter",
         )
         trace, warmed = _install_prewarm_tripwire(mocker)
 

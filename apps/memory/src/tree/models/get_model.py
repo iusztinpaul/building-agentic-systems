@@ -8,17 +8,14 @@ from tree.config.settings import settings
 from tree.models.base import BaseLLM, BaseEmbeddingModel
 from tree.models.fake_model import MockEmbeddingModel
 from tree.models.gemini import GeminiEmbeddingModel, GeminiLLM
+from tree.models.openrouter import OpenRouterEmbeddingModel, OpenRouterLLM
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
 from tree.models.voyage_multimodal_embedding import VoyageMultimodalEmbeddingModel
 
-# NOTE: ``sentence_transformers`` (→ transformers/torch/sklearn, ~7s import) and
-# the two Modal clients (``modal_embedding`` / ``modal_llm``) are imported
+# NOTE: the two Modal clients (``modal_embedding`` / ``modal_llm``) are imported
 # LAZILY inside their dispatch branches below, never at module level. The cloud
 # MCP server runs ``voyage``/``gemini`` and must bind its port within Horizon's
-# 60s readiness window; dragging torch into every boot blew that budget on cold
-# serverless containers and the process was killed mid-import. Keeping these
-# provider imports inside their branches means the common boot path never pays
-# for them.
+# 60s readiness window, so the common boot path never pays for the Modal SDK.
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +26,11 @@ def get_llm(provider: str | None = None) -> BaseLLM:
     if provider == "gemini":
         return GeminiLLM(
             api_key=settings.google_api_key.get_secret_value(),
+            model=app_config.models.llm.model,
+        )
+    if provider == "openrouter":
+        return OpenRouterLLM(
+            api_key=settings.openrouter_api_key.get_secret_value(),
             model=app_config.models.llm.model,
         )
     if provider == "modal":
@@ -68,11 +70,9 @@ def _build_embedding_model(
             model=cfg.model,
             dimensions=cfg.dimensions,
         )
-    if provider == "sentence-transformers":
-        # Lazy import: pulls transformers/torch/sklearn (~7s). See module note.
-        from tree.models.sentence_transformer import SentenceTransformerEmbeddingModel
-
-        return SentenceTransformerEmbeddingModel(
+    if provider == "openrouter":
+        return OpenRouterEmbeddingModel(
+            api_key=settings.openrouter_api_key.get_secret_value(),
             model=cfg.model,
             dimensions=cfg.dimensions,
         )
@@ -212,10 +212,7 @@ def modal_backed_models(
     The caller-side gate in front of the **Pre-warm**: it reads
     ``app_config.models.<block>.provider`` BEFORE calling that block's factory,
     so a provider with nothing to warm is never CONSTRUCTED for the pre-warm's
-    sake. The seams used to build every block and throw the instance away;
-    under ``sentence-transformers`` that is a ``SentenceTransformer(...)`` —
-    a torch weight load, seconds plus memory — paid by every run, including a
-    fully cached one that would otherwise build no model at all (#149 QA).
+    sake, so a fully cached run builds no model at all (#149 QA).
 
     ``== "modal"`` IS the rule: the two Modal clients are the only models with
     an ``ensure_warm``, so no capability registry and no new config key. A
@@ -255,7 +252,7 @@ async def prewarm_models(*models: object) -> None:
     single GET answering 200.
 
     DUCK-TYPED on ``ensure_warm``, which only the two Modal clients have — for
-    Voyage, Gemini, sentence-transformers and the mock this is a no-op that
+    Voyage, Gemini, OpenRouter and the mock this is a no-op that
     awaits nothing, creates no task and logs nothing. DEDUPED on ``warm_key``
     (the Modal app name): the resolution and the search embedding may be the
     same app, and one boot serves both.

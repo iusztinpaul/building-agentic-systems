@@ -2024,10 +2024,9 @@ async def _run_extraction_worker_body(
     # a GPU) and BEFORE the first stage, so a cold start is paid ONCE here
     # instead of once per model instance the tasks build below — and a DEAD
     # server fails this run with zero documents attempted rather than counting
-    # as N failed documents. A no-op for Voyage / Gemini / sentence-transformers
-    # / mock, which have no ``ensure_warm`` — and ``modal_backed_models`` builds
-    # NOTHING for them (#149 QA: a ``sentence-transformers`` run used to pay a
-    # torch weight load here for a model the pre-warm then skipped). These
+    # as N failed documents. A no-op for Voyage / Gemini / OpenRouter / mock,
+    # which have no ``ensure_warm`` — and ``modal_backed_models`` builds
+    # NOTHING for them (#149 QA). These
     # instances are throw-aways: what the tasks inherit is the warm SERVER, not
     # the object. Plain awaited helper, never a Prefect task — a cached "warm"
     # is the "warm at t0" fallacy, and task retries would multiply the poller's

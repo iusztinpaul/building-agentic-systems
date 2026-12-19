@@ -61,10 +61,11 @@ both end-to-end pipelines, which carry BOTH identity tags). Start with
 `data` so nothing but ingestion is registered while you verify the cluster, then
 re-run with `memory`. A group-scoped `down` keeps the work pool.
 
-`up` also creates the `voyage-embeddings` Prefect global concurrency limit from
-`concurrency.voyage_rpm` (3 slots, refilled at 3/60 per second = 3 Voyage POSTs per
-minute across every run). After adding a Voyage payment method, raise `voyage_rpm`
-and re-run `up`; it updates the limit in place.
+`up` also creates the `embedding-requests` Prefect global concurrency limit from
+`concurrency.embedding_rpm` (2000 slots, refilled at 2000/60 per second = 2000
+embedding POSTs per minute across every run, whatever the provider), and deletes the
+legacy `voyage-embeddings` limit. On a free Voyage key, set `embedding_rpm: 3` and
+re-run `up`; it updates the limit in place.
 
 `up` is idempotent IaC (`deploy/prefect_pipelines_setup.py`); afterwards the CD
 workflow (`.github/workflows/cd.yml`) keeps the deployment specs in sync on

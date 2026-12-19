@@ -432,7 +432,7 @@ def test_router_does_not_import_modal_or_subprocess() -> None:
     ``subprocess`` is checked on the SOURCE — it is in every interpreter's
     ``sys.modules`` anyway, so only the import statement can be asserted on;
     ``modal`` is checked by IMPORTING the router in a fresh interpreter, which
-    also proves the module stays usable without the ``local-models`` extra.
+    also proves the module stays usable without the ``modal`` extra.
     """
 
     tree = ast.parse(Path(modal_router.__file__).read_text())

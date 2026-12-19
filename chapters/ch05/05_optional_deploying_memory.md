@@ -1,13 +1,13 @@
 # Deploying the memory pipeline to Prefect Cloud
 
-> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](06_running_mcp_server.md).
+> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](07_running_mcp_server.md).
 
 The guide for deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.5` of the book. It builds on [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as it uses the same script, work pool, and `.env.prod` file.
 
 ## Before you deploy
 
 - Set `VOYAGE_API_KEY` in `.env.prod`, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
-- On a free Voyage key, also set `voyage_rpm: 3` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml).
+- On a free Voyage key, also set `embedding_rpm: 3` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml).
 
 ## Deploying with `GROUPS`
 
@@ -87,4 +87,4 @@ make memory-deploy-prefect-setup-down GROUPS=memory
 
 ## Next steps
 
-To serve the memory from the cloud too, continue with [Deploying the MCP server](05_optional_deploying_mcp.md). To stay local, skip to [Running the MCP server](06_running_mcp_server.md).
+To serve the memory from the cloud too, continue with [Deploying the MCP server](06_optional_deploying_mcp.md). To stay local, skip to [Running the MCP server](07_running_mcp_server.md).

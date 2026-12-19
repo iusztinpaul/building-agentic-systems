@@ -392,7 +392,7 @@ class TestConcurrencyConfig:
     def test_concurrency_block_loaded_from_default_yaml(self, frozen_config_path):
         config = load_app_config(frozen_config_path)
 
-        assert config.concurrency.voyage_rpm == 3
+        assert config.concurrency.embedding_rpm == 3
         assert config.concurrency.runner_global_limit == 4
 
     def test_concurrency_defaults_when_absent(self, tmp_path):
@@ -402,16 +402,18 @@ class TestConcurrencyConfig:
         config = load_app_config(custom)
 
         assert config.concurrency == ConcurrencyConfig()
-        assert config.concurrency.voyage_rpm == 3
+        assert config.concurrency.embedding_rpm == 2000
         assert config.concurrency.runner_global_limit == 4
 
     def test_concurrency_block_loaded_from_custom_yaml(self, tmp_path):
         custom = tmp_path / "concurrency.yaml"
-        custom.write_text("concurrency:\n  voyage_rpm: 60\n  runner_global_limit: 8\n")
+        custom.write_text(
+            "concurrency:\n  embedding_rpm: 60\n  runner_global_limit: 8\n"
+        )
 
         config = load_app_config(custom)
 
-        assert config.concurrency.voyage_rpm == 60
+        assert config.concurrency.embedding_rpm == 60
         assert config.concurrency.runner_global_limit == 8
 
 
@@ -1278,7 +1280,7 @@ class TestModalCatalog:
     """
 
     def test_seed_entries(self) -> None:
-        """Four seeds, two per list, each carrying only facts about the model
+        """Five seeds, each carrying only facts about the model
         itself. Which of them becomes an endpoint is Modal's answer at deploy
         time, and appears nowhere in this file."""
 
@@ -1287,10 +1289,13 @@ class TestModalCatalog:
         embeddings = config.modal.embedding_models
         assert [e.repo_id for e in embeddings] == [
             "Qwen/Qwen3-Embedding-0.6B",
+            "Qwen/Qwen3-Embedding-8B",
             "voyageai/voyage-4-nano",
         ]
 
-        qwen, voyage = embeddings
+        qwen, qwen_8b, voyage = embeddings
+        assert qwen_8b.native_dimensions == 4096
+        assert qwen_8b.matryoshka_dimensions == [1024]
         assert qwen.kind == "embedding"
         # HF API sha for `main`, read 2026-09-19.
         assert qwen.revision == "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"

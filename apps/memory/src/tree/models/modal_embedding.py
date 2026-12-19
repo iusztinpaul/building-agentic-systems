@@ -33,10 +33,12 @@ of the ``AsyncOpenAI`` client — Modal documents the joined form as "the same
 scheme the OpenAI API uses" (docs/guide/webhook-proxy-auth, read 2026-09-19).
 """
 
+import asyncio
 import logging
 
 import openai
 from openai import AsyncOpenAI
+from openai.types import CreateEmbeddingResponse
 
 from tree.config.app_config import ModalEmbeddingModelConfig, app_config
 from tree.models.base import (
@@ -53,6 +55,7 @@ from tree.models.modal_catalog import (
 )
 from tree.models.modal_server import resolve_server_url, served_model_id
 from tree.models.modal_warmup import WarmGate, poll_health
+from tree.models.throttle import RATE_LIMIT_BACKOFF_SECONDS, acquire_embedding_slot
 from tree.observability import record_embedding_usage, track
 
 logger = logging.getLogger(__name__)
@@ -131,6 +134,7 @@ class ModalEmbeddingModel(BaseEmbeddingModel):
         model: str,
         dimensions: int | None = None,
         warmup_deadline_s: float | None = None,
+        rate_limit_backoff_seconds: tuple[float, ...] = RATE_LIMIT_BACKOFF_SECONDS,
     ) -> None:
         if not proxy_token:
             raise ModelError(
@@ -139,6 +143,7 @@ class ModalEmbeddingModel(BaseEmbeddingModel):
             )
 
         self._proxy_token = proxy_token
+        self._rate_limit_backoff_seconds = rate_limit_backoff_seconds
         self._entry = get_embedding_entry(model)
         self._dimensions = _effective_dimensions(self._entry, dimensions)
         # Read at CONSTRUCTION, like every other knob this client takes: one
@@ -292,55 +297,59 @@ class ModalEmbeddingModel(BaseEmbeddingModel):
 
         prompt = prompt_for(self._entry, input_type)
         inputs = [prompt + text for text in texts]
-        try:
-            # The lambda reads `_client` and `_served_model` at CALL time: a
-            # re-warm replaces both, and the retry must use the new ones.
-            response = await self._gate.call(
-                lambda: self._client.embeddings.create(  # type: ignore[union-attr]
-                    input=inputs,
-                    model=self._served_model,
-                    # Explicit: the SDK otherwise asks for base64, while the
-                    # shared smoke test (`modal_server._embed`) asks for float.
-                    # One wire contract on every Serving path, and no engine or
-                    # recipe has to implement base64 for us.
-                    encoding_format="float",
+        backoff_iter = iter(self._rate_limit_backoff_seconds)
+        while True:
+            try:
+                response = await self._gate.call(lambda: self._request(inputs))
+                break
+            except openai.RateLimitError as exc:
+                try:
+                    sleep_s = next(backoff_iter)
+                except StopIteration:
+                    raise ExtractionError(
+                        "Modal embeddings API error 429: rate-limit retries "
+                        f"exhausted ({exc})",
+                        status_code=429,
+                    ) from exc
+                logger.warning(
+                    "Modal 429 (rate limit); sleeping %.1fs before retry", sleep_s
                 )
-            )
-        except ModelError:
-            # Everything the gate raises — a bad token (ModelError), a spent
-            # deadline or a server still cold after one re-warm
-            # (ExtractionError, a subclass) — already says what to do. Wrapping
-            # it in "Embedding call failed" would re-type a configuration error
-            # as a retryable one.
-            raise
-        except openai.APITimeoutError as exc:
-            # The server is alive and slow. `status_code` stays None, which is
-            # what keeps `_embed_chunk_resilient` re-raising it: only a
-            # structured 400 is a poison input it skips and bisects around, and
-            # a slow server would otherwise cost the chunk its vectors.
-            raise ExtractionError(
-                "Modal embedding call timed out after "
-                f"{self._request_timeout_s:g}s (modal.request_timeout_s) — "
-                "raise TREE_MODAL__REQUEST_TIMEOUT_S",
-                status_code=None,
-            ) from exc
-        except UnicodeEncodeError as exc:
-            # A lone surrogate: the SDK cannot UTF-8-encode the body, so it
-            # fails client-side and nothing is sent. Voyage answers the same
-            # input with a 400, so it is the same content rejection — 400 is
-            # what lets `_embed_chunk_resilient` bisect around this one input.
-            raise ExtractionError(
-                f"Embedding call failed: {exc}", status_code=400
-            ) from exc
-        except openai.APIStatusError as exc:
-            # The status rides along so `_embed_chunk_resilient` can tell a
-            # content rejection (vLLM answers 400 for an input over
-            # `max_model_len`) from everything else, which it re-raises.
-            raise ExtractionError(
-                f"Embedding call failed: {exc}", status_code=exc.status_code
-            ) from exc
-        except Exception as exc:
-            raise ExtractionError(f"Embedding call failed: {exc}") from exc
+                await asyncio.sleep(sleep_s)
+            except ModelError:
+                # Everything the gate raises — a bad token (ModelError), a spent
+                # deadline or a server still cold after one re-warm
+                # (ExtractionError, a subclass) — already says what to do. Wrapping
+                # it in "Embedding call failed" would re-type a configuration error
+                # as a retryable one.
+                raise
+            except openai.APITimeoutError as exc:
+                # The server is alive and slow. `status_code` stays None, which is
+                # what keeps `_embed_chunk_resilient` re-raising it: only a
+                # structured 400 is a poison input it skips and bisects around, and
+                # a slow server would otherwise cost the chunk its vectors.
+                raise ExtractionError(
+                    "Modal embedding call timed out after "
+                    f"{self._request_timeout_s:g}s (modal.request_timeout_s) — "
+                    "raise TREE_MODAL__REQUEST_TIMEOUT_S",
+                    status_code=None,
+                ) from exc
+            except UnicodeEncodeError as exc:
+                # A lone surrogate: the SDK cannot UTF-8-encode the body, so it
+                # fails client-side and nothing is sent. Voyage answers the same
+                # input with a 400, so it is the same content rejection — 400 is
+                # what lets `_embed_chunk_resilient` bisect around this one input.
+                raise ExtractionError(
+                    f"Embedding call failed: {exc}", status_code=400
+                ) from exc
+            except openai.APIStatusError as exc:
+                # The status rides along so `_embed_chunk_resilient` can tell a
+                # content rejection (vLLM answers 400 for an input over
+                # `max_model_len`) from everything else, which it re-raises.
+                raise ExtractionError(
+                    f"Embedding call failed: {exc}", status_code=exc.status_code
+                ) from exc
+            except Exception as exc:
+                raise ExtractionError(f"Embedding call failed: {exc}") from exc
 
         _record_modal_usage(self._entry.repo_id, response)
         return self._checked_vectors(
@@ -352,6 +361,21 @@ class ModalEmbeddingModel(BaseEmbeddingModel):
                 len(texts),
                 provider=self._entry.repo_id,
             )
+        )
+
+    async def _request(self, inputs: list[str]) -> CreateEmbeddingResponse:
+        """One embeddings POST behind one ``embedding-requests`` slot.
+
+        Reads ``_client`` and ``_served_model`` at call time, so the gate's
+        retry after a re-warm uses the new ones. Errors propagate raw: the
+        gate needs the cold ones and :meth:`embed` classifies the rest.
+        """
+
+        await acquire_embedding_slot()
+        return await self._client.embeddings.create(  # type: ignore[union-attr]
+            input=inputs,
+            model=self._served_model,
+            encoding_format="float",
         )
 
     def _checked_vectors(self, vectors: list[list[float]]) -> list[list[float]]:

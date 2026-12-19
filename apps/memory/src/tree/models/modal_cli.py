@@ -96,8 +96,8 @@ _KIND_ARTICLES: dict[ExistingKind, str] = {"endpoint": "a", "app": "an"}
 PROVISIONING_DEADLINE_S = 1800.0
 
 _MODAL_NOT_INSTALLED = (
-    "The `modal` CLI is not installed. Install the local-models extra: "
-    "uv --directory apps/memory sync --extra local-models"
+    "The `modal` CLI is not installed. Install the modal extra: "
+    "uv --directory apps/memory sync --extra modal"
 )
 
 

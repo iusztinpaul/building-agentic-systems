@@ -235,7 +235,7 @@ async def _embed_chunk_resilient(
     if rejections is None:
         rejections = _RequestRejections(size=len(chunk))
     try:
-        # ADR-002 §1: the shared ``voyage-embeddings`` rate limit lives at the
+        # ADR-002 §1: the shared ``embedding-requests`` rate limit lives at the
         # real network POST inside the Voyage provider clients, NOT here. Routing
         # the inline dedup embed through this function still earns the HTTP-400
         # bisect-and-skip resilience, but a ``_CachedSingleEmbedding`` cache hit

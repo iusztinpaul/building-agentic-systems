@@ -1,6 +1,6 @@
-"""Unit tests for :func:`tree.models.throttle.acquire_voyage_slot` (task 178).
+"""Unit tests for :func:`tree.models.throttle.acquire_embedding_slot` (task 178).
 
-The ``voyage-embeddings`` acquire is a courtesy to the shared free-tier key,
+The ``embedding-requests`` acquire is a courtesy to the shared free-tier key,
 not the quota guard (Voyage's own 429 backoff is). So a limiter that cannot be
 REACHED — auth, connection, HTTP status, timeout — logs one WARNING and lets
 the caller embed; anything else is a bug and still propagates (ADR-013 §5).
@@ -19,7 +19,7 @@ from prefect.concurrency.asyncio import (
 )
 
 from tree.config.app_config import app_config
-from tree.models.throttle import VOYAGE_EMBED_LIMIT, acquire_voyage_slot
+from tree.models.throttle import EMBEDDING_LIMIT, acquire_embedding_slot
 
 _FAIL_OPEN_ANCHOR = "embedding without throttle"
 
@@ -37,7 +37,7 @@ def _wrapped(cause: BaseException) -> ConcurrencySlotAcquisitionError:
     """Wrap ``cause`` the way prefect's ``aacquire_concurrency_slots`` does."""
 
     error = ConcurrencySlotAcquisitionError(
-        "Unable to acquire concurrency slots on ['voyage-embeddings']"
+        "Unable to acquire concurrency slots on ['embedding-requests']"
     )
     error.__cause__ = cause
     return error
@@ -64,20 +64,20 @@ class TestAcquireVoyageSlot:
 
         # Act
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
 
         # Assert
         rate_limit.assert_awaited_once_with(
-            VOYAGE_EMBED_LIMIT,
+            EMBEDDING_LIMIT,
             occupy=1,
-            timeout_seconds=app_config.concurrency.voyage_slot_acquire_timeout_seconds,
+            timeout_seconds=app_config.concurrency.embedding_slot_acquire_timeout_seconds,
             strict=False,
         )
         assert _fail_open_warnings(caplog) == []
 
     def test_acquire_bound_defaults_well_above_one_slot_decay(self) -> None:
-        # 120 s = runner_global_limit (6) x one slot's decay (60 / voyage_rpm = 20 s).
-        assert app_config.concurrency.voyage_slot_acquire_timeout_seconds == 120.0
+        # 120 s = runner_global_limit (6) x one slot's decay (60 / embedding_rpm = 20 s).
+        assert app_config.concurrency.embedding_slot_acquire_timeout_seconds == 120.0
 
     async def test_hanging_limiter_fails_open_within_the_acquire_bound(
         self, mocker, monkeypatch, caplog
@@ -87,14 +87,14 @@ class TestAcquireVoyageSlot:
             await asyncio.Event().wait()
 
         monkeypatch.setattr(
-            app_config.concurrency, "voyage_slot_acquire_timeout_seconds", 0.05
+            app_config.concurrency, "embedding_slot_acquire_timeout_seconds", 0.05
         )
         mocker.patch("tree.models.throttle.rate_limit", side_effect=hang)
 
         # Act
         started = time.monotonic()
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
         elapsed = time.monotonic() - started
 
         # Assert: returned at the bound (not minutes later) with ONE WARNING.
@@ -114,20 +114,20 @@ class TestAcquireVoyageSlot:
             acquired.append(True)
 
         monkeypatch.setattr(
-            app_config.concurrency, "voyage_slot_acquire_timeout_seconds", 2.0
+            app_config.concurrency, "embedding_slot_acquire_timeout_seconds", 2.0
         )
         mocker.patch("tree.models.throttle.rate_limit", side_effect=busy_slot)
 
         # Act
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
 
         # Assert
         assert acquired == [True]
         assert _fail_open_warnings(caplog) == []
 
     def test_limit_name_is_voyage_embeddings(self) -> None:
-        assert VOYAGE_EMBED_LIMIT == "voyage-embeddings"
+        assert EMBEDDING_LIMIT == "embedding-requests"
 
     async def test_stale_api_key_warns_once_naming_the_401(
         self, mocker, caplog, limiter_401
@@ -141,13 +141,13 @@ class TestAcquireVoyageSlot:
 
         # Act
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
 
         # Assert: one WARNING, carrying the CAUSE (the 401), not the wrapper.
         warnings = _fail_open_warnings(caplog)
         assert len(warnings) == 1
         assert warnings[0].startswith(
-            "Prefect rate limiter 'voyage-embeddings' unavailable: "
+            "Prefect rate limiter 'embedding-requests' unavailable: "
         )
         assert "401 Unauthorized" in warnings[0]
 
@@ -184,7 +184,7 @@ class TestAcquireVoyageSlot:
 
         # Act
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
 
         # Assert
         warnings = _fail_open_warnings(caplog)
@@ -203,7 +203,7 @@ class TestAcquireVoyageSlot:
 
         # Act
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
-            await acquire_voyage_slot()
+            await acquire_embedding_slot()
 
         # Assert
         warnings = _fail_open_warnings(caplog)
@@ -221,5 +221,5 @@ class TestAcquireVoyageSlot:
         # Act / Assert
         with caplog.at_level(logging.WARNING, logger="tree.models.throttle"):
             with pytest.raises(RuntimeError, match="limiter bug"):
-                await acquire_voyage_slot()
+                await acquire_embedding_slot()
         assert _fail_open_warnings(caplog) == []

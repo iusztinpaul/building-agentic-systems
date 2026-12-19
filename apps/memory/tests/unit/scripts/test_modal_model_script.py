@@ -565,7 +565,8 @@ class TestRouter:
         output = _output(result, caplog)
         assert (
             "Unknown Modal model 'LiquidAI/LFM2.5-350m'. Modal catalog ids — "
-            f"embeddings: {_QWEN}, {_VOYAGE}; llms: {_LFM}, {_QWEN_LLM}." in output
+            f"embeddings: {_QWEN}, Qwen/Qwen3-Embedding-8B, {_VOYAGE}; llms: {_LFM}, {_QWEN_LLM}."
+            in output
         )
 
     def test_a_missing_app_script_exits_two_and_deploys_nothing(
@@ -1376,7 +1377,7 @@ class TestHfToken:
         assert result.exit_code == 2
         output = _output(result, caplog)
         assert "The `modal` CLI is not installed" in output
-        assert "uv --directory apps/memory sync --extra local-models" in output
+        assert "uv --directory apps/memory sync --extra modal" in output
         assert _FAKE_TOKEN not in output
 
     def test_a_failure_with_a_token_set_logs_no_hint(

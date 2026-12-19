@@ -2,7 +2,14 @@
 
 Bonus guide for serving an open-weight embedding model on Modal instead of using Voyage AI, from Chapter 5, section `5.2.3` of the book. For your first run, we still recommend Voyage AI, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
-[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model).
+[`default.yaml`](../../apps/memory/src/tree/config/default.yaml) ships with `Qwen/Qwen3-Embedding-0.6B`, `Qwen/Qwen3-Embedding-8B` and `voyageai/voyage-4-nano`. Any other Hugging Face model works by [adding one entry](#adding-another-model). The examples use the same models as the rest of the chapter, so you can compare one model across providers. A dash means the provider doesn't serve it:
+
+| Model | Voyage AI (default) | Modal | OpenRouter |
+| :-- | :-- | :-- | :-- |
+| voyage-4 | `voyage-4` | — | `mongodb/voyage-4` |
+| voyage-4-nano | — | `voyageai/voyage-4-nano` | — |
+| Qwen3-Embedding-0.6B | — | `Qwen/Qwen3-Embedding-0.6B` | — |
+| Qwen3-Embedding-8B | — | `Qwen/Qwen3-Embedding-8B` | `qwen/qwen3-embedding-8b` |
 
 ## 1. Set up Modal
 
@@ -72,6 +79,8 @@ models:
     model: Qwen/Qwen3-Embedding-0.6B
     dimensions: 1024
 ```
+
+If you set the `embedding-requests` limit to `3` for a free Voyage key in [guide 1](01_setup_memory_pipeline.md), raise it back to `2000`, as it throttles Modal too.
 
 Stop the Docker worker, as it has neither the new config nor your Modal login. It ends with `Container tree-prefect-worker Stopped`:
 
@@ -144,12 +153,12 @@ To go back to Voyage, revert `default.yaml`, stop `make memory-serve-workflows`,
 
 ## Adding another model
 
-Add an entry under `modal.embedding_models` in `default.yaml`, for example for `Qwen/Qwen3-Embedding-8B`:
+Add an entry under `modal.embedding_models` in `default.yaml`, for example for `Qwen/Qwen3-Embedding-4B`:
 
 ```yaml
-- repo_id: Qwen/Qwen3-Embedding-8B
+- repo_id: Qwen/Qwen3-Embedding-4B
   revision: <commit sha>   # from the model's Hugging Face page, Files → History
-  native_dimensions: 4096
+  native_dimensions: 2560
   matryoshka_dimensions: [1024]   # lets the client truncate to the 1024-d index
   query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
   document_prompt: ""
@@ -174,4 +183,4 @@ When Modal supports a model, it picks the GPU and the serving engine for you. Ot
 
 ## Next steps
 
-To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](06_running_mcp_server.md).
+To run the memory pipeline in the cloud, continue with [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md). To stay local, skip to [Running the MCP server](07_running_mcp_server.md).

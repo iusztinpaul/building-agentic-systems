@@ -535,7 +535,7 @@ class TestSearchMode:
         self, make_collection, make_child_row, mocker
     ) -> None:
         # Arrange — the provider WOULD answer, after a wait far past the bound
-        # (a 429 backoff, a held ``voyage-embeddings`` slot, a cold start).
+        # (a 429 backoff, a held ``embedding-requests`` slot, a cold start).
         mocker.patch(_EMBED_TIMEOUT, 0.01)
         collection = make_collection([make_child_row(_USER, "c0", content="alpha")])
 

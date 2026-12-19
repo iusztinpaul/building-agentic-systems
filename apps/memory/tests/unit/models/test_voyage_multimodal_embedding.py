@@ -434,7 +434,7 @@ class TestVoyageMultimodalRateLimitRetry:
 
 
 class TestVoyageMultimodalRateLimitChokepoint:
-    """ADR-002 §1 (amended): the shared ``voyage-embeddings`` slot is acquired
+    """ADR-002 §1 (amended): the shared ``embedding-requests`` slot is acquired
     immediately before each real network POST *attempt*, inside the 429-backoff
     ``while True`` loop, so a 429-retry re-acquires a fresh slot.
 
@@ -460,7 +460,7 @@ class TestVoyageMultimodalRateLimitChokepoint:
 
         # Assert: one POST -> one slot, with the documented args.
         rate_limit.assert_awaited_once_with(
-            "voyage-embeddings", occupy=1, timeout_seconds=ANY, strict=False
+            "embedding-requests", occupy=1, timeout_seconds=ANY, strict=False
         )
 
     async def test_429_retry_reacquires_a_fresh_slot(self, mocker) -> None:
@@ -504,7 +504,7 @@ class TestVoyageMultimodalRateLimitChokepoint:
         assert result == [[0.1, 0.2]]
         assert rate_limit.await_count == 3
         for call in rate_limit.await_args_list:
-            assert call.args == ("voyage-embeddings",)
+            assert call.args == ("embedding-requests",)
             assert call.kwargs == {"occupy": 1, "timeout_seconds": ANY, "strict": False}
 
     async def test_empty_input_acquires_no_slot(self, mocker, model) -> None:
@@ -523,7 +523,7 @@ class TestVoyageMultimodalRateLimitChokepoint:
 
 class TestVoyageMultimodalRateLimiterFailsOpen:
     """Task 178 / ADR-013 §5: a Prefect limiter that cannot be reached logs ONE
-    WARNING and the Voyage POST proceeds; any other limiter exception still
+    WARNING and the POST proceeds; any other limiter exception still
     fails the call as ``ExtractionError`` exactly as before.
     """
 

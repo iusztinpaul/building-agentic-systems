@@ -29,11 +29,15 @@ end, search the memory with a question of mine and show me the chunks that came 
 1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
 2. [Running the memory pipeline](02_running_memory_pipeline.md), section 5.2
 3. Bonus: [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), section 5.2.3 (optional)
-4. Optional: [Deploying the memory pipeline to Prefect Cloud](04_optional_deploying_memory.md), section 5.2.5
-5. Optional: [Deploying the MCP server](05_optional_deploying_mcp.md), section 5.4.4
-6. [Running the MCP server](06_running_mcp_server.md), section 5.5.1
-7. Bonus: [Running the MCP server from Pi](07_bonus_pi_mcp.md), section 5.5.2 (optional)
-8. Bonus: [Searching and scraping the web from the CLI](08_bonus_web_search.md) (optional)
+4. Bonus: [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md), section 5.2.3 (optional)
+
+   Guides 3 and 4 are two independent ways to swap Voyage for another embedding model: serve an open-weight model yourself on Modal, or call a hosted one through OpenRouter. Follow either one, or both to compare them.
+
+5. Optional: [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md), section 5.2.5
+6. Optional: [Deploying the MCP server](06_optional_deploying_mcp.md), section 5.4.4
+7. [Running the MCP server](07_running_mcp_server.md), section 5.5.1
+8. Bonus: [Running the MCP server from Pi](08_bonus_pi_mcp.md), section 5.5.2 (optional)
+9. Bonus: [Searching and scraping the web from the CLI](09_bonus_web_search.md) (optional)
 
 ## Code
 

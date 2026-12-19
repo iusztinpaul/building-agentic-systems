@@ -53,7 +53,7 @@ def _install_modal_sdk_rail(mocker) -> list[str]:
     """Replace every SDK lookup door with the raiser; name what was closed.
 
     ``modal`` is imported HERE, not at conftest import time: it lives in the
-    optional ``local-models`` extra (``pyproject.toml``), so an environment
+    optional ``modal`` extra (``pyproject.toml``), so an environment
     without it must get a no-op rail — an empty list — rather than a collection
     error for the whole unit suite. Nothing can reach the SDK there anyway.
     """
@@ -126,10 +126,10 @@ def modal_seam(mocker) -> SimpleNamespace:
 
 
 @pytest.fixture(autouse=True)
-def _noop_voyage_rate_limit(mocker) -> None:
-    """No-op the shared Voyage ``rate_limit`` for unit tests (no Prefect server).
+def _noop_embedding_rate_limit(mocker) -> None:
+    """No-op the shared embedding ``rate_limit`` for unit tests (no Prefect server).
 
-    Both Voyage clients (ADR-002 §1) await ``acquire_voyage_slot`` immediately
+    Every embedding client (ADR-002 §1) awaits ``acquire_embedding_slot`` immediately
     before every real network POST, which calls Prefect's ``rate_limit``. With
     ``strict=False`` a missing limit is already a no-op, but the call still
     spends ~3s trying to reach a Prefect server that unit boxes don't run. Stub
