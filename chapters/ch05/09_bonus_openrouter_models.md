@@ -12,7 +12,7 @@ OPENROUTER_API_KEY=your-openrouter-api-key
 
 ## 2. Point the models at OpenRouter
 
-Set `provider: openrouter` on any block under `models` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), with an OpenRouter model id. Keep the search embedding at `1024` dimensions, so the vector index stays the same, and pick a model that can output that size, such as `openai/text-embedding-3-small`:
+Set `provider: openrouter` on any block under `models` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml), with an OpenRouter model id. Keep the search embedding at `1024` dimensions, so the vector index stays the same. The examples use the hosted counterparts of the two families from [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), so you can compare both approaches: `qwen/qwen3-embedding-4b` for `Qwen/Qwen3-Embedding-0.6B`, and `mongodb/voyage-4` for `voyageai/voyage-4-nano`, which share an embedding space. OpenRouter doesn't serve the two small models themselves:
 
 ```yaml
 models:
@@ -21,11 +21,11 @@ models:
     model: google/gemini-4-hydrogen
   resolution_embedding:
     provider: openrouter
-    model: openai/text-embedding-3-small
+    model: mongodb/voyage-4
     dimensions: 1024
   search_embedding:
     provider: openrouter
-    model: openai/text-embedding-3-small
+    model: qwen/qwen3-embedding-4b
     dimensions: 1024
 ```
 
