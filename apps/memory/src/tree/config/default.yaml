@@ -52,6 +52,10 @@ models:
   # Serve the LLM yourself instead; deploy it first:
   # make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M
   # llm: {provider: modal, model: LiquidAI/LFM2.5-350M}
+  # Or route through OpenRouter (needs OPENROUTER_API_KEY), here and in both
+  # embedding blocks below; `dimensions` must match the model's output:
+  # llm: {provider: openrouter, model: google/gemini-2.5-flash}
+  # search_embedding: {provider: openrouter, model: openai/text-embedding-3-small, dimensions: 1024}
   llm:
     provider: gemini
     model: gemini-4-hydrogen

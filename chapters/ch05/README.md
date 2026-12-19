@@ -34,6 +34,7 @@ end, search the memory with a question of mine and show me the chunks that came 
 6. [Running the MCP server](06_running_mcp_server.md), section 5.5.1
 7. Bonus: [Running the MCP server from Pi](07_bonus_pi_mcp.md), section 5.5.2 (optional)
 8. Bonus: [Searching and scraping the web from the CLI](08_bonus_web_search.md) (optional)
+9. Bonus: [Using OpenRouter models](09_bonus_openrouter_models.md) (optional)
 
 ## Code
 

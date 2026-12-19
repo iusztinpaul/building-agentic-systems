@@ -101,7 +101,7 @@ async def test_a_test_level_patch_still_wins(mocker) -> None:
 
 
 def test_the_rail_is_a_no_op_without_the_sdk(mocker) -> None:
-    """``modal`` is in the optional ``local-models`` extra, so it may be absent.
+    """``modal`` is in the optional ``modal`` extra, so it may be absent.
 
     ``None`` in ``sys.modules`` is what an uninstalled module looks like to an
     ``import`` statement (the in-repo idiom — see

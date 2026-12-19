@@ -34,8 +34,9 @@ _DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("default.yaml")
 class LLMConfig(BaseModel):
     """Which LLM every ``generate_json`` call goes to (ADR-009 §10).
 
-    ``provider: gemini | modal``, switched in YAML exactly like the two
-    embedding blocks; Gemini stays the default. Under ``modal``, ``model`` is a
+    ``provider: gemini | openrouter | modal``, switched in YAML exactly like
+    the two embedding blocks; Gemini stays the default. Under ``openrouter``,
+    ``model`` is an OpenRouter id such as ``google/gemini-2.5-flash``. Under ``modal``, ``model`` is a
     **Modal catalog** ``repo_id`` from ``modal.llm_models`` (deploy it first
     with ``make memory-deploy-model MODEL=<repo_id>``) — an id that is unknown,
     or that names an embedding entry, fails at construction before any GPU

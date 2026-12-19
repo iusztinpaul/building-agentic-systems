@@ -65,8 +65,8 @@ jobs:
         working-directory: apps/memory
 
       - name: Install dependencies
-        # --extra local-models: the model unit tests import sentence-transformers / modal.
-        run: uv sync --extra local-models
+        # --extra modal: the Modal model unit tests import the modal SDK.
+        run: uv sync --extra modal
         working-directory: apps/memory
 
       - name: Format check

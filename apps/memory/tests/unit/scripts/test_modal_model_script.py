@@ -1376,7 +1376,7 @@ class TestHfToken:
         assert result.exit_code == 2
         output = _output(result, caplog)
         assert "The `modal` CLI is not installed" in output
-        assert "uv --directory apps/memory sync --extra local-models" in output
+        assert "uv --directory apps/memory sync --extra modal" in output
         assert _FAKE_TOKEN not in output
 
     def test_a_failure_with_a_token_set_logs_no_hint(

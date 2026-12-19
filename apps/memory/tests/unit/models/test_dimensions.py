@@ -26,7 +26,7 @@ from tree.models.exceptions import ModelError
 from tree.models.fake_model import FakeEmbeddingModel, MockEmbeddingModel
 from tree.models.gemini import GeminiEmbeddingModel
 from tree.models.modal_embedding import ModalEmbeddingModel
-from tree.models.sentence_transformer import SentenceTransformerEmbeddingModel
+from tree.models.openrouter import OpenRouterEmbeddingModel
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
 from tree.models.voyage_multimodal_embedding import VoyageMultimodalEmbeddingModel
 
@@ -73,7 +73,7 @@ class TestEmbedSignature:
             VoyageTextEmbeddingModel,
             VoyageMultimodalEmbeddingModel,
             GeminiEmbeddingModel,
-            SentenceTransformerEmbeddingModel,
+            OpenRouterEmbeddingModel,
             ModalEmbeddingModel,
             FakeEmbeddingModel,
             MockEmbeddingModel,
@@ -126,11 +126,10 @@ class TestGeminiEmbeddingModelDimensions:
         assert model.dimensions == 256
 
 
-class TestSentenceTransformerDimensions:
-    def test_returns_truncated_dimensions(self, mocker) -> None:
-        mocker.patch("tree.models.sentence_transformer.SentenceTransformer")
-        model = SentenceTransformerEmbeddingModel(
-            model="voyageai/voyage-4-nano", dimensions=384
+class TestOpenRouterEmbeddingDimensions:
+    def test_returns_configured_dimensions(self) -> None:
+        model = OpenRouterEmbeddingModel(
+            api_key="fake", model="openai/text-embedding-3-small", dimensions=384
         )
         assert model.dimensions == 384
 

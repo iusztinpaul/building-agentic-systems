@@ -1158,7 +1158,7 @@ class TestTruncateEmbedding:
 def test_catalog_does_not_import_modal() -> None:
     """The helpers are pure config: importing them must NOT pull in the
     ``modal`` SDK, so the MCP boot path and the unit suite never pay for it
-    (and the module stays importable without the ``local-models`` extra)."""
+    (and the module stays importable without the ``modal`` extra)."""
 
     result = subprocess.run(
         [

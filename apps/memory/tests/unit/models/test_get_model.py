@@ -26,7 +26,7 @@ from tree.models.get_model import (
 )
 from tree.models.modal_embedding import ModalEmbeddingModel
 from tree.models.modal_llm import ModalLLM
-from tree.models.sentence_transformer import SentenceTransformerEmbeddingModel
+from tree.models.openrouter import OpenRouterEmbeddingModel, OpenRouterLLM
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
 from tree.models.voyage_multimodal_embedding import VoyageMultimodalEmbeddingModel
 
@@ -44,6 +44,7 @@ def _mock_settings(mocker) -> None:
     mock_settings = MagicMock()
     mock_settings.google_api_key.get_secret_value.return_value = "fake-google-key"
     mock_settings.voyage_api_key.get_secret_value.return_value = "fake-voyage-key"
+    mock_settings.openrouter_api_key.get_secret_value.return_value = "fake-or-key"
     mocker.patch("tree.models.get_model.settings", mock_settings)
     # The Modal branch reads the **Proxy token** through
     # ``modal_catalog.modal_proxy_bearer()``, which holds its OWN ``settings``
@@ -70,33 +71,6 @@ def _mock_app_config(mocker) -> None:
     mocker.patch("tree.models.get_model.app_config", mock_config)
 
 
-def test_importing_get_model_does_not_eagerly_load_torch() -> None:
-    """Serverless cold-start regression guard.
-
-    Importing the model factory must NOT pull ``torch`` / ``sentence_transformers``
-    (a ~7s import). On Prefect Horizon that eager import blew the 60s port-readiness
-    window and the runner was killed mid-import. The heavy providers are lazy-imported
-    inside their dispatch branches; this asserts the common boot path stays light.
-
-    Runs in a fresh interpreter so other tests' top-level imports of
-    ``sentence_transformer`` don't pollute ``sys.modules`` and mask a regression.
-    """
-
-    probe = (
-        "import sys, tree.models.get_model; "
-        "assert 'torch' not in sys.modules, 'torch'; "
-        "assert 'sentence_transformers' not in sys.modules, 'sentence_transformers'"
-    )
-
-    result = subprocess.run(
-        [sys.executable, "-c", probe], capture_output=True, text=True
-    )
-
-    assert result.returncode == 0, (
-        f"get_model import eagerly loaded a heavy ML lib: {result.stderr}"
-    )
-
-
 class TestGetLLM:
     def test_returns_gemini_llm_by_default(self) -> None:
         result = get_llm()
@@ -107,6 +81,11 @@ class TestGetLLM:
         result = get_llm(provider="gemini")
 
         assert isinstance(result, GeminiLLM)
+
+    def test_returns_openrouter_llm(self) -> None:
+        result = get_llm(provider="openrouter")
+
+        assert isinstance(result, OpenRouterLLM)
 
     def test_raises_for_unknown_provider(self) -> None:
         with pytest.raises(ValueError, match="Unknown LLM provider: unknown"):
@@ -177,14 +156,11 @@ class TestGetEmbeddingModel:
 
         assert isinstance(result, GeminiEmbeddingModel)
 
-    def test_returns_sentence_transformers(self, mocker) -> None:
-        mocker.patch(
-            "tree.models.sentence_transformer.SentenceTransformer",
-        )
+    def test_returns_openrouter_embedding(self) -> None:
+        result = get_embedding_model(provider="openrouter")
 
-        result = get_embedding_model(provider="sentence-transformers")
-
-        assert isinstance(result, SentenceTransformerEmbeddingModel)
+        assert isinstance(result, OpenRouterEmbeddingModel)
+        assert result.dimensions == 256
 
     def test_returns_modal_embedding(self, mocker) -> None:
         """The Modal provider needs an **Embedding catalog** id — the factory

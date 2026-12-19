@@ -53,7 +53,7 @@ def _install_modal_sdk_rail(mocker) -> list[str]:
     """Replace every SDK lookup door with the raiser; name what was closed.
 
     ``modal`` is imported HERE, not at conftest import time: it lives in the
-    optional ``local-models`` extra (``pyproject.toml``), so an environment
+    optional ``modal`` extra (``pyproject.toml``), so an environment
     without it must get a no-op rail — an empty list — rather than a collection
     error for the whole unit suite. Nothing can reach the SDK there anyway.
     """

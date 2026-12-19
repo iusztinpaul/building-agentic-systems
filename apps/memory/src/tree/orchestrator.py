@@ -72,7 +72,7 @@ class _GitRepoWithPipInstall(GitRepository):
     the src-layout ``tree`` package importable. So after the ``git_clone`` step we
     add a ``pip install ./apps/memory`` step (run in the clone dir): it installs
     ``tree`` + its now-slim ``[project.dependencies]`` (the heavy
-    ``sentence-transformers``/``modal`` backends are in the opt-in ``local-models``
+    ``modal`` SDK is in the opt-in ``modal``
     extra, NOT pulled), so ``import tree`` works at flow load.
 
     Security: the clone authenticates via the :data:`PAT_BLOCK_NAME` Secret block

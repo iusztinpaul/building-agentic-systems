@@ -8,7 +8,7 @@ gets cancelled, which is exactly what these tests prove.
 
 ``modal_backed_models`` is tested with the factories as TRIPWIRES: the point of
 the helper is what it does NOT call, and "no factory call" is the only
-assertion that catches a ``sentence-transformers`` torch load nobody asked for.
+assertion that catches a model build nobody asked for.
 """
 
 import asyncio
@@ -309,14 +309,11 @@ class TestModalBackedModels:
     fixture (``tests/unit/conftest.py``), shared with the pipeline seam's tests.
     """
 
-    @pytest.mark.parametrize(
-        "provider", ["sentence-transformers", "voyage", "gemini", "mock"]
-    )
+    @pytest.mark.parametrize("provider", ["openrouter", "voyage", "gemini", "mock"])
     def test_a_non_modal_provider_never_calls_its_factory(
         self, modal_seam, provider: str
     ) -> None:
-        """#149 QA, finding 2: a fully cached ``sentence-transformers`` run used
-        to pay a torch weight load for a model with no ``ensure_warm`` at all."""
+        """#149 QA, finding 2: a model with no ``ensure_warm`` is never built."""
 
         modal_seam.providers(llm="gemini", resolution=provider, search=provider)
 
