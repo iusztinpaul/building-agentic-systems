@@ -95,12 +95,9 @@ The heavy computation, the LLMs and the embedding models, runs behind APIs:
 | API | Used for |
 | --- | --- |
 | [Voyage AI](https://www.voyageai.com/) | The embedding model |
-| [Gemini](https://ai.google.dev/) | The LLM of the memory layer |
-| [Claude](https://www.anthropic.com/api) | The LLM of the harness |
+| [Gemini](https://ai.google.dev/) | The LLM of the memory layer and the harness |
 | [Modal](https://modal.com/) | Hosting open-source models yourself |
 | [OpenRouter](https://openrouter.ai/) | Using open-source models directly, without hosting them |
-
-> **Note:** The Claude and OpenRouter integrations are not in the code yet. Until they land, the harness runs on Gemini with the same `GOOGLE_API_KEY` as the memory layer.
 
 ## Costs
 
