@@ -1,6 +1,6 @@
 # Running the memory pipeline
 
-The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
+The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md). For how long each run takes on your key, see [How far the Voyage free tier takes you](../../README.md#how-far-the-voyage-free-tier-takes-you).
 
 > **Note:** Duplicates are not ingested again. If you already ran the light run or the full backfill, the pipeline skips what is already in and processes only the rest. Thus, if you ran the Chapter 3 backfill but not the memory pipeline, the first run embeds all of its ~10,000 documents, which takes about 10 minutes on Tier 1.
 

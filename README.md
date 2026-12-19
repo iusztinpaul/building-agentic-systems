@@ -64,6 +64,17 @@ The mental model below summarizes the contents covered in this book.
 
 > **Coming soon:** The mental model diagram will be added here.
 
+### How far the Voyage free tier takes you
+
+The embedding model is the only paid API the memory pipeline calls at scale. Atlas gives 200 million free Voyage tokens per model, and the full backfill (~10,000 documents) uses ~3M of them, so the cap that limits you is the rate:
+
+| Voyage key | Requests/minute | Tokens/minute | Full backfill | `embedding_rpm` |
+| :-- | --: | --: | :-- | --: |
+| No payment method | 3 | 10K | ~5 hours | `3` |
+| Payment method added (Tier 1) | 2,000 | 8M | ~10 minutes, free | `2000` (default) |
+
+To set up your key and its rate limit, see [Setting up the memory pipeline](chapters/ch05/01_setup_memory_pipeline.md).
+
 ### One system, not one folder per chapter
 
 The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
