@@ -2,7 +2,16 @@
 
 Bonus guide for calling a hosted embedding model through OpenRouter instead of using Voyage AI, from Chapter 5, section `5.2.3` of the book. For your first run, we still recommend Voyage AI, as described in [Setting up the memory pipeline](01_setup_memory_pipeline.md).
 
-OpenRouter puts one API key in front of many providers, so there is nothing to deploy and nothing to pay for while idle. This guide uses `qwen/qwen3-embedding-8b`. Any other embedding model from [OpenRouter's model list](https://openrouter.ai/models) works if it can output `1024` dimensions, such as `mongodb/voyage-4`.
+OpenRouter puts one API key in front of many providers, so there is nothing to deploy and nothing to pay for while idle. The examples use the same models as the rest of the chapter, so you can compare one model across providers. A dash means the provider doesn't serve it:
+
+| Model | Voyage AI (default) | Modal | OpenRouter |
+| :-- | :-- | :-- | :-- |
+| voyage-4 | `voyage-4` | — | `mongodb/voyage-4` |
+| voyage-4-nano | — | `voyageai/voyage-4-nano` | — |
+| Qwen3-Embedding-0.6B | — | `Qwen/Qwen3-Embedding-0.6B` | — |
+| Qwen3-Embedding-8B | — | `Qwen/Qwen3-Embedding-8B` | `qwen/qwen3-embedding-8b` |
+
+`mongodb/voyage-4` is the default `voyage-4`, served through OpenRouter. Any other embedding model from [OpenRouter's model list](https://openrouter.ai/models) works if it can output `1024` dimensions.
 
 ## 1. Set up OpenRouter
 
@@ -16,7 +25,7 @@ OPENROUTER_API_KEY=sk-or-...
 
 ## 2. Test the model
 
-Embed one text with the model, asking for `1024` dimensions:
+Embed one text with the Qwen model, asking for `1024` dimensions. For the Voyage model, use `mongodb/voyage-4` instead:
 
 ```bash
 source .env && curl -s https://openrouter.ai/api/v1/embeddings \
@@ -34,13 +43,13 @@ Expected output:
 
 ## 3. Switch the memory from Voyage to OpenRouter
 
-Point the memory at the model in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml). Keep `dimensions` at `1024` for any model, so the vector index stays the same:
+Point the memory at one of the models in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml). Keep `dimensions` at `1024` for any model, so the vector index stays the same:
 
 ```yaml
 models:
   search_embedding:
     provider: openrouter
-    model: qwen/qwen3-embedding-8b
+    model: qwen/qwen3-embedding-8b # or mongodb/voyage-4
     dimensions: 1024
 ```
 

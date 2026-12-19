@@ -565,7 +565,8 @@ class TestRouter:
         output = _output(result, caplog)
         assert (
             "Unknown Modal model 'LiquidAI/LFM2.5-350m'. Modal catalog ids — "
-            f"embeddings: {_QWEN}, {_VOYAGE}; llms: {_LFM}, {_QWEN_LLM}." in output
+            f"embeddings: {_QWEN}, Qwen/Qwen3-Embedding-8B, {_VOYAGE}; llms: {_LFM}, {_QWEN_LLM}."
+            in output
         )
 
     def test_a_missing_app_script_exits_two_and_deploys_nothing(

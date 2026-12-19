@@ -52,12 +52,20 @@ models:
   # Serve the LLM yourself instead; deploy it first:
   # make memory-deploy-model MODEL=LiquidAI/LFM2.5-350M
   # llm: {provider: modal, model: LiquidAI/LFM2.5-350M}
-  # Or route through OpenRouter (needs OPENROUTER_API_KEY), here and in both
-  # embedding blocks below; `dimensions` must match the model's output:
+  # Or route it through OpenRouter (needs OPENROUTER_API_KEY):
   # llm: {provider: openrouter, model: google/gemini-4-hydrogen}
-  # The embedding families served on Modal (see modal.embedding_models), hosted:
-  # search_embedding: {provider: openrouter, model: qwen/qwen3-embedding-8b, dimensions: 1024}
+  # The same embedding models on every provider that serves them, so you can
+  # compare them; keep dimensions at 1024 to match the vector index:
+  #   voyage-4:             voyage -> voyage-4, openrouter -> mongodb/voyage-4
+  #   voyage-4-nano:        modal -> voyageai/voyage-4-nano
+  #   Qwen3-Embedding-0.6B: modal -> Qwen/Qwen3-Embedding-0.6B
+  #   Qwen3-Embedding-8B:   modal -> Qwen/Qwen3-Embedding-8B, openrouter -> qwen/qwen3-embedding-8b
+  # search_embedding: {provider: voyage, model: voyage-4, dimensions: 1024}
   # search_embedding: {provider: openrouter, model: mongodb/voyage-4, dimensions: 1024}
+  # search_embedding: {provider: modal, model: voyageai/voyage-4-nano, dimensions: 1024}
+  # search_embedding: {provider: modal, model: Qwen/Qwen3-Embedding-0.6B, dimensions: 1024}
+  # search_embedding: {provider: modal, model: Qwen/Qwen3-Embedding-8B, dimensions: 1024}
+  # search_embedding: {provider: openrouter, model: qwen/qwen3-embedding-8b, dimensions: 1024}
   llm:
     provider: gemini
     model: gemini-4-hydrogen
@@ -256,6 +264,12 @@ modal:
       # MUST stay double-quoted: single quotes would make \n a literal backslash-n.
       query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
       document_prompt: "" # Qwen3 instructs the query side only
+    - repo_id: Qwen/Qwen3-Embedding-8B
+      revision: 1d8ad4ca9b3dd8059ad90a75d4983776a23d44af # HF sha of `main`, 2026-12-19
+      native_dimensions: 4096
+      matryoshka_dimensions: [1024] # the client truncates to the 1024-d vector_index
+      query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+      document_prompt: ""
     # NOT in Modal's catalog, and its Hub card names no base model -> vLLM App,
     # which is also the only way to get the architecture override + MEAN
     # pooling a managed recipe cannot express.

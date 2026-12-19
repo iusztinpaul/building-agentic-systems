@@ -1278,7 +1278,7 @@ class TestModalCatalog:
     """
 
     def test_seed_entries(self) -> None:
-        """Four seeds, two per list, each carrying only facts about the model
+        """Five seeds, each carrying only facts about the model
         itself. Which of them becomes an endpoint is Modal's answer at deploy
         time, and appears nowhere in this file."""
 
@@ -1287,10 +1287,13 @@ class TestModalCatalog:
         embeddings = config.modal.embedding_models
         assert [e.repo_id for e in embeddings] == [
             "Qwen/Qwen3-Embedding-0.6B",
+            "Qwen/Qwen3-Embedding-8B",
             "voyageai/voyage-4-nano",
         ]
 
-        qwen, voyage = embeddings
+        qwen, qwen_8b, voyage = embeddings
+        assert qwen_8b.native_dimensions == 4096
+        assert qwen_8b.matryoshka_dimensions == [1024]
         assert qwen.kind == "embedding"
         # HF API sha for `main`, read 2026-09-19.
         assert qwen.revision == "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"

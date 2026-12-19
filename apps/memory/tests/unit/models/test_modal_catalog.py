@@ -116,7 +116,7 @@ class TestGetCatalogEntry:
         message = str(excinfo.value)
         assert "Unknown Modal model 'BAAI/bge-m3'" in message
         assert (
-            f"Modal catalog ids — embeddings: {_QWEN}, {_VOYAGE}; "
+            f"Modal catalog ids — embeddings: {_QWEN}, Qwen/Qwen3-Embedding-8B, {_VOYAGE}; "
             f"llms: {_LFM}, {_QWEN_LLM}." in message
         )
         assert "modal.embedding_models or modal.llm_models" in message
