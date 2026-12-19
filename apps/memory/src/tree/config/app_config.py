@@ -43,7 +43,7 @@ class LLMConfig(BaseModel):
     """
 
     provider: str = "gemini"
-    model: str = "gemini-4-hydrogen"
+    model: str = "gemini-helium"
 
 
 class EmbeddingConfig(BaseModel):

@@ -34,7 +34,7 @@ def _stub_response(text: str, *, status: str = "completed") -> SimpleNamespace:
         status=status,
         output_text=json.dumps({"transcript": text}),
         errors=None,
-        model="gemini-4-hydrogen",
+        model="gemini-helium",
         usage=SimpleNamespace(
             total_input_tokens=162,
             total_tool_use_tokens=812,
@@ -127,7 +127,7 @@ class TestInit:
 
         fetcher = GeminiTranscriptFetcher(api_key=SecretStr("test"))
 
-        assert fetcher.model == "gemini-4-hydrogen"
+        assert fetcher.model == "gemini-helium"
 
     def test_settings_key_used_when_no_explicit_key(self, mocker):
         mocker.patch(
@@ -139,7 +139,7 @@ class TestInit:
         # Should not raise.
         fetcher = GeminiTranscriptFetcher()
 
-        assert fetcher.model == "gemini-4-hydrogen"
+        assert fetcher.model == "gemini-helium"
 
 
 # --- Happy path & call-site shape -------------------------------------------
@@ -168,7 +168,7 @@ class TestFetchMany:
         # not stored server-side.
         assert len(client.aio.interactions.calls) == 1
         call = client.aio.interactions.calls[0]
-        assert call["model"] == "gemini-4-hydrogen"
+        assert call["model"] == "gemini-helium"
         assert call["store"] is False
         assert call["response_mime_type"] == "application/json"
         assert call["response_format"]["required"] == ["transcript"]
@@ -176,6 +176,7 @@ class TestFetchMany:
         assert video == {
             "type": "video",
             "uri": "https://www.youtube.com/watch?v=" + VIDEO_ID_A,
+            "processing": "static",
         }
         assert prompt["type"] == "text"
         assert "transcript" in prompt["text"]
@@ -194,7 +195,7 @@ class TestFetchMany:
 
         update_span.assert_called_once_with(
             provider="google_ai",
-            model="gemini-4-hydrogen",
+            model="gemini-helium",
             usage={
                 "prompt_tokens": 162 + 812,
                 "completion_tokens": 113 + 593,

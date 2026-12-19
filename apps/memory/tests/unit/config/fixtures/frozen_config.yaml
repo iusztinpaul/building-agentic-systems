@@ -40,7 +40,7 @@ memory:
 models:
   llm:
     provider: gemini
-    model: gemini-4-hydrogen
+    model: gemini-helium
   resolution_embedding:
     provider: voyage
     model: voyage-4
