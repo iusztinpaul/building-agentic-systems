@@ -6,217 +6,247 @@
 <title>Agent Engineering: the journey map</title>
 <style>
   :root {
-    --paper: #f1f5ee;
-    --sheet: #fbfdf9;
-    --ink: #17322c;
-    --muted: #64766f;
-    --ghost: #b9c6bd;
-    --growth: #1b8a4b;
-    --growth-soft: #dcf1e2;
-    --focus: #c2710f;
-    --wheat: #f4e8cf;
-    --wheat-line: #8a6a2f;
-    --sky: #dce8f6;
-    --sky-line: #2f5f96;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-    --sans: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --ink: #131314;
+    --ink-2: #414042;
+    --muted: #77757a;
+    --line: #d9d7d4;
+    --orange: #e58925;
+    --orange-dark: #c64b00;
+    --orange-soft: #f3aa66;
+    --orange-wash: #fdf1e5;
+    --font: "Open Sans", "Inter", Helvetica, Arial, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font-family: var(--sans);
-    font-size: 16px;
-    line-height: 1.5;
-    display: grid;
-    grid-template-rows: auto 1fr;
-  }
+  body { margin: 0; background: #fff; color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.45; display: grid; grid-template-rows: auto 1fr; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
 
   header { padding: 20px 32px 0; }
-  .masthead { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
-  .masthead p { margin: 0; font-family: var(--serif); font-size: 1.15rem; }
-  .masthead span { color: var(--muted); font-size: 0.9rem; }
+  .masthead { margin: 0; font-weight: 700; font-size: 1.05rem; }
+  .masthead span { color: var(--orange-dark); }
 
-  .rail { position: relative; margin: 22px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(13, 1fr); }
-  .rail::before, .rail::after { content: ""; position: absolute; top: 17px; left: calc(100% / 26); height: 4px; border-radius: 2px; }
-  .rail::before { right: calc(100% / 26); background: var(--ghost); }
-  .rail::after { width: calc((100% - 100% / 13) * var(--progress, 0)); background: var(--growth); transition: width 0.5s ease; }
+  .rail { position: relative; margin: 18px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(13, 1fr); }
+  .rail::before, .rail::after { content: ""; position: absolute; top: 16px; left: calc(100% / 26); height: 3px; }
+  .rail::before { right: calc(100% / 26); background: repeating-linear-gradient(90deg, var(--ink-2) 0 8px, transparent 8px 14px); opacity: 0.35; }
+  .rail::after { width: calc((100% - 100% / 13) * var(--progress, 0)); background: var(--orange); transition: width 0.5s ease; }
   .rail li { position: relative; z-index: 1; text-align: center; }
-  .rail button { background: none; border: 0; padding: 0 2px 10px; width: 100%; display: grid; justify-items: center; gap: 6px; }
-  .rail .dot {
-    width: 38px; height: 38px; border-radius: 50%;
-    display: grid; place-items: center;
-    background: var(--paper); border: 3px solid var(--ghost); color: var(--muted);
-    font-weight: 600; font-size: 0.95rem;
-    transition: background 0.3s, border-color 0.3s, color 0.3s, transform 0.3s;
-  }
-  .rail .name { font-size: 0.78rem; color: var(--muted); line-height: 1.2; }
-  .rail .past .dot { background: var(--growth-soft); border-color: var(--growth); color: var(--growth); }
-  .rail .current .dot { background: var(--growth); border-color: var(--growth); color: #fff; transform: scale(1.18); }
-  .rail .current .name { color: var(--ink); font-weight: 600; }
+  .rail button { background: none; border: 0; padding: 0 2px 8px; width: 100%; display: grid; justify-items: center; gap: 6px; }
+  .rail .dot { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: #fff; border: 2px solid var(--line); color: var(--muted); font-weight: 700; font-size: 0.9rem; transition: background 0.3s, border-color 0.3s, color 0.3s, transform 0.3s; }
+  .rail .name { font-size: 0.75rem; font-weight: 600; color: var(--muted); line-height: 1.2; }
+  .rail .past .dot { background: var(--orange-wash); border-color: var(--orange-soft); color: var(--orange-dark); }
+  .rail .current .dot { background: var(--orange); border-color: var(--orange-dark); color: var(--ink); transform: scale(1.15); }
+  .rail .current .name { color: var(--ink); font-weight: 700; }
   .rail button:hover .dot { border-color: var(--ink); }
 
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; padding: 18px 32px 28px; min-height: 0; }
-  .plate { background: var(--sheet); border: 1px solid var(--ghost); border-radius: 6px; padding: 18px 20px 12px; display: grid; grid-template-rows: 1fr auto; min-height: 0; }
-  .plate svg { width: 100%; height: 100%; max-height: 68vh; display: block; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 10px 0 0; padding: 10px 0 0; border-top: 1px solid var(--ghost); list-style: none; font-size: 0.85rem; color: var(--muted); }
+  main { display: grid; grid-template-rows: auto 1fr auto; gap: 14px; padding: 16px 32px 22px; min-height: 0; }
+  .caption { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .caption .where { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--orange-dark); }
+  .caption .where em { font-style: normal; margin-left: 8px; padding: 1px 8px; border-radius: 11px; border: 1.5px dashed var(--ink-2); color: var(--ink-2); font-size: 0.78rem; }
+  .caption h1 { margin: 2px 0 2px; font-size: 1.6rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+  .caption .fits { margin: 0; color: var(--ink-2); }
+
+  .views { display: inline-flex; padding: 3px; border: 2px solid var(--ink-2); border-radius: 11px; gap: 3px; flex: 0 0 auto; }
+  .views button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; font-weight: 700; font-size: 0.9rem; color: var(--ink-2); }
+  .views button[aria-pressed="true"] { background: var(--orange); color: var(--ink); }
+
+  .plate { border: 2px dashed var(--line); border-radius: 11px; padding: 14px; min-height: 0; display: grid; place-items: center; }
+  .plate svg { width: 100%; height: calc(100vh - 330px); min-height: 320px; display: block; }
+
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); }
   .legend li { display: flex; align-items: center; gap: 8px; }
-  .legend i { width: 22px; height: 14px; border-radius: 4px; border: 2px solid var(--ink); background: #fff; }
-  .legend .l-new i { border-color: var(--growth); background: var(--growth-soft); }
-  .legend .l-spot i { border: 2px dashed var(--focus); }
-  .legend .l-ahead i { border: 2px dashed var(--ghost); background: none; }
+  .legend i { width: 22px; height: 14px; border-radius: 4px; background: var(--orange-soft); border: 2px solid var(--orange-dark); }
+  .legend .l-past i { opacity: 0.3; }
+  .legend .l-ahead i { opacity: 0.1; }
+  .steps { display: flex; gap: 8px; }
+  .steps button { padding: 7px 16px; border-radius: 11px; border: 2px solid var(--ink); background: #fff; font-weight: 700; }
+  .steps .next { background: var(--ink); color: #fff; }
+  .steps button:disabled { opacity: 0.3; cursor: default; }
 
-  .notes { overflow: auto; padding: 4px 4px 0 0; }
-  .notes .where { margin: 0; color: var(--growth); font-weight: 600; }
-  .notes h1 { margin: 4px 0 10px; font-family: var(--serif); font-weight: 500; font-size: 2rem; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance; }
-  .notes .status { margin: 0 0 14px; padding: 6px 10px; border-left: 3px solid var(--focus); background: #fbf1e1; font-size: 0.9rem; }
-  .notes h2 { margin: 20px 0 4px; font-size: 0.95rem; font-weight: 600; color: var(--muted); }
-  .notes p, .notes ul { margin: 0; }
-  .notes ul { padding-left: 1.1em; }
-  .notes li + li { margin-top: 4px; }
-  .steps { display: flex; gap: 10px; margin-top: 22px; padding: 10px 0 4px; position: sticky; bottom: 0; background: var(--paper); }
-  .steps button { flex: 1; padding: 10px 12px; border-radius: 6px; border: 2px solid var(--ink); background: none; font-weight: 600; }
-  .steps .next { background: var(--ink); color: var(--sheet); }
-  .steps button:disabled { opacity: 0.35; cursor: default; }
-  .steps .play { flex: 0 0 auto; }
-
-  .node .shape { fill: #fff; stroke: var(--ink); stroke-width: 3; transition: fill 0.4s, stroke 0.4s, opacity 0.4s; }
-  .node.store .shape { fill: var(--wheat); stroke: var(--wheat-line); }
-  .node.model .shape { fill: var(--sky); stroke: var(--sky-line); }
-  .node.group .shape { fill: #f1f3ee; stroke: var(--ghost); stroke-width: 2.5; }
-  .node text { font-family: var(--sans); font-size: 31px; fill: var(--ink); text-anchor: middle; dominant-baseline: central; transition: fill 0.4s; }
-  .node.group text { font-weight: 700; text-anchor: start; }
-  .node .ring { fill: none; stroke: var(--focus); stroke-width: 4; stroke-dasharray: 14 10; opacity: 0; transition: opacity 0.4s; }
-  .node.spot .ring { opacity: 1; }
-
-  .node.new .shape { stroke: var(--growth); stroke-width: 5; }
-  .node.box.new .shape { fill: var(--growth-soft); }
-  .node.group.new .shape { fill: #e9f5ec; }
-  .node.ahead .shape { fill: none; stroke: var(--ghost); stroke-dasharray: 10 8; stroke-width: 2.5; }
-  .node.ahead text { fill: var(--ghost); }
-  .node.ahead.spot text { fill: var(--muted); }
-
-  .edge path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; transition: stroke 0.4s; }
-  .edge.bold path { stroke-width: 6; }
-  .edge.dashed path { stroke-dasharray: 12 9; }
-  .edge polygon { fill: var(--ink); transition: fill 0.4s; }
-  .edge text { font-family: var(--sans); font-style: italic; font-size: 27px; fill: var(--muted); text-anchor: middle; transition: fill 0.4s; }
-  .edge.new path { stroke: var(--growth); }
-  .edge.new polygon { fill: var(--growth); }
-  .edge.new text { fill: var(--growth); }
-  .edge.spot path { stroke: var(--focus); }
-  .edge.spot polygon { fill: var(--focus); }
-  .edge.spot text { fill: var(--focus); }
-  .edge.ahead path { stroke: var(--ghost); stroke-width: 2.5; stroke-dasharray: 6 9; }
-  .edge.ahead polygon, .edge.ahead text { fill: var(--ghost); }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .node.arrive { animation: arrive 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; transform-box: fill-box; transform-origin: center; }
-    .edge.arrive:not(.dashed) path { stroke-dasharray: 1; animation: draw 0.8s ease both; }
-    .edge.arrive.dashed path, .edge.arrive polygon, .edge.arrive text { animation: fade 0.6s ease both; }
-    .edge.arrive:not(.dashed) polygon, .edge.arrive:not(.dashed) text { animation-delay: inherit; }
-    @keyframes arrive { from { opacity: 0; transform: scale(0.86) translateY(14px); } }
-    @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-    @keyframes fade { from { opacity: 0; } }
-  }
+  svg text { font-family: var(--font); font-weight: 700; text-anchor: middle; fill: var(--ink); font-size: 22px; }
+  svg text.s { text-anchor: start; }
+  svg text.e { text-anchor: end; }
+  svg .frame { fill: #fff; stroke: var(--ink-2); stroke-width: 2; stroke-dasharray: 8 6; }
+  svg .pipe { fill: var(--orange-soft); stroke: var(--orange-dark); stroke-width: 2; }
+  svg .plain { fill: #fff; stroke: #232527; stroke-width: 2; }
+  svg .db { font-size: 19px; }
+  svg .edge line, svg .edge path { fill: none; stroke: var(--orange); stroke-width: 3; }
+  svg .edge polygon { fill: var(--orange); }
+  svg .edge text, svg text.edge-label { font-size: 19px; fill: var(--orange-dark); }
+  svg .edge.k line, svg .edge.k path { stroke: #232527; }
+  svg .edge.k polygon { fill: #232527; }
+  svg .edge.k text { fill: #232527; }
+  .part { transition: opacity 0.5s ease; }
+  .part.past { opacity: 0.3; }
+  .part.ahead { opacity: 0.08; }
 
   @media (max-width: 1080px) {
-    main { grid-template-columns: 1fr; }
-    .plate svg { max-height: none; }
     .rail .name { display: none; }
-    .rail .current .name { display: block; position: absolute; top: 44px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
-    .rail { margin-bottom: 20px; }
+    .rail .current .name { display: block; position: absolute; top: 42px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
+    .rail { margin-bottom: 18px; }
+    .plate svg { height: auto; min-height: 0; }
   }
   @media (max-width: 640px) {
     header { padding: 14px 14px 0; }
     main { padding: 14px; }
-    .masthead span { display: none; }
-    .rail::before, .rail::after { top: 12px; }
-    .rail .dot { width: 26px; height: 26px; font-size: 0.72rem; border-width: 2px; }
-    .notes h1 { font-size: 1.6rem; }
+    .rail::before, .rail::after { top: 11px; }
+    .rail .dot { width: 24px; height: 24px; border-radius: 7px; font-size: 0.7rem; }
+    .caption h1 { font-size: 1.3rem; }
   }
 </style>
 </head>
 <body>
 <header>
-  <div class="masthead">
-    <p>Agent Engineering: the journey to Tree</p>
-    <span>Select a chapter, or use the arrow keys</span>
-  </div>
+  <p class="masthead">Agent Engineering: <span>the journey to Tree</span></p>
   <ol class="rail" id="rail"></ol>
 </header>
 <main>
+  <div class="caption">
+    <div id="notes" aria-live="polite"></div>
+    <div class="views" role="group" aria-label="What to show">
+      <button type="button" data-view="chapter">This chapter</button>
+      <button type="button" data-view="sofar">So far</button>
+    </div>
+  </div>
   <section class="plate" aria-label="Map of the system">
-    <svg id="map" role="img" aria-labelledby="map-title"><title id="map-title">The system you build in the book</title></svg>
-    <ul class="legend">
-      <li class="l-new"><i></i>Built in this chapter</li>
-      <li class="l-built"><i></i>Built so far</li>
-      <li class="l-spot"><i></i>In focus</li>
-      <li class="l-ahead"><i></i>Still ahead</li>
-    </ul>
+<svg id="map" viewBox="0 0 1400 966" role="img" aria-labelledby="map-title">
+  <title id="map-title">The system you build in the book</title>
+  <defs>
+    <linearGradient id="llm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#131314"/><stop offset="0.5" stop-color="#232527"/><stop offset="1" stop-color="#414042"/></linearGradient>
+    <symbol id="db" viewBox="0 0 96.32 113.11"><path fill="#ffffff" d="M 81.6 5.87 C 72.64 2.08 60.76 0 48.16 0 C 35.57 0 23.69 2.08 14.72 5.87 C 5.23 9.88 0 15.42 0 21.46 L 0 37.35 C 0 39.17 0.49 40.96 1.42 42.67 C 0.48 44.4 0 46.19 0 48.01 L 0 63.89 C 0 65.95 0.6 67.93 1.77 69.83 C 0.6 71.74 0 73.74 0 75.77 L 0 91.65 C 0 97.7 5.23 103.23 14.72 107.24 C 23.69 111.03 35.57 113.11 48.16 113.11 C 60.76 113.11 72.64 111.03 81.6 107.24 C 91.1 103.23 96.32 97.7 96.32 91.65 L 96.32 75.77 C 96.32 73.74 95.73 71.74 94.55 69.83 C 95.72 67.93 96.32 65.95 96.32 63.89 L 96.32 48.01 C 96.32 46.19 95.85 44.4 94.9 42.67 C 95.84 40.96 96.32 39.17 96.32 37.35 L 96.32 21.46 C 96.32 15.42 91.1 9.88 81.6 5.87"/><path fill="#131314" fill-rule="nonzero" d="M 48.16 39.03 C 21.68 39.03 3.89 29.94 3.89 21.46 C 3.89 12.97 21.68 3.89 48.16 3.89 C 74.64 3.89 92.43 12.97 92.43 21.46 C 92.43 29.94 74.64 39.03 48.16 39.03 Z M 92.43 48.01 C 92.43 56.49 74.64 65.58 48.16 65.58 C 21.68 65.58 3.89 56.49 3.89 48.01 C 3.89 47.42 3.97 46.83 4.14 46.25 C 6.62 48.75 10.18 51.02 14.72 52.94 C 23.69 56.72 35.57 58.8 48.16 58.8 C 60.76 58.8 72.64 56.72 81.6 52.94 C 86.14 51.02 89.7 48.75 92.18 46.25 C 92.35 46.83 92.43 47.42 92.43 48.01 Z M 48.16 93.34 C 21.68 93.34 3.89 84.26 3.89 75.77 C 3.89 74.88 4.08 73.99 4.45 73.1 C 6.91 75.48 10.37 77.64 14.72 79.49 C 23.69 83.27 35.57 85.36 48.16 85.36 C 60.76 85.36 72.64 83.27 81.6 79.49 C 85.96 77.64 89.41 75.48 91.88 73.1 C 92.25 73.99 92.43 74.88 92.43 75.77 C 92.43 84.26 74.64 93.34 48.16 93.34 Z M 84.24 98.79 L 80.89 99.98 C 79.94 100.33 78.89 99.83 78.54 98.87 C 78.2 97.91 78.7 96.86 79.66 96.52 L 83.01 95.33 C 83.96 94.98 85.01 95.48 85.36 96.44 C 85.7 97.39 85.2 98.45 84.24 98.79 Z M 84.24 70.47 L 80.89 71.66 C 79.94 72 78.89 71.5 78.54 70.55 C 78.2 69.59 78.7 68.54 79.66 68.2 L 83.01 67 C 83.96 66.66 85.01 67.16 85.36 68.12 C 85.7 69.07 85.2 70.12 84.24 70.47 Z M 79.66 41.65 L 83.01 40.45 C 83.96 40.11 85.01 40.61 85.36 41.56 C 85.7 42.52 85.2 43.57 84.24 43.91 L 80.89 45.11 C 79.94 45.45 78.89 44.95 78.54 44 C 78.2 43.04 78.7 41.99 79.66 41.65 Z M 81.6 5.87 C 72.64 2.08 60.76 0 48.16 0 C 35.57 0 23.69 2.08 14.72 5.87 C 5.23 9.88 0 15.42 0 21.46 L 0 37.35 C 0 39.17 0.49 40.96 1.42 42.67 C 0.48 44.4 0 46.19 0 48.01 L 0 63.89 C 0 65.95 0.6 67.93 1.77 69.83 C 0.6 71.74 0 73.74 0 75.77 L 0 91.65 C 0 97.7 5.23 103.23 14.72 107.24 C 23.69 111.03 35.57 113.11 48.16 113.11 C 60.76 113.11 72.64 111.03 81.6 107.24 C 91.1 103.23 96.32 97.7 96.32 91.65 L 96.32 75.77 C 96.32 73.74 95.73 71.74 94.55 69.83 C 95.72 67.93 96.32 65.95 96.32 63.89 L 96.32 48.01 C 96.32 46.19 95.85 44.4 94.9 42.67 C 95.84 40.96 96.32 39.17 96.32 37.35 L 96.32 21.46 C 96.32 15.42 91.1 9.88 81.6 5.87"/></symbol>
+  </defs>
+
+  <g class="part" data-part="frame_finetune"><rect class="frame" x="31" y="31" width="1073" height="225" rx="11"/><text class="s" x="52" y="68.71">Fine-Tuning Layer</text></g>
+  <g class="part" data-part="frame_context"><rect class="frame" x="31" y="286" width="1073" height="243" rx="11"/><text class="s" x="52" y="323.71">Context Layer</text></g>
+  <g class="part" data-part="frame_agent"><rect class="frame" x="91" y="601" width="1013" height="223" rx="11"/><text class="s" x="112" y="638.71">Agent Layer</text></g>
+
+  <g class="part" data-part="training"><rect class="pipe" x="334.16" y="106.65" width="138" height="83.7" rx="11"/><text x="403.16" y="141.13">Training</text><text x="403.16" y="170.83">Pipeline</text></g>
+  <g class="part edge" data-part="e_models_registry"><line x1="478.16" y1="148.5" x2="568" y2="148.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(580 148.5)"/><text x="523" y="137.44">Models</text></g>
+  <g class="part" data-part="registry"><use href="#db" x="583" y="92" width="96.32" height="113.11"/><text class="db" x="631.16" y="228.68">Model Registry</text></g>
+  <g class="part edge" data-part="e_models_inference"><line x1="684.32" y1="148.5" x2="778" y2="148.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(790 148.5)"/><text x="731" y="137.44">Models</text></g>
+  <g class="part" data-part="inference_frame"><rect x="794" y="93" width="262" height="138" rx="11" fill="#fff" stroke="#e58925" stroke-width="2"/><text class="s" x="815" y="129.71" style="fill:#232527">Inference Pipeline</text></g>
+  <g class="part" data-part="memory_models"><rect x="817" y="155" width="216" height="54" rx="11" fill="#e58925" stroke="#c64b00" stroke-width="2"/><text x="925" y="189.48">Memory Models</text></g>
+
+  <g class="part edge" data-part="e_sources"><line x1="60" y1="403.5" x2="132" y2="403.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(144 403.5)"/><text data-label="sources" x="96" y="392.44">Sources</text></g>
+  <g class="part" data-part="data_pipeline"><rect class="pipe" x="148" y="361.65" width="138" height="83.7" rx="11"/><text x="217" y="396.13">Data</text><text x="217" y="425.83">Pipeline</text></g>
+  <g class="part edge" data-part="e_docs_warehouse"><line x1="292" y1="403.5" x2="340" y2="403.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(352 403.5)"/><text x="316" y="392.44">Docs</text></g>
+  <g class="part" data-part="warehouse"><use href="#db" x="355" y="347" width="96.32" height="113.11"/><text class="db" x="403.16" y="483.68">Data Warehouse</text></g>
+  <g class="part edge" data-part="e_docs_memory"><line x1="456.32" y1="403.5" x2="504" y2="403.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(516 403.5)"/><text x="480.16" y="392.44">Docs</text></g>
+  <g class="part" data-part="memory_pipeline"><rect class="pipe" x="520" y="361.65" width="138" height="83.7" rx="11"/><text x="589" y="396.13">Memory</text><text x="589" y="425.83">Pipeline</text></g>
+  <g class="part edge" data-part="e_chunks"><line x1="664" y1="403.5" x2="852" y2="403.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(864 403.5)"/><text x="758" y="366.79">Chunks, Vectors,</text></g>
+  <g class="part" data-part="l_graph"><text class="edge-label" x="758" y="392.44">Graph</text></g>
+  <g class="part" data-part="memory_store"><use href="#db" x="867" y="347" width="96.32" height="113.11"/><text class="db s" x="973.32" y="397.19">Memory</text><text class="db s" x="973.32" y="422.84">Store</text></g>
+
+  <g class="part edge" data-part="e_warehouse_training"><line x1="403.16" y1="342" x2="403.16" y2="206.35"/><polygon points="0,0 -14,-6 -14,6" transform="translate(403.16 194.35) rotate(-90)"/></g>
+  <g class="part edge" data-part="e_docs_inference"><path d="M 620 355.65 L 620 300 L 960 300 L 960 247"/><polygon points="0,0 -14,-6 -14,6" transform="translate(960 235) rotate(-90)"/><text class="s" x="966.5" y="279.5">Docs</text></g>
+  <g class="part edge" data-part="e_extracted"><path d="M 900 237 L 900 266 L 560 266 L 560 345.65"/><polygon points="0,0 -14,-6 -14,6" transform="translate(560 357.65) rotate(90)"/><text class="e" x="553.5" y="322">Extracted</text><text class="e" x="553.5" y="347.65">Data</text></g>
+
+  <g class="part" data-part="user"><rect class="plain" x="141" y="726" width="108" height="54" rx="11"/><text x="195" y="760.48" style="fill:#232527">User</text></g>
+  <g class="part edge" data-part="e_user_harness"><line x1="255" y1="739" x2="405" y2="739"/><polygon points="0,0 -14,-6 -14,6" transform="translate(417 739)"/><text x="330" y="728">Message</text><line x1="415" y1="767" x2="265" y2="767"/><polygon points="0,0 -14,-6 -14,6" transform="translate(253 767) rotate(180)"/><text x="335" y="790">Result</text></g>
+  <g class="part" data-part="harness"><rect class="plain" x="421" y="664" width="162" height="138" rx="11"/><text class="s" data-label="harness" data-max="138" x="442" y="700.71" style="fill:#232527">Harness</text><rect x="444" y="727" width="116" height="52" rx="10" fill="url(#llm)" stroke="#e58925" stroke-width="4"/><text x="502" y="760.48" style="fill:#e58925">LLM</text></g>
+  <g class="part edge" data-part="e_tool_calls"><line x1="589" y1="739" x2="817.66" y2="739"/><polygon points="0,0 -14,-6 -14,6" transform="translate(829.66 739)"/><text x="703" y="728">Tool Call</text><line x1="827.66" y1="767" x2="599" y2="767"/><polygon points="0,0 -14,-6 -14,6" transform="translate(587 767) rotate(180)"/><text x="713" y="790">Call Result</text></g>
+  <g class="part" data-part="mcp_server"><rect x="833.66" y="726" width="163" height="54" rx="11" fill="#f9ba84" stroke="#c64b00" stroke-width="2"/><text x="915.16" y="760.48">MCP Server</text></g>
+  <g class="part edge" data-part="e_query"><line x1="901.16" y1="720" x2="901.16" y2="475.11"/><polygon points="0,0 -14,-6 -14,6" transform="translate(901.16 463.11) rotate(-90)"/><text class="e" x="894.66" y="495">Query</text><line x1="929.16" y1="465.11" x2="929.16" y2="710"/><polygon points="0,0 -14,-6 -14,6" transform="translate(929.16 722) rotate(90)"/><text class="s" x="935.66" y="485">Chunks,</text></g>
+  <g class="part" data-part="l_subgraph"><text class="edge-label s" x="935.66" y="510.65">Subgraph</text></g>
+  <g class="part edge" data-part="e_online_source"><path d="M 850 720 L 850 565 L 217 565 L 217 461.35"/><polygon points="0,0 -14,-6 -14,6" transform="translate(217 449.35) rotate(-90)"/><text data-label="online_source" x="533.5" y="554">Source</text></g>
+
+  <g class="part" data-part="eval_harness"><rect x="1217" y="362.65" width="146" height="81.7" rx="10" fill="#d5342a" stroke="#b70000" stroke-width="4"/><text x="1290" y="396.13" style="fill:#fff">Eval</text><text x="1290" y="425.83" style="fill:#fff">Harness</text></g>
+  <g class="part edge k" data-part="e_eval_models"><path d="M 1290 355.65 L 1290 148.5 L 1120 148.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(1108 148.5) rotate(180)"/><text x="1199" y="137.44">Evaluate Models</text></g>
+  <g class="part edge k" data-part="e_eval_memory"><line x1="1210" y1="403.5" x2="1120" y2="403.5"/><polygon points="0,0 -14,-6 -14,6" transform="translate(1108 403.5) rotate(180)"/><text x="1165" y="366.79">Evaluate</text><text x="1165" y="392.44">Memory</text></g>
+  <g class="part edge k" data-part="e_eval_agent"><path d="M 1240 451.35 L 1240 753 L 1120 753"/><polygon points="0,0 -14,-6 -14,6" transform="translate(1108 753) rotate(180)"/><text x="1174" y="776">Evaluate</text><text x="1174" y="801.65">Agent</text></g>
+
+  <g class="part" data-part="observability"><rect class="plain" x="31" y="881" width="1073" height="54" rx="11"/><text x="567.5" y="915.48" style="fill:#232527">Observability</text></g>
+  <g class="part edge" data-part="e_traces"><line x1="60" y1="535" x2="60" y2="865"/><polygon points="0,0 -14,-6 -14,6" transform="translate(60 877) rotate(90)"/><text class="s" x="66.5" y="859.5">Traces</text><line x1="502" y1="830" x2="502" y2="865"/><polygon points="0,0 -14,-6 -14,6" transform="translate(502 877) rotate(90)"/><text class="s" x="508.5" y="859.5">Traces</text></g>
+  <g class="part edge" data-part="e_traces_eval"><path d="M 1110 908 L 1340 908 L 1340 461.35"/><polygon points="0,0 -14,-6 -14,6" transform="translate(1340 449.35) rotate(-90)"/><text class="e" x="1333.5" y="691">Traces</text></g>
+</svg>
   </section>
-  <section class="notes" id="notes" aria-live="polite"></section>
+  <footer>
+    <ul class="legend" id="legend"></ul>
+    <div class="steps">
+      <button type="button" class="prev">Previous</button>
+      <button type="button" class="play">Play</button>
+      <button type="button" class="next">Next</button>
+    </div>
+  </footer>
 </main>
 <script src="chapters.js"></script>
 <script>
 (function () {
-  const { diagram, stops } = window.JOURNEY;
-  const NS = "http://www.w3.org/2000/svg";
+  const { stops } = window.JOURNEY;
   const svg = document.getElementById("map");
   const rail = document.getElementById("rail");
   const notes = document.getElementById("notes");
-  const parts = {};
+  const legend = document.getElementById("legend");
+  const viewButtons = document.querySelectorAll(".views button");
+  const prev = document.querySelector(".steps .prev");
+  const next = document.querySelector(".steps .next");
+  const play = document.querySelector(".steps .play");
+  const parts = [...svg.querySelectorAll("[data-part]")];
+  const all = parts.map((g) => g.dataset.part);
+  const labels = [...svg.querySelectorAll("[data-label]")];
+  const defaults = Object.fromEntries(labels.map((t) => [t.dataset.label, t.textContent]));
   let current = -1;
+  let view = "chapter";
   let timer = null;
 
-  const el = (name, attrs, parent) => {
-    const node = document.createElementNS(NS, name);
-    for (const key in attrs) node.setAttribute(key, attrs[key]);
-    if (parent) parent.appendChild(node);
-    return node;
-  };
+  const partsOf = (stop) => new Set(stop.parts === "all" ? all : stop.parts);
 
-  const arrivesAt = {};
-  stops.forEach((stop, index) => stop.adds.forEach((id) => { arrivesAt[id] = index; }));
-
-  function drawNode(node) {
-    const g = el("g", { class: `node ${node.kind}` }, svg);
-    const { x, y, w, h } = node;
-    el("rect", { class: "ring", x: x - 11, y: y - 11, width: w + 22, height: h + 22, rx: node.kind === "group" ? 34 : 22 }, g);
-    if (node.kind === "store") {
-      const ry = 19;
-      el("path", { class: "shape", d: `M${x},${y + ry} A${w / 2},${ry} 0 0 1 ${x + w},${y + ry} V${y + h - ry} A${w / 2},${ry} 0 0 1 ${x},${y + h - ry} Z` }, g);
-      el("path", { class: "shape", d: `M${x},${y + ry} A${w / 2},${ry} 0 0 0 ${x + w},${y + ry}`, style: "fill:none" }, g);
-    } else {
-      el("rect", { class: "shape", x, y, width: w, height: h, rx: node.kind === "group" ? 24 : 12 }, g);
+  function setLabel(text, value) {
+    const x = text.getAttribute("x");
+    const y = parseFloat(text.dataset.y || text.getAttribute("y"));
+    text.dataset.y = y;
+    text.textContent = "";
+    text.style.fontSize = "";
+    const lines = value.split("\n");
+    lines.forEach((line, i) => {
+      const span = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+      span.setAttribute("x", x);
+      span.setAttribute("y", y - (lines.length - 1 - i) * 25.65);
+      span.textContent = line;
+      text.appendChild(span);
+    });
+    const max = parseFloat(text.dataset.max);
+    if (max) {
+      const width = text.getComputedTextLength();
+      if (width > max) text.style.fontSize = `${Math.floor(22 * max / width)}px`;
     }
-    const text = node.kind === "group"
-      ? el("text", { x: x + 26, y: y + 36 }, g)
-      : el("text", { x: x + w / 2, y: y + h / 2 + (node.kind === "store" ? 10 : 0) }, g);
-    text.textContent = node.label;
-    parts[node.id] = g;
   }
 
-  function arrowHead(path, atEnd, size, parent) {
-    const total = path.getTotalLength();
-    const tip = path.getPointAtLength(atEnd ? total : 0);
-    const back = path.getPointAtLength(atEnd ? total - 2 : 2);
-    const angle = Math.atan2(tip.y - back.y, tip.x - back.x) * 180 / Math.PI;
-    el("polygon", { points: `0,0 ${-size},${-size * 0.42} ${-size},${size * 0.42}`, transform: `translate(${tip.x},${tip.y}) rotate(${angle})` }, parent);
+  function paintMap(index) {
+    const stop = stops[index];
+    const now = partsOf(stop);
+    const before = new Set();
+    const names = { ...defaults };
+    stops.slice(0, index + 1).forEach((s, i) => {
+      if (i < index && !s.overview) partsOf(s).forEach((id) => before.add(id));
+      Object.assign(names, s.labels || {});
+    });
+    parts.forEach((g) => {
+      const id = g.dataset.part;
+      const state = now.has(id) ? "now" : before.has(id) ? (view === "sofar" ? "now" : "past") : "ahead";
+      g.classList.remove("now", "past", "ahead");
+      g.classList.add(state);
+    });
+    labels.forEach((t) => setLabel(t, names[t.dataset.label]));
+    const items = view === "sofar"
+      ? [["l-now", "Up to this chapter"], ["l-ahead", "Later chapters"]]
+      : [["l-now", "This chapter"], ["l-past", "Earlier chapters"], ["l-ahead", "Later chapters"]];
+    legend.innerHTML = items.map(([cls, text]) => `<li class="${cls}"><i></i>${text}</li>`).join("");
   }
 
-  function drawEdge(edge) {
-    const g = el("g", { class: `edge ${edge.line || ""}` }, svg);
-    const path = el("path", { d: edge.d, pathLength: 1 }, g);
-    const size = edge.line === "bold" ? 26 : 20;
-    arrowHead(path, true, size, g);
-    if (edge.arrows === "both") arrowHead(path, false, size, g);
-    if (edge.label) el("text", { x: edge.lx, y: edge.ly }, g).textContent = edge.label;
-    parts[edge.id] = g;
+  const STATUS = { reading: "Theory", unreleased: "Coming soon" };
+
+  function paintNotes(index) {
+    const stop = stops[index];
+    const isFinal = stop.id === "final";
+    const tag = STATUS[stop.status] ? `<em>${STATUS[stop.status]}</em>` : "";
+    notes.innerHTML = `
+      <p class="where">${isFinal ? "After Chapter 12" : `Chapter ${index + 1} of 12`}${tag}</p>
+      <h1>${stop.title}</h1>
+      <p class="fits">${stop.fits}</p>`;
+    prev.disabled = index === 0;
+    next.disabled = index === stops.length - 1;
   }
 
   function drawRail() {
@@ -233,103 +263,56 @@
     });
   }
 
-  function paintMap(index) {
-    const stop = stops[index];
-    let order = 0;
-    const ids = diagram.nodes.concat(diagram.edges).map((part) => part.id);
-    ids.forEach((id) => {
-      const g = parts[id];
-      const at = arrivesAt[id];
-      const state = at === index ? "new" : at < index ? "built" : "ahead";
-      g.classList.remove("new", "built", "ahead", "spot", "arrive");
-      g.classList.add(state);
-      if (stop.spotlight.includes(id)) g.classList.add("spot");
-      g.style.animationDelay = "";
-      if (state === "new") {
-        void g.getBoundingClientRect();
-        g.style.animationDelay = `${order * 110}ms`;
-        g.querySelectorAll("path, polygon, text").forEach((child) => { child.style.animationDelay = g.classList.contains("edge") ? `${order * 110}ms` : ""; });
-        g.classList.add("arrive");
-        order += 1;
-      }
-    });
-  }
-
-  const STATUS = {
-    reading: "No code in this chapter. Read it in the book.",
-    unreleased: "The code and guides of this chapter are not released yet.",
-  };
-
-  function paintNotes(index) {
-    const stop = stops[index];
-    const isFinal = stop.id === "final";
-    const list = stop.learn.map((item) => `<li>${item}</li>`).join("");
-    notes.innerHTML = `
-      <p class="where">${isFinal ? "After Chapter 12" : `Chapter ${index + 1} of 12`}</p>
-      <h1>${stop.title}</h1>
-      ${STATUS[stop.status] ? `<p class="status">${STATUS[stop.status]}</p>` : ""}
-      ${list ? `<h2>What you learn</h2><ul>${list}</ul>` : ""}
-      <h2>${isFinal ? "What you built" : "What you build"}</h2><p>${stop.build}</p>
-      <h2>Where it fits</h2><p>${stop.fits}</p>
-      ${isFinal ? "" : `<h2>The system after this chapter</h2><p>${stop.now}</p>`}
-      <div class="steps">
-        <button type="button" class="prev" ${index === 0 ? "disabled" : ""}>Previous</button>
-        <button type="button" class="play">${timer ? "Pause" : "Play"}</button>
-        <button type="button" class="next" ${index === stops.length - 1 ? "disabled" : ""}>Next</button>
-      </div>`;
-    notes.querySelector(".prev").addEventListener("click", () => { stopPlaying(); go(index - 1); });
-    notes.querySelector(".next").addEventListener("click", () => { stopPlaying(); go(index + 1); });
-    notes.querySelector(".play").addEventListener("click", togglePlaying);
-  }
-
-  function go(index) {
-    if (index < 0 || index >= stops.length || index === current) return;
-    current = index;
-    rail.style.setProperty("--progress", index / (stops.length - 1));
+  function render() {
+    rail.style.setProperty("--progress", current / (stops.length - 1));
     rail.querySelectorAll("li").forEach((li, i) => {
-      li.className = i < index ? "past" : i === index ? "current" : "";
-      li.firstChild.setAttribute("aria-current", i === index ? "step" : "false");
+      li.className = i < current ? "past" : i === current ? "current" : "";
+      li.firstChild.setAttribute("aria-current", i === current ? "step" : "false");
     });
-    paintMap(index);
-    paintNotes(index);
-    history.replaceState(null, "", `#${stops[index].id}`);
+    viewButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+    paintMap(current);
+    paintNotes(current);
+    history.replaceState(null, "", `#${stops[current].id}${view === "sofar" ? "/sofar" : ""}`);
+  }
+
+  function go(index, nextView = view) {
+    if (index < 0 || index >= stops.length) return;
+    if (index === current && nextView === view) return;
+    current = index;
+    view = nextView;
+    render();
   }
 
   function stopPlaying() {
     clearInterval(timer);
     timer = null;
-    const button = notes.querySelector(".play");
-    if (button) button.textContent = "Play";
+    play.textContent = "Play";
   }
 
   function togglePlaying() {
     if (timer) return stopPlaying();
-    const start = current === stops.length - 1 ? 0 : current + 1;
-    timer = setInterval(() => {
-      if (current === stops.length - 1) return stopPlaying();
-      go(current + 1);
-    }, 3200);
-    go(start);
-    notes.querySelector(".play").textContent = "Pause";
+    go(current === stops.length - 1 ? 0 : current + 1);
+    timer = setInterval(() => (current === stops.length - 1 ? stopPlaying() : go(current + 1)), 3200);
+    play.textContent = "Pause";
   }
 
   function fromHash() {
-    const index = stops.findIndex((stop) => stop.id === location.hash.slice(1));
-    return index < 0 ? 0 : index;
+    const [id, mode] = location.hash.slice(1).split("/");
+    const index = stops.findIndex((stop) => stop.id === id);
+    go(index < 0 ? 0 : index, mode === "sofar" ? "sofar" : "chapter");
   }
 
-  svg.setAttribute("viewBox", diagram.viewBox);
-  diagram.nodes.filter((node) => node.kind === "group").forEach(drawNode);
-  diagram.edges.forEach(drawEdge);
-  diagram.nodes.filter((node) => node.kind !== "group").forEach(drawNode);
-  drawRail();
-  go(fromHash());
-
-  window.addEventListener("hashchange", () => go(fromHash()));
+  viewButtons.forEach((b) => b.addEventListener("click", () => go(current, b.dataset.view)));
+  prev.addEventListener("click", () => { stopPlaying(); go(current - 1); });
+  next.addEventListener("click", () => { stopPlaying(); go(current + 1); });
+  play.addEventListener("click", togglePlaying);
+  window.addEventListener("hashchange", fromHash);
   window.addEventListener("keydown", (event) => {
     if (event.key === "ArrowRight") { stopPlaying(); go(current + 1); }
     if (event.key === "ArrowLeft") { stopPlaying(); go(current - 1); }
   });
+  drawRail();
+  fromHash();
 })();
 </script>
 </body>

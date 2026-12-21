@@ -12,8 +12,8 @@ The request is: $ARGUMENTS
 
 | File | What it holds |
 | --- | --- |
-| [`chapters.js`](chapters.js) | Per chapter: what the reader learns, builds, where it fits in the system, and which parts of the diagram it adds. Read it before you introduce or recap a chapter |
-| [`map.html`](map.html) | The same data as an animated map, one state per chapter plus the final system |
+| [`chapters.js`](chapters.js) | Per chapter: what the reader learns, builds, where it fits in the system, and which parts of the diagram it covers. Read it before you introduce or recap a chapter |
+| [`map.html`](map.html) | The book's architecture diagram, one state per chapter plus the final system. `#ch05` shows what the chapter covers, `#ch05/sofar` everything up to it |
 | `.journey.json`, at the repo root | The reader's progress. Untracked. You create and update it |
 
 ## 1. Anchor the reader
