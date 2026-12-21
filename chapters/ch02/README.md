@@ -1,5 +1,9 @@
 # Chapter 2: Ingesting your data
 
+![The part of the system Chapter 2 covers, highlighted on the architecture diagram](../../assets/chapters/ch02.png)
+
+*Highlighted: what this chapter covers. Faded: the rest of the system.*
+
 ## Quick start
 
 Ingest ten Substack articles into MongoDB. No API keys needed. It assumes you went through [Base setup](../../setup/README.md). If you stopped the local stack since, bring it back with `make local-start`.

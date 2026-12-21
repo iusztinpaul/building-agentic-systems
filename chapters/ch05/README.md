@@ -1,5 +1,9 @@
 # Chapter 5: Building your personal assistant with agentic RAG
 
+![The part of the system Chapter 5 covers, highlighted on the architecture diagram](../../assets/chapters/ch05.png)
+
+*Highlighted: what this chapter covers. Faded: the rest of the system.*
+
 ## Quick start
 
 Turn the ingested documents into a searchable memory and query it. It needs a `VOYAGE_API_KEY` in `.env` (step 1 of [Setting up the memory pipeline](01_setup_memory_pipeline.md)) and the local stack and the user from [Base setup](../../setup/README.md).

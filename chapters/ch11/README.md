@@ -1,5 +1,9 @@
 # Chapter 11: Deploying open-weight models
 
+![The part of the system Chapter 11 covers, highlighted on the architecture diagram](../../assets/chapters/ch11.png)
+
+*Highlighted: what this chapter covers. Faded: the rest of the system.*
+
 ## Quick start
 
 Serve a small open-weight LLM on Modal, test it, and stop it. It needs Modal set up, as shown in [Deploying embedding models on Modal](../ch05/03_bonus_modal_embeddings.md#1-set-up-modal).
