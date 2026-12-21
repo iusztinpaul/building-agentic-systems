@@ -35,7 +35,7 @@ window.JOURNEY = {
       short: "Deploy data",
       title: "Running and deploying data pipelines",
       status: "code",
-      parts: ["e_sources", "data_pipeline", "e_online_source"],
+      parts: ["frame_context", "e_sources", "data_pipeline", "e_docs_warehouse", "warehouse", "e_online_source"],
       labels: { sources: "Batch\nSources", online_source: "Online Source" },
       learn: [
         "Offline versus online ingestion: a backfill over thousands of documents, and one URL on demand",
@@ -66,7 +66,7 @@ window.JOURNEY = {
       title: "Building your personal assistant with agentic RAG",
       status: "code",
       parts: ["frame_agent", "user", "e_user_harness", "harness", "e_tool_calls", "mcp_server", "e_query", "memory_store", "e_chunks", "memory_pipeline", "e_docs_memory", "e_docs_inference", "e_extracted", "memory_models"],
-      labels: { harness: "Claude Code / Pi" },
+      labels: { prebuilt: "Claude Code / Pi" },
       learn: [
         "How documents become memory: chunking, embedding, and indexing",
         "How hybrid search combines keywords and vectors",
@@ -81,14 +81,14 @@ window.JOURNEY = {
       short: "Harness",
       title: "Implementing your custom harness",
       status: "code",
-      parts: ["harness", "e_user_harness", "e_tool_calls"],
-      labels: { harness: "Harness" },
+      parts: ["user", "e_user_harness", "harness", "e_tool_calls"],
+      labels: { prebuilt: "", harness: "Custom Harness" },
       learn: [
         "What is inside a harness: the agent loop, tools, sub-agents, permissions, hooks, and sessions",
         "How a harness connects to MCP servers",
       ],
       build: "The tree CLI, your own minimal agent in TypeScript, which answers your questions by calling an LLM and the memory tools.",
-      fits: "Your own harness takes the place of Claude Code or Pi.",
+      fits: "Your custom harness takes the place of Claude Code or Pi.",
       now: "The full assistant loop: you ask, the harness reasons with a model, and the memory answers.",
     },
     {
@@ -122,7 +122,7 @@ window.JOURNEY = {
       short: "Unified memory",
       title: "Enhancing the personal assistant with a unified memory",
       status: "code",
-      parts: ["memory_pipeline", "memory_store", "l_graph", "l_subgraph", "e_docs_inference", "e_extracted", "memory_models"],
+      parts: ["e_docs_memory", "memory_pipeline", "e_chunks", "l_graph", "memory_store", "e_query", "l_subgraph", "mcp_server", "e_tool_calls", "e_online_source", "e_docs_inference", "e_extracted", "memory_models"],
       learn: [
         "How a knowledge graph complements chunks and vectors",
         "How an LLM extracts entities and relations, and how duplicates get resolved and consolidated",
@@ -136,7 +136,7 @@ window.JOURNEY = {
       short: "Training",
       title: "Training open-weight models",
       status: "unreleased",
-      parts: ["frame_finetune", "training", "e_warehouse_training", "e_eval_models"],
+      parts: ["frame_finetune", "training", "e_warehouse_training", "e_models_registry", "registry", "e_eval_models", "eval_harness"],
       learn: [
         "How to train open-weight models on your own documents",
       ],
@@ -149,7 +149,7 @@ window.JOURNEY = {
       short: "Serving",
       title: "Deploying open-weight models",
       status: "code",
-      parts: ["e_models_registry", "registry", "e_models_inference", "inference_frame", "memory_models"],
+      parts: ["registry", "e_models_inference", "inference_frame", "memory_models", "e_docs_inference", "e_extracted", "memory_pipeline", "e_docs_memory", "e_chunks"],
       learn: [
         "How to serve an open-weight LLM behind an API",
         "How to swap a hosted model for one you host yourself",
