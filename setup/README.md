@@ -2,20 +2,6 @@
 
 Get the code running on your laptop, with no API keys and no GPU. This is the base every chapter builds on, not the whole system. Each chapter adds its own API keys, pipelines, and deployments.
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It does the whole setup with you and checks that it works. To do it yourself, skip to [Before you start](#before-you-start).
-
-```text
-Set up the code of the book "Agent Engineering" on my machine and verify that it works:
-https://github.com/iusztinpaul/building-agentic-systems
-
-1. Clone the repository if I am not already in it.
-2. Read docs/agents/guiding-readers.md, then follow it through "Before you start" and the
-   "Quickstart" of setup/README.md.
-3. Tell me what its "Next steps" says, without running it.
-```
-
 ## Before you start
 
 You need `git`, `make`, `uv`, and Docker. If you are missing any of them, or are not sure, go through [Installing the tools](01_installing_the_tools.md) first.

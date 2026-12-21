@@ -14,15 +14,6 @@ Expected outcome: both runs end with `Done. Flow completed successfully.`, and `
 
 The two optional guides move the same pipeline to the cloud.
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
-
-```text
-Guide me through Chapter 3 of the book "Agent Engineering".
-Read docs/agents/guiding-readers.md, then follow it through chapters/ch03/README.md.
-```
-
 ## Guides
 
 1. [Offline batch processing: backfills and crons](01_offline_pipeline.md), section 3.1.2

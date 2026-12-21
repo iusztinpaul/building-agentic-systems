@@ -8,7 +8,7 @@
 
 This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning).
 
-[Give this to your agent](#give-this-to-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Costs](#costs) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
+[Learn with your agent](#learn-with-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Costs](#costs) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
 ![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
 
@@ -21,20 +21,21 @@ In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halve
 - **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
 - **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
 
-## Give this to your agent
+## Learn with your agent
 
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in an empty folder or in your clone of this repository. It installs, sets up, and runs the code with you. Every chapter with code has its own prompt and a Quick start with the commands.
+Open a coding agent, such as Claude Code or Codex, in your clone of this repository, and give it this prompt:
 
 ```text
-Help me install, set up, and run the code of the book "Agent Engineering":
-https://github.com/iusztinpaul/building-agentic-systems
-
-1. Clone the repository if I am not already in it.
-2. Unless make check-setup already prints only [OK], follow the prompt under "Give this to
-   your agent" in setup/README.md.
-3. Ask me which chapter I am reading, then follow the prompt under the same heading in
-   that chapter's README.md, under chapters/. If it has none, tell me what that README says.
+Start the journey.
 ```
+
+It loads the [`journey`](.agents/skills/journey/SKILL.md) skill, which turns the agent into your teacher. It finds where you are in the book, shows you each chapter on an animated map of the system, and goes through the setup and the guides with you, pausing for your questions.
+
+- To pick up where you left off, give it the same prompt.
+- To jump to a chapter, say `Start the journey at Chapter 5`.
+- To only install and run the code, without the teaching, say `Start the journey in setup mode`.
+
+If your agent doesn't load skills from `.agents/skills/`, ask it to read and follow [`.agents/skills/journey/SKILL.md`](.agents/skills/journey/SKILL.md).
 
 ## Table of contents
 

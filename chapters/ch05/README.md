@@ -14,16 +14,6 @@ Expected outcome: the run ends with `Done. Flow completed successfully.`, the se
 
 Duplicates are not ingested again. If you ran the Chapter 3 backfill, the first command also embeds its ~10,000 documents, which takes about 10 minutes on Tier 1.
 
-## Give this to your agent
-
-Copy this prompt into a coding agent, such as Claude Code or Codex, opened in your clone of this repository.
-
-```text
-Guide me through Chapter 5 of the book "Agent Engineering".
-Read docs/agents/guiding-readers.md, then follow it through chapters/ch05/README.md. At the
-end, search the memory with a question of mine and show me the chunks that came back.
-```
-
 ## Guides
 
 1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
