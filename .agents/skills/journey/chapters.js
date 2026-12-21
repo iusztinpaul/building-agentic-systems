@@ -65,7 +65,7 @@ window.JOURNEY = {
       short: "Agentic RAG",
       title: "Building your personal assistant with agentic RAG",
       status: "code",
-      parts: ["frame_agent", "user", "e_user_harness", "harness", "e_tool_calls", "mcp_server", "e_query", "memory_store", "e_chunks", "memory_pipeline", "e_docs_memory", "e_docs_inference", "e_extracted", "memory_models", "warehouse", "e_online_source"],
+      parts: ["frame_agent", "user", "e_user_harness", "harness", "e_tool_calls", "mcp_server", "e_query", "memory_store", "e_chunks", "memory_pipeline", "e_docs_memory", "warehouse", "e_online_source"],
       labels: { prebuilt: "Claude Code / Pi" },
       learn: [
         "How documents become memory: chunking, embedding, and indexing",
