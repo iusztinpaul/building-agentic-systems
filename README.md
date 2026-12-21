@@ -45,6 +45,8 @@ The mental model below summarizes the contents covered in this book.
 
 *The system you build, chapter by chapter.*
 
+For the full experience, open [`assets/journey_map.html`](assets/journey_map.html) in your browser from your clone, and step through the chapters, one at a time or everything so far.
+
 ### One system, not one folder per chapter
 
 The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
