@@ -53,12 +53,7 @@
   .plate { border: 2px dashed var(--line); border-radius: 11px; padding: 14px; min-height: 0; display: grid; place-items: center; }
   .plate svg { width: 100%; height: calc(100vh - 330px); min-height: 320px; display: block; }
 
-  footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); }
-  .legend li { display: flex; align-items: center; gap: 8px; }
-  .legend i { width: 22px; height: 14px; border-radius: 4px; background: var(--orange-soft); border: 2px solid var(--orange-dark); }
-  .legend .l-past i { opacity: 0.3; }
-  .legend .l-ahead i { opacity: 0.1; }
+  footer { display: flex; justify-content: flex-end; }
   .steps { display: flex; gap: 8px; }
   .steps button { padding: 7px 16px; border-radius: 11px; border: 2px solid var(--ink); background: #fff; font-weight: 700; }
   .steps .next { background: var(--ink); color: #fff; }
@@ -162,7 +157,6 @@
 </svg>
   </section>
   <footer>
-    <ul class="legend" id="legend"></ul>
     <div class="steps">
       <button type="button" class="prev">Previous</button>
       <button type="button" class="next">Next</button>
@@ -176,7 +170,6 @@
   const svg = document.getElementById("map");
   const rail = document.getElementById("rail");
   const notes = document.getElementById("notes");
-  const legend = document.getElementById("legend");
   const viewButtons = document.querySelectorAll(".views button");
   const prev = document.querySelector(".steps .prev");
   const next = document.querySelector(".steps .next");
@@ -226,10 +219,6 @@
       g.classList.add(state);
     });
     labels.forEach((t) => setLabel(t, names[t.dataset.label]));
-    const items = view === "sofar"
-      ? [["l-now", "Up to this chapter"], ["l-ahead", "Later chapters"]]
-      : [["l-now", "This chapter"], ["l-past", "Earlier chapters"], ["l-ahead", "Later chapters"]];
-    legend.innerHTML = items.map(([cls, text]) => `<li class="${cls}"><i></i>${text}</li>`).join("");
   }
 
   const STATUS = { reading: "Theory", unreleased: "Coming soon" };
