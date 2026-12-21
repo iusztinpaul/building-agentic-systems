@@ -223,7 +223,7 @@ apps/harness/.bun/
 
 # Generated visualizations
 *.html
+!assets/journey/map.html
 
-# The journey skill: keep its map, ignore the reader's progress
-!.agents/skills/journey/map.html
-.journey.json
+# The teach-me skill: ignore the reader's progress
+.teach-me.json

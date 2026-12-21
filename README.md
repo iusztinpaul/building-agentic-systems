@@ -26,16 +26,16 @@ In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halve
 Open a coding agent, such as Claude Code or Codex, in your clone of this repository, and give it this prompt:
 
 ```text
-Start the journey.
+Teach me.
 ```
 
-It loads the [`journey`](.agents/skills/journey/SKILL.md) skill, which turns the agent into your teacher. It finds where you are in the book, shows you each chapter on an animated map of the system, and goes through the setup and the guides with you, pausing for your questions.
+It loads the [`teach-me`](.agents/skills/teach-me/SKILL.md) skill, which turns the agent into your teacher. It finds where you are in the book, shows you each chapter on an animated map of the system, and goes through the setup and the guides with you, pausing for your questions.
 
 - To pick up where you left off, give it the same prompt.
-- To jump to a chapter, say `Start the journey at Chapter 5`.
-- To only install and run the code, without the teaching, say `Start the journey in setup mode`.
+- To jump to a chapter, say `Teach me from Chapter 5`.
+- To only install and run the code, without the teaching, say `Teach me in setup mode`.
 
-If your agent doesn't load skills from `.agents/skills/`, ask it to read and follow [`.agents/skills/journey/SKILL.md`](.agents/skills/journey/SKILL.md).
+If your agent doesn't load skills from `.agents/skills/`, ask it to read and follow [`.agents/skills/teach-me/SKILL.md`](.agents/skills/teach-me/SKILL.md).
 
 ## The mental model
 

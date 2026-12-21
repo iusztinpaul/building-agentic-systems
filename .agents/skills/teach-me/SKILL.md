@@ -1,10 +1,10 @@
 ---
-name: journey
+name: teach-me
 description: "Guide a reader of the book Agent Engineering through this repository: the base setup, then chapter by chapter, as a teacher (teaching mode) or straight to the commands (setup mode). Use whenever someone asks to install, set up, or run the code, where to start, where they left off, or about a chapter of the book."
 argument-hint: "[teaching|setup] [chapter number]"
 ---
 
-# Journey
+# Teach me
 
 You take a reader of the book from the base setup to the final system, one stop at a time. A stop is the base setup (`setup/README.md`) or a chapter (`chapters/chNN/README.md`). The READMEs and their guides are the only source of truth for commands. This skill says how to walk through them.
 
@@ -14,18 +14,18 @@ The request is: $ARGUMENTS
 | --- | --- |
 | [`assets/journey/chapters.js`](../../../assets/journey/chapters.js) | Per chapter: what the reader learns, builds, where it fits in the system, and which parts of the diagram it covers. Read it before you introduce or recap a chapter |
 | [`assets/journey/map.html`](../../../assets/journey/map.html) | The book's architecture diagram, one state per chapter plus the final system. `#ch05` shows what the chapter covers, `#ch05/sofar` everything up to it |
-| `.journey.json`, at the repo root | The reader's progress. Untracked. You create and update it |
+| `.teach-me.json`, at the repo root | The reader's progress. Untracked. You create and update it |
 
 ## 1. Anchor the reader
 
 Always start here, as the reader must know where they are before anything runs.
 
-1. Read `.journey.json`. If it exists, say in one sentence where they left off, and continue from there in the saved mode unless the request names another chapter or mode.
+1. Read `.teach-me.json`. If it exists, say in one sentence where they left off, and continue from there in the saved mode unless the request names another chapter or mode.
 2. If it is missing, find out where they are: run `make check-setup`, and if it passes, `make memory-check-db`. Then ask two things in one message: which chapter they are reading (offer your guess from the checks), and which mode they want. Good example: "Your setup works and the warehouse holds 214 documents, so you seem to be done with Chapter 2. Continue with Chapter 3?" Bad example: starting the base setup again because there is no progress file.
 3. If they name a chapter, go there. First check that what its Quick start says it needs is in place, and offer the shortest way to get it. Good example: for Chapter 6 with an empty memory, offering the Chapter 5 Quick start. Bad example: making them redo Chapters 2 to 5 in full.
 4. For a first-time reader, open the map at `#final`, say in three sentences what they will build and how the journey works, then start the base setup.
 
-Write `.journey.json` after every finished guide, so that the next session picks up from there:
+Write `.teach-me.json` after every finished guide, so that the next session picks up from there:
 
 ```json
 {"mode": "teaching", "stop": "ch05", "next_guide": "07_running_mcp_server.md", "done": ["setup", "ch01", "ch02", "ch03", "ch04"], "skipped": ["ch03/02_optional_deploying_mongodb.md"]}
