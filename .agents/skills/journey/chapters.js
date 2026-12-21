@@ -82,7 +82,7 @@ window.JOURNEY = {
       title: "Implementing your custom harness",
       status: "code",
       parts: ["user", "e_user_harness", "harness", "e_tool_calls"],
-      labels: { prebuilt: "", harness: "Custom Harness" },
+      labels: { prebuilt: "", harness: "Custom\nHarness" },
       learn: [
         "What is inside a harness: the agent loop, tools, sub-agents, permissions, hooks, and sessions",
         "How a harness connects to MCP servers",
