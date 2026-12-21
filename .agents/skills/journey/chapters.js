@@ -149,7 +149,7 @@ window.JOURNEY = {
       short: "Serving",
       title: "Deploying open-weight models",
       status: "code",
-      parts: ["registry", "e_models_inference", "inference_frame", "memory_models", "e_docs_inference", "e_extracted", "memory_pipeline", "e_docs_memory", "e_chunks"],
+      parts: ["registry", "e_models_inference", "inference_frame", "memory_models", "e_docs_inference", "e_extracted", "memory_pipeline", "e_docs_memory", "e_chunks", "l_graph", "memory_store", "warehouse"],
       learn: [
         "How to serve an open-weight LLM behind an API",
         "How to swap a hosted model for one you host yourself",
