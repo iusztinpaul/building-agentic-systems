@@ -10,10 +10,6 @@ This repository contains the code for building **Tree**, a personal assistant ro
 
 [Learn with your agent](#learn-with-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Costs](#costs) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
-![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
-
-*The system you build by the end of the book.*
-
 > **The book is not released yet.** The cover, the link to the book at Manning, and the ISBN will be added here at release.
 
 In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
@@ -63,7 +59,9 @@ If something fails, see [Troubleshooting](setup/04_troubleshooting.md).
 
 The mental model below summarizes the contents covered in this book.
 
-> **Coming soon:** The mental model diagram will be added here.
+![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
+
+*The system you build by the end of the book.*
 
 ### One system, not one folder per chapter
 
