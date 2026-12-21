@@ -122,7 +122,7 @@ window.JOURNEY = {
       short: "Unified memory",
       title: "Enhancing the personal assistant with a unified memory",
       status: "code",
-      parts: ["e_docs_memory", "memory_pipeline", "e_chunks", "l_graph", "memory_store", "e_query", "l_subgraph", "mcp_server", "e_tool_calls", "e_online_source", "e_docs_inference", "e_extracted", "memory_models"],
+      parts: ["e_docs_memory", "memory_pipeline", "e_chunks", "l_graph", "memory_store", "e_query", "l_subgraph", "mcp_server", "e_tool_calls", "e_online_source", "e_docs_inference", "e_extracted", "memory_models", "warehouse"],
       learn: [
         "How a knowledge graph complements chunks and vectors",
         "How an LLM extracts entities and relations, and how duplicates get resolved and consolidated",
