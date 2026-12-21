@@ -13,7 +13,7 @@ window.JOURNEY = {
         "How the book builds the system, one chapter at a time",
       ],
       build: "Nothing yet. You get the base setup running, so every later chapter has a database and a pipeline runner to build on.",
-      fits: "The whole map: every layer you build across the book.",
+      fits: "The whole architecture of the personal assistant of what you'll build by the end.",
       now: "A designed system and a working local stack, with no part of Tree built yet.",
     },
     {
