@@ -60,7 +60,7 @@ User-facing:
 
 Agent-facing:
 - GLOSSARY.md: domain used by agents during development
-- .agents/skills/journey/: the skill that guides readers through the setup and the chapters. When a chapter's scope changes, update its entry in `chapters.js`
+- .agents/skills/journey/: the skill that guides readers through the setup and the chapters. When a chapter's scope changes, update its entry in `assets/journey/chapters.js`, which also drives the map in `assets/journey/map.html`
 - docs/agents/: core agent documentation 
 - docs/notes/: random notes used during development. Nothing official. Don't take it for granted. Use it only as the last resort to fill in gaps. 
 

@@ -12,8 +12,8 @@ The request is: $ARGUMENTS
 
 | File | What it holds |
 | --- | --- |
-| [`chapters.js`](chapters.js) | Per chapter: what the reader learns, builds, where it fits in the system, and which parts of the diagram it covers. Read it before you introduce or recap a chapter |
-| [`assets/journey_map.html`](../../../assets/journey_map.html) | The book's architecture diagram, one state per chapter plus the final system. `#ch05` shows what the chapter covers, `#ch05/sofar` everything up to it |
+| [`assets/journey/chapters.js`](../../../assets/journey/chapters.js) | Per chapter: what the reader learns, builds, where it fits in the system, and which parts of the diagram it covers. Read it before you introduce or recap a chapter |
+| [`assets/journey/map.html`](../../../assets/journey/map.html) | The book's architecture diagram, one state per chapter plus the final system. `#ch05` shows what the chapter covers, `#ch05/sofar` everything up to it |
 | `.journey.json`, at the repo root | The reader's progress. Untracked. You create and update it |
 
 ## 1. Anchor the reader
@@ -49,7 +49,7 @@ Do one step per turn, then stop and wait. Never chain two guides, as the reader 
 1. **Show the map.** Open it at the chapter, such as `#ch05`:
 
    ```bash
-   python3 -m webbrowser "file://$PWD/assets/journey_map.html#ch05"
+   python3 -m webbrowser "file://$PWD/assets/journey/map.html#ch05"
    ```
 
    If it can't open, give them the path and the chapter to select. Then say, from `chapters.js`, what they learn, what they build, and where it sits relative to what they built so far and what comes next. At most six sentences. End with: "Any questions, or shall we continue?"

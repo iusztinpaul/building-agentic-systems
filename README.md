@@ -45,7 +45,7 @@ The mental model below summarizes the contents covered in this book.
 
 *The system you build, chapter by chapter.*
 
-For the full experience, open [`assets/journey_map.html`](assets/journey_map.html) in your browser from your clone, and step through the chapters, one at a time or everything so far.
+For the full experience, open [`assets/journey/map.html`](assets/journey/map.html) in your browser from your clone, and step through the chapters, one at a time or everything so far.
 
 ### One system, not one folder per chapter
 
