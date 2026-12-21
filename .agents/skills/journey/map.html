@@ -165,7 +165,6 @@
     <ul class="legend" id="legend"></ul>
     <div class="steps">
       <button type="button" class="prev">Previous</button>
-      <button type="button" class="play">Play</button>
       <button type="button" class="next">Next</button>
     </div>
   </footer>
@@ -181,14 +180,12 @@
   const viewButtons = document.querySelectorAll(".views button");
   const prev = document.querySelector(".steps .prev");
   const next = document.querySelector(".steps .next");
-  const play = document.querySelector(".steps .play");
   const parts = [...svg.querySelectorAll("[data-part]")];
   const all = parts.map((g) => g.dataset.part);
   const labels = [...svg.querySelectorAll("[data-label]")];
   const defaults = Object.fromEntries(labels.map((t) => [t.dataset.label, t.textContent]));
   let current = -1;
   let view = "chapter";
-  let timer = null;
 
   const partsOf = (stop) => new Set(stop.parts === "all" ? all : stop.parts);
 
@@ -257,7 +254,7 @@
       button.type = "button";
       button.setAttribute("aria-label", isFinal ? stop.short : `Chapter ${index + 1}: ${stop.title}`);
       button.innerHTML = `<span class="dot">${isFinal ? "&#10003;" : index + 1}</span><span class="name">${stop.short}</span>`;
-      button.addEventListener("click", () => { stopPlaying(); go(index); });
+      button.addEventListener("click", () => go(index));
       li.appendChild(button);
       rail.appendChild(li);
     });
@@ -283,19 +280,6 @@
     render();
   }
 
-  function stopPlaying() {
-    clearInterval(timer);
-    timer = null;
-    play.textContent = "Play";
-  }
-
-  function togglePlaying() {
-    if (timer) return stopPlaying();
-    go(current === stops.length - 1 ? 0 : current + 1);
-    timer = setInterval(() => (current === stops.length - 1 ? stopPlaying() : go(current + 1)), 3200);
-    play.textContent = "Pause";
-  }
-
   function fromHash() {
     const [id, mode] = location.hash.slice(1).split("/");
     const index = stops.findIndex((stop) => stop.id === id);
@@ -303,13 +287,12 @@
   }
 
   viewButtons.forEach((b) => b.addEventListener("click", () => go(current, b.dataset.view)));
-  prev.addEventListener("click", () => { stopPlaying(); go(current - 1); });
-  next.addEventListener("click", () => { stopPlaying(); go(current + 1); });
-  play.addEventListener("click", togglePlaying);
+  prev.addEventListener("click", () => go(current - 1));
+  next.addEventListener("click", () => go(current + 1));
   window.addEventListener("hashchange", fromHash);
   window.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowRight") { stopPlaying(); go(current + 1); }
-    if (event.key === "ArrowLeft") { stopPlaying(); go(current - 1); }
+    if (event.key === "ArrowRight") go(current + 1);
+    if (event.key === "ArrowLeft") go(current - 1);
   });
   drawRail();
   fromHash();
