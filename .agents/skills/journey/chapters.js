@@ -27,7 +27,7 @@ window.JOURNEY = {
         "How a data pipeline stays idempotent, so running it twice ingests nothing twice",
       ],
       build: "A data pipeline that reads a list of sources and stores the raw documents in MongoDB, your data warehouse.",
-      fits: "The Context Layer starts: sources flow through the data pipeline into the warehouse.",
+      fits: "Building the data pipeline as the foundation of the context layer.",
       now: "Raw documents sit in the data warehouse. Nothing can search them yet.",
     },
     {
@@ -43,7 +43,7 @@ window.JOURNEY = {
         "How to move the same pipeline and database from Docker to the cloud",
       ],
       build: "The same ingestion, now running at scale as a backfill, on a schedule, and on demand. Optionally on MongoDB Atlas and Prefect Cloud.",
-      fits: "One data pipeline, fed two ways: batch sources in bulk and an online source on demand.",
+      fits: "Learning how to run and deploy the data pipeline in batch and online mode.",
       now: "A warehouse with about 10,000 documents, fed by a pipeline you can run anywhere.",
     },
     {
@@ -73,7 +73,7 @@ window.JOURNEY = {
         "How an MCP server exposes the memory as tools an agent calls on its own",
       ],
       build: "A memory pipeline that chunks and embeds your documents, a hybrid search over them, and an MCP server your coding agent connects to.",
-      fits: "The memory pipeline embeds documents into the memory store, which Claude Code or Pi queries through an MCP server.",
+      fits: "Implementing the first iteration of the memory pipeline, MCP server and harness.",
       now: "A searchable memory you can query from your coding agent, and that saves new sources on request.",
     },
     {
