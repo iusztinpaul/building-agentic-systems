@@ -33,6 +33,24 @@ It loads the [`journey`](.agents/skills/journey/SKILL.md) skill, which turns the
 
 If your agent doesn't load skills from `.agents/skills/`, ask it to read and follow [`.agents/skills/journey/SKILL.md`](.agents/skills/journey/SKILL.md).
 
+## The mental model
+
+The mental model below summarizes the contents covered in this book.
+
+![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
+
+*The system you build by the end of the book.*
+
+### One system, not one folder per chapter
+
+The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
+
+Instead, the code is organized into deep modules that run by themselves:
+
+- While you read a chapter, you run only the modules of that chapter, even though the rest of the code sits next to them.
+- The modules are separated logically and structurally, so they are easy to operate, run, navigate, and play with.
+- At the same time, you see the whole system unfold as you progress through the book.
+
 ## Table of contents
 
 > **Tip:** Start with [Base setup](setup/README.md), then follow the chapters in order. The full system is up only after you go through all of them.
@@ -56,22 +74,6 @@ If something fails, see [Troubleshooting](setup/04_troubleshooting.md).
 | Chapter 10: Training open-weight models | [`chapters/ch10/`](chapters/ch10) |
 | Chapter 11: Deploying open-weight models | [`chapters/ch11/`](chapters/ch11) |
 | Chapter 12: Operating AI systems in production | [`chapters/ch12/`](chapters/ch12) |
-
-The mental model below summarizes the contents covered in this book.
-
-![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
-
-*The system you build by the end of the book.*
-
-### One system, not one folder per chapter
-
-The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
-
-Instead, the code is organized into deep modules that run by themselves:
-
-- While you read a chapter, you run only the modules of that chapter, even though the rest of the code sits next to them.
-- The modules are separated logically and structurally, so they are easy to operate, run, navigate, and play with.
-- At the same time, you see the whole system unfold as you progress through the book.
 
 ## Prerequisites
 
