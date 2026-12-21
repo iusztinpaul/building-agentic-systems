@@ -136,7 +136,7 @@ window.JOURNEY = {
       short: "Training",
       title: "Training open-weight models",
       status: "unreleased",
-      parts: ["frame_finetune", "training", "e_warehouse_training", "e_models_registry", "registry", "e_eval_models", "eval_harness"],
+      parts: ["frame_finetune", "training", "warehouse", "e_warehouse_training", "e_models_registry", "registry", "e_eval_models", "eval_harness"],
       learn: [
         "How to train open-weight models on your own documents",
       ],
