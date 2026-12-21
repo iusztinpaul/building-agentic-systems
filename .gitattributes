@@ -14,7 +14,7 @@
 # GitHub split their diffs line-by-line and call it reviewable).
 *.html binary
 # The journey map is written by hand, so its diffs are reviewable.
-.agents/skills/journey/map.html text diff merge eol=lf
+assets/journey_map.html text diff merge eol=lf
 
 # Generated lockfiles — collapse in GitHub PR diffs.
 apps/memory/uv.lock linguist-generated=true
