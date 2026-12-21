@@ -17,6 +17,10 @@ In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halve
 - **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
 - **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
 
+![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
+
+*The system you build by the end of the book.*
+
 ## Learn with your agent
 
 Open a coding agent, such as Claude Code or Codex, in your clone of this repository, and give it this prompt:
@@ -37,9 +41,9 @@ If your agent doesn't load skills from `.agents/skills/`, ask it to read and fol
 
 The mental model below summarizes the contents covered in this book.
 
-![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
+![How the system grows from Chapter 1 to Chapter 12, each chapter adding its part to the architecture](assets/journey_so_far.gif)
 
-*The system you build by the end of the book.*
+*The system you build, chapter by chapter.*
 
 ### One system, not one folder per chapter
 
