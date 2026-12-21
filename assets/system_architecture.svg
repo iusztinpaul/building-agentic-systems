@@ -89,6 +89,7 @@
   <g id="warehouse_to_training">
     <line x1="403.16" y1="342" x2="403.16" y2="206.35" stroke="#e58925" stroke-width="3"/>
     <g transform="translate(403.16 194.35) rotate(-90)"><polygon points="0,0 -14,-6 -14,6" fill="#e58925"/></g>
+    <text x="409.66" y="279.5" text-anchor="start" font-family="'Open Sans', 'Inter', Helvetica, sans-serif" font-size="19" font-weight="700" fill="#c64b00">Docs</text>
   </g>
 
   <g id="memory_pipeline_to_inference">
