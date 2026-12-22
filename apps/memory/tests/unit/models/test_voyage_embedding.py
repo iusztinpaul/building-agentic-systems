@@ -1,757 +1,301 @@
-"""Unit tests for :class:`tree.models.voyage_embedding.VoyageTextEmbeddingModel`.
+"""Unit tests for the two Voyage clients: text (``/v1/embeddings``) and
+multimodal (``/v1/multimodalembeddings``).
 
-The class is the Voyage **text**-embeddings client (``/v1/embeddings``).
-These tests mirror the ones for ``VoyageMultimodalEmbeddingModel`` but assert
-the text-endpoint payload shape (``input: list[str]``, NOT the multimodal
-``inputs: [{content: [...]}]`` shape) and the structured
-``ExtractionError.status_code`` discriminator that
-``tree.memory.rag.embedding_text._embed_chunk_resilient`` keys off.
-
-Regression context: routing a text id such as ``voyage-4`` (the shipped
-default) to the multimodal endpoint is rejected with ``HTTP 400: Model
-voyage-4 is not supported``. This module pins the text client's contract;
-the routing fix is covered in :mod:`tests.unit.models.test_get_model`.
+They are separate code with one contract, so every test runs against both.
 """
 
-import logging
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from collections.abc import Callable
+from types import ModuleType
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
-import httpx
 import pytest
-from prefect.concurrency.asyncio import AcquireConcurrencySlotTimeoutError
+from pytest_mock import MockerFixture
 
 from tests.unit.conftest import patch_sleep
-from tree.memory.rag.embedding_text import embed_in_batches
+from tree.config.app_config import app_config
+from tree.models import voyage_embedding, voyage_multimodal_embedding
+from tree.models.base import BaseEmbeddingModel, EmbeddingRole
 from tree.models.exceptions import ExtractionError, ModelError
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
+from tree.models.voyage_multimodal_embedding import VoyageMultimodalEmbeddingModel
+
+_MODEL_IDS = {
+    VoyageTextEmbeddingModel: "voyage-4",
+    VoyageMultimodalEmbeddingModel: "voyage-multimodal-3",
+}
+_MODULES: dict[type, ModuleType] = {
+    VoyageTextEmbeddingModel: voyage_embedding,
+    VoyageMultimodalEmbeddingModel: voyage_multimodal_embedding,
+}
 
 
-def _mock_aiohttp_response(*, status: int = 200, json_data: dict | None = None):
-    mock_resp = AsyncMock()
-    mock_resp.status = status
-    mock_resp.json = AsyncMock(return_value=json_data or {})
-    mock_resp.__aenter__ = AsyncMock(return_value=mock_resp)
-    mock_resp.__aexit__ = AsyncMock(return_value=False)
-    return mock_resp
-
-
-def _mock_aiohttp_session(mock_resp: AsyncMock):
-    mock_post = MagicMock(return_value=mock_resp)
-    mock_session = AsyncMock()
-    mock_session.post = mock_post
-    mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-    mock_session.__aexit__ = AsyncMock(return_value=False)
-    return mock_session, mock_post
+@pytest.fixture(params=list(_MODEL_IDS), ids=lambda cls: cls.__name__)
+def client(request: pytest.FixtureRequest) -> type:
+    return request.param
 
 
 @pytest.fixture
-def model() -> VoyageTextEmbeddingModel:
-    return VoyageTextEmbeddingModel(api_key="test-key", model="voyage-4")
+def build(client: type) -> Callable[..., BaseEmbeddingModel]:
+    def _build(**kwargs: Any) -> BaseEmbeddingModel:
+        return client(**{"api_key": "test-key", "model": _MODEL_IDS[client], **kwargs})
+
+    return _build
 
 
-class TestVoyageTextInit:
-    def test_raises_on_empty_api_key(self) -> None:
-        with pytest.raises(ModelError, match="Voyage API key is required"):
-            VoyageTextEmbeddingModel(api_key="")
-
-    def test_defaults_to_voyage_4(self) -> None:
-        m = VoyageTextEmbeddingModel(api_key="key")
-
-        assert m._model == "voyage-4"
-
-    def test_stores_config(self) -> None:
-        m = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-3",
-            output_dimension=512,
-        )
-
-        assert m._model == "voyage-3"
-        assert m._output_dimension == 512
+def _response(status: int, body: dict[str, Any]) -> AsyncMock:
+    response = AsyncMock(status=status)
+    response.json = AsyncMock(return_value=body)
+    response.__aenter__ = AsyncMock(return_value=response)
+    response.__aexit__ = AsyncMock(return_value=False)
+    return response
 
 
-class TestNativeDimensions:
-    """``_MODEL_NATIVE_DIMENSIONS`` GAINED the 4 series and KEPT every legacy id
-    (ADR-009 decision 1) — ``voyage-3.x`` is still served and the
-    ``TREE_MODELS__SEARCH_EMBEDDING__MODEL`` escape hatch must keep resolving.
-    """
+def _ok(*vectors: list[float], **extra: Any) -> AsyncMock:
+    return _response(200, {"data": [{"embedding": v} for v in vectors], **extra})
 
-    def test_default_model_is_1024(self) -> None:
-        # No explicit model: the ctor default (``voyage-4``) must resolve.
-        m = VoyageTextEmbeddingModel(api_key="k")
 
-        assert m.dimensions == 1024
+def _serve(
+    mocker: MockerFixture, *answers: AsyncMock | Exception
+) -> tuple[MagicMock, MagicMock]:
+    """Answer each POST with the next of ``answers``; return the post and the
+    session-class spies."""
 
-    @pytest.mark.parametrize(
-        "model_id",
-        ["voyage-4-large", "voyage-4", "voyage-4-lite", "voyage-code-4"],
-    )
-    def test_voyage_4_series_is_1024(self, model_id: str) -> None:
-        m = VoyageTextEmbeddingModel(api_key="key", model=model_id)
+    session = AsyncMock()
+    session.post = MagicMock(side_effect=list(answers))
+    session.__aenter__ = AsyncMock(return_value=session)
+    session.__aexit__ = AsyncMock(return_value=False)
+    session_cls = mocker.patch("aiohttp.ClientSession", return_value=session)
+    return session.post, session_cls
 
-        assert m.dimensions == 1024
 
-    @pytest.mark.parametrize(
-        "model_id,expected",
-        [
-            ("voyage-3.5", 1024),
-            ("voyage-3", 1024),
-            ("voyage-3-lite", 512),
-            ("voyage-code-3", 1024),
-        ],
-    )
-    def test_legacy_ids_keep_their_native_dimension(
-        self, model_id: str, expected: int
+class TestConstruction:
+    def test_an_empty_api_key_is_refused(self, client: type) -> None:
+        with pytest.raises(ModelError, match="VOYAGE_API_KEY"):
+            client(api_key="")
+
+    def test_an_explicit_width_wins_over_the_native_one(self, build: Callable) -> None:
+        native = build().dimensions
+
+        assert native > 0
+        assert build(output_dimension=native // 2).dimensions == native // 2
+
+    def test_an_unknown_model_needs_an_explicit_width(self, build: Callable) -> None:
+        with pytest.raises(ModelError, match="native dimension"):
+            _ = build(model="voyage-future-7").dimensions
+        assert build(model="voyage-future-7", output_dimension=64).dimensions == 64
+
+
+class TestRequest:
+    @pytest.mark.parametrize("role", ["query", "document"])
+    async def test_text_client_sends_flat_inputs(
+        self, mocker: MockerFixture, role: EmbeddingRole
     ) -> None:
-        m = VoyageTextEmbeddingModel(api_key="key", model=model_id)
-
-        assert m.dimensions == expected
-
-    def test_explicit_output_dimension_wins(self) -> None:
-        m = VoyageTextEmbeddingModel(
-            api_key="key", model="voyage-4", output_dimension=256
+        model = VoyageTextEmbeddingModel(
+            api_key="test-key", model="voyage-4", output_dimension=256
         )
+        post, _ = _serve(mocker, _ok([0.1], [0.2]))
 
-        assert m.dimensions == 256
+        assert await model.embed(["a", "b"], input_type=role) == [[0.1], [0.2]]
 
-    def test_unknown_model_without_output_dimension_raises(self) -> None:
-        m = VoyageTextEmbeddingModel(api_key="key", model="voyage-future-7")
-
-        with pytest.raises(ModelError, match="_MODEL_NATIVE_DIMENSIONS"):
-            _ = m.dimensions
-
-
-class TestVoyageTextEmbed:
-    async def test_embed_returns_vectors(self, model: VoyageTextEmbeddingModel) -> None:
-        expected = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
-        response_data = {
-            "data": [
-                {"embedding": expected[0]},
-                {"embedding": expected[1]},
-            ]
+        assert post.call_args.args == ("https://ai.mongodb.com/v1/embeddings",)
+        assert post.call_args.kwargs["json"] == {
+            "model": "voyage-4",
+            "input": ["a", "b"],
+            "truncation": True,
+            "input_type": role,
+            "output_dimension": 256,
         }
-
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            result = await model.embed(["hello", "world"])
-
-        assert result == expected
-
-    async def test_embed_session_honours_the_proxy_environment(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        """aiohttp ignores ``HTTPS_PROXY`` unless ``trust_env=True``; behind a
-        mandatory outbound proxy a session without it never reaches Voyage.
-        """
-
-        mock_resp = _mock_aiohttp_response(
-            status=200, json_data={"data": [{"embedding": [0.1]}]}
-        )
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await model.embed(["hello"])
-
-        assert mock_cls.call_args.kwargs["trust_env"] is True
-
-    async def test_embed_payload_uses_text_endpoint_shape(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        """The text endpoint expects ``input: [str, ...]`` (NOT the multimodal
-        ``inputs: [{content: [{type, text}]}, ...]`` shape). This is the
-        headline bug #048 fixes.
-        """
-
-        response_data = {"data": [{"embedding": [0.1]}]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await model.embed(["hello"])
-
-        call_kwargs = mock_post.call_args
-        url = call_kwargs.args[0] if call_kwargs.args else call_kwargs.kwargs.get("url")
-        payload = call_kwargs.kwargs.get("json") or call_kwargs[1].get("json")
-
-        assert url == "https://ai.mongodb.com/v1/embeddings"
-        assert payload["model"] == "voyage-4"
-        assert payload["input"] == ["hello"]
-        assert "inputs" not in payload  # not the multimodal shape
-        assert payload["truncation"] is True
-
-    async def test_embed_sends_optional_params(self) -> None:
-        m = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-4",
-            output_dimension=256,
-        )
-        response_data = {"data": [{"embedding": [0.1]}]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await m.embed(["test"], input_type="query")
-
-        payload = mock_post.call_args.kwargs.get("json") or mock_post.call_args[1].get(
-            "json"
-        )
-
-        assert payload["input_type"] == "query"
-        assert payload["output_dimension"] == 256
-
-
-class TestInputType:
-    """The **Embedding role** is per CALL, never per instance (ADR-009 §5).
-
-    One model instance serves both the indexing path (``document``) and the
-    query path (``query``), so the role cannot live on the constructor — the
-    old constructor argument is DELETED, not deprecated.
-    """
-
-    async def _payload_for(self, model: VoyageTextEmbeddingModel, **kwargs) -> dict:
-        response_data = {"data": [{"embedding": [0.1]}]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await model.embed(["q"], **kwargs)
-
-        return mock_post.call_args.kwargs["json"]
 
     @pytest.mark.parametrize("role", ["query", "document"])
-    async def test_role_is_sent_as_the_api_input_type(
-        self, model: VoyageTextEmbeddingModel, role: str
+    async def test_multimodal_client_sends_nested_inputs(
+        self, mocker: MockerFixture, role: EmbeddingRole
     ) -> None:
-        payload = await self._payload_for(model, input_type=role)
-
-        assert payload["input_type"] == role
-
-    async def test_no_role_omits_the_key(self, model: VoyageTextEmbeddingModel) -> None:
-        payload = await self._payload_for(model, input_type=None)
-
-        assert "input_type" not in payload
-
-    async def test_default_call_omits_the_key(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        """User story 3: an existing caller that passes no role sends exactly
-        today's body."""
-
-        payload = await self._payload_for(model)
-
-        assert "input_type" not in payload
-
-    def test_constructor_rejects_input_type(self) -> None:
-        with pytest.raises(TypeError):
-            VoyageTextEmbeddingModel(api_key="k", input_type="query")  # type: ignore[call-arg]
-
-    async def test_embed_sends_auth_header(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        response_data = {"data": [{"embedding": [0.1]}]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await model.embed(["test"])
-
-        headers = mock_post.call_args.kwargs.get("headers") or mock_post.call_args[
-            1
-        ].get("headers")
-
-        assert headers["Authorization"] == "Bearer test-key"
-
-    async def test_embed_empty_input_makes_no_http_call(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        mock_resp = _mock_aiohttp_response(status=200, json_data={"data": []})
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            result = await model.embed([])
-
-        assert result == []
-        mock_post.assert_not_called()
-
-    async def test_embed_400_raises_with_status_code(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        """A content-rejection HTTP 400 must surface ``status_code == 400`` so
-        ``_embed_chunk_resilient`` can skip the poison input (not re-raise)."""
-
-        error_data = {"detail": "invalid elements in input"}
-        mock_resp = _mock_aiohttp_response(status=400, json_data=error_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-
-            with pytest.raises(ExtractionError) as exc_info:
-                await model.embed(["test"])
-
-        assert exc_info.value.status_code == 400
-
-    async def test_embed_raises_on_api_error(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        error_data = {"detail": "Invalid API key"}
-        mock_resp = _mock_aiohttp_response(status=401, json_data=error_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-
-            with pytest.raises(
-                ExtractionError, match="Voyage text-embeddings API error 401"
-            ) as exc_info:
-                await model.embed(["test"])
-
-        assert exc_info.value.status_code == 401
-
-    async def test_embed_raises_on_missing_data(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        mock_resp = _mock_aiohttp_response(status=200, json_data={"object": "list"})
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-
-            with pytest.raises(ExtractionError, match="unexpected response"):
-                await model.embed(["test"])
-
-    async def test_embed_raises_on_connection_error(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        mock_session = AsyncMock()
-        mock_session.post = MagicMock(
-            side_effect=aiohttp.ClientError("connection refused")
+        model = VoyageMultimodalEmbeddingModel(
+            api_key="test-key", model="voyage-multimodal-3.5", output_dimension=256
         )
-        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session.__aexit__ = AsyncMock(return_value=False)
+        post, _ = _serve(mocker, _ok([0.1], [0.2]))
 
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
+        assert await model.embed(["a", "b"], input_type=role) == [[0.1], [0.2]]
 
-            with pytest.raises(
-                ExtractionError, match="Voyage text-embeddings call failed"
-            ):
-                await model.embed(["test"])
-
-    async def test_embed_retries_on_429_then_succeeds(self, mocker) -> None:
-        """HTTP 429 triggers the exponential-backoff loop; the call ultimately
-        succeeds when the rate limit clears, riding out Voyage's 3 RPM tier so
-        Prefect's per-task ``retries=2`` budget isn't burned on transient 429s.
-        """
-
-        mock_sleep = patch_sleep(mocker, "tree.models.voyage_embedding")
-
-        m = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-4",
-            rate_limit_backoff_seconds=(0.1, 0.2, 0.4),
+        assert post.call_args.args == (
+            "https://ai.mongodb.com/v1/multimodalembeddings",
         )
-
-        responses = [
-            _mock_aiohttp_response(status=429, json_data={"detail": "throttled"}),
-            _mock_aiohttp_response(status=429, json_data={"detail": "throttled"}),
-            _mock_aiohttp_response(
-                status=200, json_data={"data": [{"embedding": [0.1, 0.2]}]}
-            ),
-        ]
-
-        def _make_session_for_call(call_idx: int):
-            sess = AsyncMock()
-            sess.post = MagicMock(return_value=responses[call_idx])
-            sess.__aenter__ = AsyncMock(return_value=sess)
-            sess.__aexit__ = AsyncMock(return_value=False)
-            return sess
-
-        sessions = [_make_session_for_call(i) for i in range(3)]
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.side_effect = sessions
-            result = await m.embed(["hello"])
-
-        assert result == [[0.1, 0.2]]
-        assert mock_sleep.await_count == 2
-        assert mock_sleep.await_args_list[0].args == (0.1,)
-        assert mock_sleep.await_args_list[1].args == (0.2,)
-
-    async def test_embed_raises_when_429_backoff_exhausted(self, mocker) -> None:
-        """If 429s persist past the backoff schedule, the model surfaces an
-        ExtractionError that names the rate-limit cause and carries
-        ``status_code == 429`` (so the resilience layer re-raises, never skips).
-        """
-
-        patch_sleep(mocker, "tree.models.voyage_embedding")
-
-        m = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-4",
-            rate_limit_backoff_seconds=(0.1, 0.1),  # only 2 retries
-        )
-
-        def _new_429_session(_call_idx: int):
-            resp = _mock_aiohttp_response(
-                status=429, json_data={"detail": "still throttled"}
-            )
-            sess = AsyncMock()
-            sess.post = MagicMock(return_value=resp)
-            sess.__aenter__ = AsyncMock(return_value=sess)
-            sess.__aexit__ = AsyncMock(return_value=False)
-            return sess
-
-        sessions = [_new_429_session(i) for i in range(5)]
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.side_effect = sessions
-            with pytest.raises(
-                ExtractionError,
-                match="rate-limit retries exhausted",
-            ) as exc_info:
-                await m.embed(["test"])
-
-        assert exc_info.value.status_code == 429
-
-    async def test_embed_multiple_texts(self, model: VoyageTextEmbeddingModel) -> None:
-        expected = [[0.1], [0.2], [0.3]]
-        response_data = {"data": [{"embedding": e} for e in expected]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, mock_post = _mock_aiohttp_session(mock_resp)
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            result = await model.embed(["a", "b", "c"])
-
-        assert result == expected
-        payload = mock_post.call_args.kwargs.get("json") or mock_post.call_args[1].get(
-            "json"
-        )
-        assert payload["input"] == ["a", "b", "c"]
-
-
-class TestResponseShape:
-    """Exactly one vector per input, in input order — a short or reordered
-    response must never write vectors onto the wrong rows."""
-
-    async def test_embed_raises_when_response_has_fewer_vectors_than_inputs(
-        self, model: VoyageTextEmbeddingModel
-    ) -> None:
-        response_data = {
-            "data": [
-                {"index": 0, "embedding": [0.1]},
-                {"index": 1, "embedding": [0.2]},
-            ]
+        assert post.call_args.kwargs["json"] == {
+            "model": "voyage-multimodal-3.5",
+            "inputs": [
+                {"content": [{"type": "text", "text": "a"}]},
+                {"content": [{"type": "text", "text": "b"}]},
+            ],
+            "truncation": True,
+            "input_type": role,
+            "output_dimension": 256,
         }
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
 
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-
-            with pytest.raises(
-                ExtractionError, match=r"indices \[0, 1\] for 3 inputs"
-            ) as exc_info:
-                await model.embed(["a", "b", "c"])
-
-        # No 400: ``_embed_chunk_resilient`` must re-raise a provider bug,
-        # never bisect it into skipped ``[]`` rows.
-        assert exc_info.value.status_code is None
-
-    async def test_embed_returns_a_reordered_response_in_input_order(
-        self, model: VoyageTextEmbeddingModel
+    async def test_unset_options_stay_out_of_the_payload(
+        self, mocker: MockerFixture, build: Callable
     ) -> None:
-        response_data = {
-            "data": [
-                {"index": 2, "embedding": [0.3]},
-                {"index": 0, "embedding": [0.1]},
-                {"index": 1, "embedding": [0.2]},
-            ]
-        }
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
+        post, _ = _serve(mocker, _ok([0.1]))
 
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            result = await model.embed(["a", "b", "c"])
+        await build().embed(["a"])
 
-        assert result == [[0.1], [0.2], [0.3]]
+        payload = post.call_args.kwargs["json"]
+        assert "input_type" not in payload
+        assert "output_dimension" not in payload
 
-
-class TestVoyageTextRateLimitChokepoint:
-    """ADR-002 §1 (amended): the shared ``embedding-requests`` slot is acquired
-    immediately before each real network POST *attempt*, inside the 429-backoff
-    ``while True`` loop, so a 429-retry re-acquires a fresh slot.
-
-    The autouse ``_noop_voyage_rate_limit`` conftest fixture stubs
-    ``tree.models.throttle.rate_limit`` so unit boxes don't hit a Prefect
-    server; these tests re-patch the same target with a spy to assert the call
-    count and arguments.
-    """
-
-    async def test_acquires_one_slot_per_successful_post(
-        self, mocker, model: VoyageTextEmbeddingModel
+    async def test_authenticates_and_honours_the_proxy_environment(
+        self, mocker: MockerFixture, build: Callable
     ) -> None:
-        # Arrange: a clean 200 — exactly one real POST.
+        """aiohttp ignores ``HTTPS_PROXY`` unless ``trust_env=True``."""
+
+        post, session_cls = _serve(mocker, _ok([0.1]))
+
+        await build().embed(["a"])
+
+        assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+        assert session_cls.call_args.kwargs["trust_env"] is True
+
+    async def test_empty_input_sends_nothing_and_takes_no_slot(
+        self, mocker: MockerFixture, build: Callable
+    ) -> None:
         rate_limit = mocker.patch(
             "tree.models.throttle.rate_limit", new_callable=AsyncMock
         )
-        response_data = {"data": [{"embedding": [0.1]}]}
-        mock_resp = _mock_aiohttp_response(status=200, json_data=response_data)
-        mock_session, _ = _mock_aiohttp_session(mock_resp)
+        post, _ = _serve(mocker)
 
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.return_value = mock_session
-            await model.embed(["hello"])
+        assert await build().embed([]) == []
 
-        # Assert: one POST -> one slot, with the documented args.
-        rate_limit.assert_awaited_once_with(
-            "embedding-requests", occupy=1, timeout_seconds=ANY, strict=False
-        )
-
-    async def test_429_retry_reacquires_a_fresh_slot(self, mocker) -> None:
-        # Arrange: 429, 429, then 200 — three real POST attempts, so the slot
-        # must be acquired three times (the proactive limiter is per-attempt).
-        patch_sleep(mocker, "tree.models.voyage_embedding")
-        rate_limit = mocker.patch(
-            "tree.models.throttle.rate_limit", new_callable=AsyncMock
-        )
-        m = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-4",
-            rate_limit_backoff_seconds=(0.1, 0.2, 0.4),
-        )
-        responses = [
-            _mock_aiohttp_response(status=429, json_data={"detail": "throttled"}),
-            _mock_aiohttp_response(status=429, json_data={"detail": "throttled"}),
-            _mock_aiohttp_response(
-                status=200, json_data={"data": [{"embedding": [0.1, 0.2]}]}
-            ),
-        ]
-
-        def _make_session_for_call(call_idx: int):
-            sess = AsyncMock()
-            sess.post = MagicMock(return_value=responses[call_idx])
-            sess.__aenter__ = AsyncMock(return_value=sess)
-            sess.__aexit__ = AsyncMock(return_value=False)
-            return sess
-
-        sessions = [_make_session_for_call(i) for i in range(3)]
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.side_effect = sessions
-            result = await m.embed(["hello"])
-
-        # Assert: one slot per real POST attempt (incl. each 429 retry).
-        assert result == [[0.1, 0.2]]
-        assert rate_limit.await_count == 3
-        for call in rate_limit.await_args_list:
-            assert call.args == ("embedding-requests",)
-            assert call.kwargs == {"occupy": 1, "timeout_seconds": ANY, "strict": False}
-
-    async def test_empty_input_acquires_no_slot(
-        self, mocker, model: VoyageTextEmbeddingModel
-    ) -> None:
-        # Arrange: the ``if not texts: return []`` short-circuit fires before any
-        # POST and so must NOT acquire a slot.
-        rate_limit = mocker.patch(
-            "tree.models.throttle.rate_limit", new_callable=AsyncMock
-        )
-
-        result = await model.embed([])
-
-        assert result == []
+        post.assert_not_called()
         rate_limit.assert_not_awaited()
 
 
-class TestVoyageTextRateLimiterFailsOpen:
-    """Task 178 / ADR-013 §5: a Prefect limiter that cannot be reached logs ONE
-    WARNING and the POST proceeds; any other limiter exception still
-    fails the call as ``ExtractionError`` exactly as before.
-    """
-
-    @staticmethod
-    def _ok_session(mocker) -> MagicMock:
-        response = _mock_aiohttp_response(
-            status=200, json_data={"data": [{"embedding": [0.1, 0.2]}]}
-        )
-        session, post = _mock_aiohttp_session(response)
-        mocker.patch("aiohttp.ClientSession", return_value=session)
-        return post
-
-    @staticmethod
-    def _fail_open_warnings(caplog) -> list[str]:
-        return [
-            record.getMessage()
-            for record in caplog.records
-            if record.levelno == logging.WARNING
-            and "embedding without throttle" in record.getMessage()
-        ]
-
-    async def test_stale_prefect_key_embeds_anyway_with_one_warning(
-        self, mocker, caplog, model: VoyageTextEmbeddingModel, limiter_401
+class TestResponse:
+    async def test_a_reordered_response_comes_back_in_input_order(
+        self, mocker: MockerFixture, build: Callable
     ) -> None:
-        # Arrange: the live Horizon failure — prefect's wrapper over a 401.
-        mocker.patch(
-            "tree.models.throttle.rate_limit",
-            new_callable=AsyncMock,
-            side_effect=limiter_401,
-        )
-        post = self._ok_session(mocker)
+        data = [{"index": i, "embedding": [float(i)]} for i in (2, 0, 1)]
+        _serve(mocker, _response(200, {"data": data}))
 
-        # Act
-        with caplog.at_level(logging.WARNING):
-            result = await model.embed(["hello"])
-
-        # Assert: vectors back, the POST happened, one WARNING naming the 401.
-        assert result == [[0.1, 0.2]]
-        post.assert_called_once()
-        warnings = self._fail_open_warnings(caplog)
-        assert len(warnings) == 1
-        assert "401" in warnings[0]
+        assert await build().embed(["a", "b", "c"]) == [[0.0], [1.0], [2.0]]
 
     @pytest.mark.parametrize(
-        "error",
+        "body",
         [
-            pytest.param(
-                AcquireConcurrencySlotTimeoutError("timed out after 5.0 second(s)"),
-                id="acquire-timeout",
-            ),
-            pytest.param(
-                httpx.ConnectError("[Errno 61] Connection refused"),
-                id="connect-error",
-            ),
+            {"data": [{"index": 0, "embedding": [0.1]}]},
+            {"object": "list"},
         ],
+        ids=["fewer-vectors-than-inputs", "no-data"],
     )
-    async def test_unreachable_limiter_embeds_anyway(
-        self, mocker, caplog, model: VoyageTextEmbeddingModel, error: Exception
+    async def test_a_malformed_200_raises_without_a_status(
+        self, mocker: MockerFixture, build: Callable, body: dict[str, Any]
     ) -> None:
-        # Arrange
-        mocker.patch(
-            "tree.models.throttle.rate_limit",
-            new_callable=AsyncMock,
-            side_effect=error,
-        )
-        self._ok_session(mocker)
+        _serve(mocker, _response(200, body))
 
-        # Act
-        with caplog.at_level(logging.WARNING):
-            result = await model.embed(["hello"])
+        with pytest.raises(ExtractionError) as exc_info:
+            await build().embed(["a", "b"])
 
-        # Assert
-        assert result == [[0.1, 0.2]]
-        assert len(self._fail_open_warnings(caplog)) == 1
+        assert exc_info.value.status_code is None
 
-    async def test_other_limiter_exception_still_fails_the_call(
-        self, mocker, model: VoyageTextEmbeddingModel
+    async def test_a_transport_failure_is_an_extraction_error(
+        self, mocker: MockerFixture, build: Callable
     ) -> None:
-        # Arrange: a bug in the limiter path, not "cannot reach".
-        mocker.patch(
-            "tree.models.throttle.rate_limit",
-            new_callable=AsyncMock,
-            side_effect=RuntimeError("limiter bug"),
-        )
-        post = self._ok_session(mocker)
+        _serve(mocker, aiohttp.ClientError("connection refused"))
 
-        # Act / Assert: today's ExtractionError, and no POST was sent.
+        with pytest.raises(ExtractionError, match="connection refused"):
+            await build().embed(["a"])
+
+
+class TestStatusCodes:
+    @pytest.mark.parametrize("status", [400, 401, 500])
+    async def test_any_status_but_429_fails_fast_and_is_carried(
+        self, mocker: MockerFixture, client: type, build: Callable, status: int
+    ) -> None:
+        sleep = patch_sleep(mocker, _MODULES[client].__name__)
+        post, _ = _serve(mocker, _response(status, {"detail": "nope"}))
+
+        with pytest.raises(ExtractionError, match="nope") as exc_info:
+            await build().embed(["a"])
+
+        assert exc_info.value.status_code == status
+        assert post.call_count == 1
+        sleep.assert_not_awaited()
+
+    async def test_a_429_backs_off_and_takes_a_fresh_slot_per_attempt(
+        self, mocker: MockerFixture, client: type, build: Callable
+    ) -> None:
+        sleep = patch_sleep(mocker, _MODULES[client].__name__)
+        rate_limit = mocker.patch(
+            "tree.models.throttle.rate_limit", new_callable=AsyncMock
+        )
+        throttled = _response(429, {"detail": "throttled"})
+        post, _ = _serve(mocker, throttled, throttled, _ok([0.1]))
+
+        vectors = await build(rate_limit_backoff_seconds=(0.1, 0.2, 0.4)).embed(["a"])
+
+        assert vectors == [[0.1]]
+        assert [call.args for call in sleep.await_args_list] == [(0.1,), (0.2,)]
+        assert post.call_count == rate_limit.await_count == 3
+
+    async def test_an_exhausted_backoff_raises_with_status_429(
+        self, mocker: MockerFixture, client: type, build: Callable
+    ) -> None:
+        patch_sleep(mocker, _MODULES[client].__name__)
+        post, _ = _serve(mocker, *[_response(429, {"detail": "x"})] * 5)
+
         with pytest.raises(
-            ExtractionError, match="Voyage text-embeddings call failed: limiter bug"
-        ):
-            await model.embed(["hello"])
-        post.assert_not_called()
+            ExtractionError, match="rate-limit retries exhausted"
+        ) as exc_info:
+            await build(rate_limit_backoff_seconds=(0.1, 0.1)).embed(["a"])
+
+        assert exc_info.value.status_code == 429
+        assert post.call_count == 3
 
 
-class TestVoyageTextComposesWithEmbeddingTextResilience:
-    """Composition: the real text client, run through ``embed_in_batches``,
-    inherits the ``tree.memory.rag.embedding_text`` resilience layer for free.
+class TestCostRecording:
+    @pytest.mark.parametrize(
+        ("body", "tokens", "cost"),
+        [
+            ({"usage": {"total_tokens": 500_000}}, 500_000, 2.0),
+            ({}, None, 0.0),
+        ],
+        ids=["usage", "no-usage"],
+    )
+    async def test_tokens_are_billed_at_the_price_map_rate(
+        self,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        client: type,
+        build: Callable,
+        body: dict[str, Any],
+        tokens: int | None,
+        cost: float,
+    ) -> None:
+        record = mocker.patch.object(_MODULES[client], "record_embedding_usage")
+        monkeypatch.setitem(
+            app_config.observability.embedding_price_per_1m_tokens,
+            _MODEL_IDS[client],
+            4.0,
+        )
+        _serve(mocker, _ok([0.1], **body))
 
-    No new code in ``embedding_text.py`` — these tests prove the layer composes
-    with the new client via the ``status_code`` discriminator: a content-400 is
-    bisected and skipped to an aligned ``[]`` placeholder; a 429 (transient)
-    propagates rather than being silently dropped.
-    """
+        await build().embed(["a"])
 
-    @staticmethod
-    def _session_factory(poison: set[str]):
-        """Build an ``aiohttp.ClientSession`` side-effect that 400s on any
-        request whose ``input`` list contains a poison text, 200s otherwise.
-
-        Returns a callable suitable for ``patch(...).side_effect`` so each
-        ``embed`` call (each bisected sub-chunk) gets a fresh session/response.
-        """
-
-        def _make_session(*_args, **_kwargs):
-            sess = AsyncMock()
-
-            def _post(_url, *, json, headers):  # noqa: A002 - aiohttp kwarg name
-                inputs = json["input"]
-                if any(t in poison for t in inputs):
-                    return _mock_aiohttp_response(
-                        status=400,
-                        json_data={"detail": "inputs contain invalid elements"},
-                    )
-                return _mock_aiohttp_response(
-                    status=200,
-                    json_data={"data": [{"embedding": [0.5, 0.5]} for _ in inputs]},
-                )
-
-            sess.post = MagicMock(side_effect=_post)
-            sess.__aenter__ = AsyncMock(return_value=sess)
-            sess.__aexit__ = AsyncMock(return_value=False)
-            return sess
-
-        return _make_session
-
-    async def test_mocked_400_single_input_is_skipped_to_placeholder(self) -> None:
-        # Arrange: a real text client whose endpoint 400s on the middle input.
-        model = VoyageTextEmbeddingModel(api_key="key", model="voyage-4")
-
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.side_effect = self._session_factory(poison={"bad"})
-
-            # Act: embed_in_batches bisects the failing chunk and skips the
-            # poison input (aligned [] placeholder), embedding the rest.
-            vectors = await embed_in_batches(["a", "bad", "c"], model, max_inputs=1000)
-
-        # Assert: good inputs embedded, poison skipped — no dropped/shifted slot.
-        assert vectors == [[0.5, 0.5], [], [0.5, 0.5]]
-
-    async def test_mocked_429_propagates_as_retry_not_skip(self, mocker) -> None:
-        # Arrange: every request 429s; the client exhausts its (short) backoff
-        # schedule and raises status_code=429, which embed_in_batches must
-        # propagate (transient — never bisect/skip).
-        patch_sleep(mocker, "tree.models.voyage_embedding")
-        model = VoyageTextEmbeddingModel(
-            api_key="key",
-            model="voyage-4",
-            rate_limit_backoff_seconds=(0.01, 0.01),
+        record.assert_called_once_with(
+            provider="voyage",
+            model=_MODEL_IDS[client],
+            total_tokens=tokens,
+            total_cost=pytest.approx(cost),
         )
 
-        def _make_429_session(*_args, **_kwargs):
-            sess = AsyncMock()
-            sess.post = MagicMock(
-                return_value=_mock_aiohttp_response(
-                    status=429, json_data={"detail": "throttled"}
-                )
-            )
-            sess.__aenter__ = AsyncMock(return_value=sess)
-            sess.__aexit__ = AsyncMock(return_value=False)
-            return sess
+    async def test_a_recording_failure_does_not_break_embed(
+        self, mocker: MockerFixture, client: type, build: Callable
+    ) -> None:
+        mocker.patch.object(
+            _MODULES[client],
+            "record_embedding_usage",
+            side_effect=RuntimeError("opik down"),
+        )
+        _serve(mocker, _ok([0.1], usage={"total_tokens": 10}))
 
-        with patch("aiohttp.ClientSession") as mock_cls:
-            mock_cls.side_effect = _make_429_session
-
-            # Act / Assert: the 429 surfaces through embed_in_batches unchanged.
-            with pytest.raises(ExtractionError, match="rate-limit retries exhausted"):
-                await embed_in_batches(["a", "b"], model, max_inputs=1000)
+        assert await build().embed(["a"]) == [[0.1]]

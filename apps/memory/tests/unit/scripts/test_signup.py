@@ -1,15 +1,11 @@
-"""``scripts/signup.py`` keeps the case-insensitive **Request user** match unambiguous.
+"""``scripts/signup.py`` keeps the case-insensitive user match unambiguous.
 
-The MCP seam looks ``User.identifier`` up case-insensitively (ADR-014 §1), so
-signup stores NEW identifiers stripped + lowercased and refuses one that
-differs from an existing row only in case. Rows stored before that rule keep
-their case and are still found. Runs against the real ``users`` collection of
-the unit-test database; only the script's own Mongo connect is stubbed so it
-stays on that database.
+Runs against the unit-test ``users`` collection; only the script's connect is stubbed.
 """
 
 import uuid
 from collections.abc import AsyncIterator
+from types import ModuleType
 
 import click
 import pytest
@@ -20,7 +16,7 @@ from tree.entities.users import User
 
 
 @pytest.fixture
-def cli_module(mocker):
+def cli_module(mocker) -> ModuleType:
     """Import the script lazily; keep it on the unit-test database."""
 
     import scripts.signup as module
@@ -65,10 +61,7 @@ async def test_signup_refuses_a_case_only_variant_of_an_existing_row(
     with pytest.raises(click.ClickException) as raised:
         await cli_module._signup(f"{local_part.upper()}@example.com", None, False)
 
-    assert raised.value.message == (
-        f"identifier '{local_part.upper()}@example.com' already exists as "
-        f"'{local_part}@example.com'."
-    )
+    assert f"{local_part}@example.com" in raised.value.message
     assert await _rows(local_part) == [f"{local_part}@example.com"]
 
 

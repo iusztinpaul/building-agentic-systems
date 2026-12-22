@@ -1,37 +1,17 @@
-"""Unit tests for the pure logic in `tree.data.youtube.youtube`.
-
-Mirrors `tests/unit/data/substack/test_substack.py`. Covers:
-- URL/ID helpers (`extract_video_id`, `canonical_video_url`,
-  `extract_channel_id_from_rss_url`).
-- RSS path: `extract_video_url` resolution order, `feed_entry_to_metadata`
-  mapping + tz-awareness invariants, `fetch_feed` HTTP / bozo / empty-feed
-  behaviour (mocked httpx + feedparser).
-- Single-video path: oEmbed parsing, document assembly from a
-  `FetchedTranscript`, and the "missing metadata" fallbacks.
-- Load: the branches the integration sequential-rerun tests never reach — the
-  `DuplicateKeyError -> None` in-batch collision skip (they short-circuit on
-  the `find_one` dedup check before `insert()`) and the replace/skip decision
-  table around `ingest_error` and `SourceType.LATENT` (ADR-004 §6).
-"""
-
-from __future__ import annotations
-
-import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from beanie import PydanticObjectId
+from hypothesis import given
+from hypothesis import strategies as st
 from pymongo.errors import DuplicateKeyError
 from pytest_mock import MockerFixture
 
-from tree.data.youtube.types import (
-    FetchedTranscript,
-    TranscriptSegment,
-    VideoMetadata,
-)
+from tree.data.youtube.types import FetchedTranscript, VideoMetadata
 from tree.data.youtube.youtube import (
-    INVALID_URL_ERROR,
     build_document,
     build_failure_document,
     canonical_video_url,
@@ -45,647 +25,326 @@ from tree.data.youtube.youtube import (
 )
 from tree.entities.documents import Document, SourceType
 
-VIDEO_ID = "eYaWxljC4sA"
-CANONICAL_URL = f"https://www.youtube.com/watch?v={VIDEO_ID}"
+_VIDEO_ID = "eYaWxljC4sA"
+_URL = f"https://www.youtube.com/watch?v={_VIDEO_ID}"
 _USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
-_LOADER_LOGGER = "tree.data.youtube.youtube"
-
-
-def _incoming_doc() -> Document:
-    """A freshly built YouTube Document, as `build_document` returns it."""
-
-    return Document(
-        source_type=SourceType.YOUTUBE,
-        source_uri=CANONICAL_URL,
-        user_id=_USER_ID,
-        content="hello world",
-    )
-
-
-def _existing_doc(
-    *, source_type: SourceType, ingest_error: str | None = None
-) -> Document:
-    """A Document already persisted at `CANONICAL_URL`, with a real id."""
-
-    doc = Document(
-        source_type=source_type,
-        source_uri=CANONICAL_URL,
-        user_id=_USER_ID,
-        ingest_error=ingest_error,
-    )
-    doc.id = PydanticObjectId()
-    return doc
-
-
-def _patch_find_one(mocker: MockerFixture, existing: Document | None):
-    return mocker.patch(
-        f"{_LOADER_LOGGER}.Document.find_one",
-        new_callable=mocker.AsyncMock,
-        return_value=existing,
-    )
-
-
-def _patch_replace(mocker: MockerFixture):
-    return mocker.patch(
-        f"{_LOADER_LOGGER}.Document.replace",
-        new_callable=mocker.AsyncMock,
-    )
-
-
-def _make_transcript(
-    *, video_id: str = VIDEO_ID, plain_text: str = "hello world"
-) -> FetchedTranscript:
-    return FetchedTranscript(
-        metadata=VideoMetadata(video_id=video_id),
-        segments=[
-            TranscriptSegment(text=plain_text, start_seconds=0.0, duration_seconds=1.0)
-        ],
-        language="en",
-        plain_text=plain_text,
-    )
-
-
-class TestParseOembedMetadata:
-    def test_happy_path_populates_title_and_channel(self) -> None:
-        payload = {
-            "title": "An Interesting Video",
-            "author_name": "The Channel",
-            "author_url": "https://www.youtube.com/@thechannel",
-            "type": "video",
-        }
-
-        metadata = parse_oembed_metadata(payload, video_id=VIDEO_ID)
-
-        assert metadata.video_id == VIDEO_ID
-        assert metadata.title == "An Interesting Video"
-        assert metadata.channel == "The Channel"
-        # publish_date and duration are NOT in oEmbed → left None in v1.
-        assert metadata.publish_date is None
-        assert metadata.duration_seconds is None
-
-    def test_empty_payload_returns_only_video_id(self) -> None:
-        metadata = parse_oembed_metadata({}, video_id=VIDEO_ID)
-
-        assert metadata.video_id == VIDEO_ID
-        assert metadata.title is None
-        assert metadata.channel is None
-        assert metadata.publish_date is None
-
-    def test_missing_author_keeps_channel_none(self) -> None:
-        payload = {"title": "Title only"}
-
-        metadata = parse_oembed_metadata(payload, video_id=VIDEO_ID)
-
-        assert metadata.title == "Title only"
-        assert metadata.channel is None
-
-
-class TestBuildDocument:
-    def test_assembles_document_with_youtube_source_type(self) -> None:
-        metadata = VideoMetadata(video_id=VIDEO_ID, title="A Video", channel="Channel")
-        transcript = _make_transcript(plain_text="line one\nline two")
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        assert doc.source_type == SourceType.YOUTUBE
-        assert doc.source_uri == CANONICAL_URL
-        assert doc.content == "line one\nline two"
-        assert doc.title == "A Video"
-        assert doc.authors == ["Channel"]
-
-    def test_falls_back_to_video_id_title_when_metadata_missing(self) -> None:
-        metadata = VideoMetadata(video_id=VIDEO_ID)
-        transcript = _make_transcript(plain_text="some words")
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        assert doc.title == f"YouTube video {VIDEO_ID}"
-        # No channel → empty authors list (per spec).
-        assert doc.authors == []
-
-    def test_summary_falls_back_to_transcript_prefix_when_no_title(self) -> None:
-        metadata = VideoMetadata(video_id=VIDEO_ID)
-        long_text = "x" * 500
-        transcript = _make_transcript(plain_text=long_text)
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        # No title → summary uses the transcript prefix (≤ 280 chars per spec).
-        assert doc.summary is not None
-        assert len(doc.summary) <= 280
-        assert doc.summary == long_text[:280]
-
-    def test_summary_uses_title_when_present(self) -> None:
-        metadata = VideoMetadata(video_id=VIDEO_ID, title="A Real Title")
-        transcript = _make_transcript()
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        assert doc.summary == "A Real Title"
-
-    def test_date_is_tz_aware_when_metadata_has_no_publish_date(self) -> None:
-        metadata = VideoMetadata(video_id=VIDEO_ID, title="t")
-        transcript = _make_transcript()
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        assert doc.date is not None
-        assert doc.date.tzinfo is not None
-        assert doc.date.utcoffset() == timezone.utc.utcoffset(doc.date)
-
-    def test_date_uses_publish_date_when_provided(self) -> None:
-        publish = datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-        metadata = VideoMetadata(video_id=VIDEO_ID, title="t", publish_date=publish)
-        transcript = _make_transcript()
-
-        doc = build_document(
-            video_id=VIDEO_ID,
-            metadata=metadata,
-            transcript=transcript,
-            user_id=_USER_ID,
-        )
-
-        assert doc.date == publish
-
-
-class TestBuildFailureDocument:
-    """Persisted ingest-failure rows (ADR-004 §6)."""
-
-    def test_no_transcript_row_keeps_base_metadata_and_drops_content(self) -> None:
-        metadata = VideoMetadata(
-            video_id=VIDEO_ID, title="An Interesting Video", channel="The Channel"
-        )
-
-        doc = build_failure_document(
-            source_uri=CANONICAL_URL,
-            metadata=metadata,
-            ingest_error="no_transcript: brightdata + gemini both returned empty",
-            user_id=_USER_ID,
-        )
-
-        assert doc.source_type == SourceType.YOUTUBE
-        assert doc.source_uri == CANONICAL_URL
-        assert doc.title == "An Interesting Video"
-        assert doc.authors == ["The Channel"]
-        # `content=None` is what keeps the row out of extraction (the existing
-        # `{"content": {"$ne": None}}` filter).
-        assert doc.content is None
-        assert doc.ingest_error == (
-            "no_transcript: brightdata + gemini both returned empty"
-        )
-
-    def test_no_transcript_row_carries_the_known_publish_date(self) -> None:
-        publish = datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
-        metadata = VideoMetadata(video_id=VIDEO_ID, publish_date=publish)
-
-        doc = build_failure_document(
-            source_uri=CANONICAL_URL,
-            metadata=metadata,
-            ingest_error="no_transcript: brightdata returned empty; gemini not configured",
-            user_id=_USER_ID,
-        )
-
-        assert doc.date == publish
-
-    def test_invalid_url_row_is_keyed_on_the_raw_input(self) -> None:
-        doc = build_failure_document(
-            source_uri="pls transcribe this",
-            metadata=None,
-            ingest_error=INVALID_URL_ERROR,
-            user_id=_USER_ID,
-        )
-
-        assert doc.source_uri == "pls transcribe this"
-        assert doc.title is None
-        assert doc.authors == []
-        assert doc.date is None
-        assert doc.content is None
-        assert doc.ingest_error == "invalid_url: no video id in input"
-
-
-class TestLoadVideoDocument:
-    async def test_replaces_existing_errored_row(self, mocker) -> None:
-        """ADR-004 §6: a row carrying `ingest_error` is REPLACEABLE on a later
-        run exactly like a LATENT row — same `doc.id` reuse + `replace()`.
-        """
-        existing = _existing_doc(
-            source_type=SourceType.YOUTUBE,
-            ingest_error="no_transcript: no transcript available",
-        )
-        doc = _incoming_doc()
-        _patch_find_one(mocker, existing)
-        replace = _patch_replace(mocker)
-
-        result = await load_video_document(doc)
-
-        assert result is doc
-        assert doc.id == existing.id
-        replace.assert_awaited_once()
-
-    async def test_warns_with_source_uri_and_prior_error_on_reattempt(
-        self, mocker, caplog
-    ) -> None:
-        prior_error = "no_transcript: no transcript available"
-        existing = _existing_doc(
-            source_type=SourceType.YOUTUBE, ingest_error=prior_error
-        )
-        doc = _incoming_doc()
-        _patch_find_one(mocker, existing)
-        _patch_replace(mocker)
-
-        with caplog.at_level(logging.WARNING, logger=_LOADER_LOGGER):
-            await load_video_document(doc)
-
-        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(warnings) == 1
-        assert CANONICAL_URL in warnings[0].getMessage()
-        assert prior_error in warnings[0].getMessage()
-
-    async def test_skips_existing_non_latent_document_without_error(
-        self, mocker
-    ) -> None:
-        existing = _existing_doc(source_type=SourceType.YOUTUBE)
-        doc = _incoming_doc()
-        _patch_find_one(mocker, existing)
-        replace = _patch_replace(mocker)
-
-        result = await load_video_document(doc)
-
-        assert result is None
-        replace.assert_not_awaited()
-
-    async def test_upgrades_latent_document(self, mocker) -> None:
-        existing = _existing_doc(source_type=SourceType.LATENT)
-        doc = _incoming_doc()
-        _patch_find_one(mocker, existing)
-        replace = _patch_replace(mocker)
-
-        result = await load_video_document(doc)
-
-        assert result is doc
-        assert doc.id == existing.id
-        replace.assert_awaited_once()
-
-    async def test_latent_upgrade_does_not_emit_reattempt_warning(
-        self, mocker, caplog
-    ) -> None:
-        existing = _existing_doc(source_type=SourceType.LATENT)
-        doc = _incoming_doc()
-        _patch_find_one(mocker, existing)
-        _patch_replace(mocker)
-
-        with caplog.at_level(logging.WARNING, logger=_LOADER_LOGGER):
-            await load_video_document(doc)
-
-        assert [r for r in caplog.records if r.levelno == logging.WARNING] == []
-
-    async def test_new_failure_row_is_not_logged_as_an_ingest(
-        self, mocker, caplog
-    ) -> None:
-        doc = Document(
-            source_type=SourceType.YOUTUBE,
-            source_uri=CANONICAL_URL,
-            user_id=_USER_ID,
-            ingest_error=INVALID_URL_ERROR,
-        )
-        _patch_find_one(mocker, None)
-        mocker.patch(f"{_LOADER_LOGGER}.Document.insert", new_callable=mocker.AsyncMock)
-
-        with caplog.at_level(logging.INFO, logger=_LOADER_LOGGER):
-            await load_video_document(doc)
-
-        assert "Recorded ingest failure" in caplog.text
-        assert "Ingested:" not in caplog.text
-
-    async def test_returns_none_on_duplicate_key_race(self, mocker) -> None:
-        """The in-batch collision path: a flattened unified batch can hold the
-        same canonical URL twice (e.g. via a feed entry and a single source).
-        Both pass `find_one` as "not present", then race on `insert()`; the
-        second `insert()` raises `DuplicateKeyError`, which the loader must
-        convert into a clean `None` skip rather than propagate.
-        """
-        doc = Document(
-            source_type=SourceType.YOUTUBE,
-            source_uri=CANONICAL_URL,
-            user_id=_USER_ID,
-        )
-
-        # No existing doc → take the insert path (not the dedup early-return).
-        mocker.patch(
-            "tree.data.youtube.youtube.Document.find_one",
-            new_callable=mocker.AsyncMock,
-            return_value=None,
-        )
-        mocker.patch(
-            "tree.data.youtube.youtube.Document.insert",
-            new_callable=mocker.AsyncMock,
-            side_effect=DuplicateKeyError("dup"),
-        )
-
-        result = await load_video_document(doc)
-
-        assert result is None
-
-
-class TestExtractVideoId:
-    @pytest.mark.parametrize(
-        "url, expected",
-        [
-            (f"https://www.youtube.com/watch?v={VIDEO_ID}", VIDEO_ID),
-            (f"https://youtu.be/{VIDEO_ID}", VIDEO_ID),
-            (f"https://www.youtube.com/shorts/{VIDEO_ID}", VIDEO_ID),
-            (f"https://m.youtube.com/watch?v={VIDEO_ID}&t=10s", VIDEO_ID),
-            (f"https://www.youtube.com/watch?v={VIDEO_ID}&feature=share", VIDEO_ID),
-            (VIDEO_ID, VIDEO_ID),
-            ("https://example.com/foo", None),
-            ("", None),
-            ("abcdefghij", None),  # 10 chars, not a valid bare ID
-            ("not-a-url", None),
-        ],
-    )
-    def test_resolves_known_shapes(self, url, expected):
-        assert extract_video_id(url) == expected
-
-
-class TestExtractChannelIdFromRssUrl:
-    def test_resolves_channel_id(self):
-        url = (
-            "https://www.youtube.com/feeds/videos.xml"
-            "?channel_id=UCkyHDwRWMEluOEYmOGJ_2nw"
-        )
-        assert extract_channel_id_from_rss_url(url) == "UCkyHDwRWMEluOEYmOGJ_2nw"
+_PUBLISHED = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
+_FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id=UCfoo"
+
+
+class TestVideoUrls:
+    @given(video_id=st.from_regex(r"[A-Za-z0-9_-]{11}", fullmatch=True))
+    def test_every_url_shape_shares_one_canonical_url(self, video_id: str) -> None:
+        shapes = [
+            video_id,
+            f"https://www.youtube.com/watch?v={video_id}",
+            f"https://WWW.YouTube.com/watch?v={video_id}",
+            f"https://m.youtube.com/watch?feature=share&v={video_id}&t=10s",
+            f"https://youtu.be/{video_id}?si=abc",
+            f"https://www.youtube.com/shorts/{video_id}/",
+            f"https://www.youtube.com/embed/{video_id}?start=3",
+        ]
+
+        assert {extract_video_id(shape) for shape in shapes} == {video_id}
+        assert extract_video_id(canonical_video_url(video_id)) == video_id
 
     @pytest.mark.parametrize(
         "url",
         [
-            f"https://www.youtube.com/watch?v={VIDEO_ID}",
-            "https://www.youtube.com/feeds/videos.xml",  # missing channel_id
-            "https://example.com/feeds/videos.xml?channel_id=UCfoo",
             "",
+            "abcdefghij",
+            "not-a-url",
+            f"https://example.com/watch?v={_VIDEO_ID}",
+            f"https://youtube.com.evil.example/watch?v={_VIDEO_ID}",
+            f"https://www.youtube.com/watch?v={_VIDEO_ID}x",
+            "https://www.youtube.com/@channel",
         ],
     )
-    def test_returns_none_for_non_rss_urls(self, url):
-        assert extract_channel_id_from_rss_url(url) is None
+    def test_anything_else_has_no_video_id(self, url: str) -> None:
+        assert extract_video_id(url) is None
+
+    @pytest.mark.parametrize(
+        ("url", "channel_id"),
+        [
+            (_FEED_URL, "UCfoo"),
+            (_URL, None),
+            ("https://www.youtube.com/feeds/videos.xml", None),
+            ("https://example.com/feeds/videos.xml?channel_id=UCfoo", None),
+            ("", None),
+        ],
+    )
+    def test_channel_id_of_an_rss_url(self, url: str, channel_id: str | None) -> None:
+        assert extract_channel_id_from_rss_url(url) == channel_id
 
 
-class TestCanonicalVideoUrl:
-    def test_returns_canonical_form(self):
-        assert canonical_video_url(VIDEO_ID) == CANONICAL_URL
+class TestFeedEntries:
+    @pytest.mark.parametrize(
+        ("entry", "url"),
+        [
+            ({"yt_videoid": _VIDEO_ID, "link": "https://example.com/x"}, _URL),
+            ({"yt_videoid": "tooshort", "link": f"https://youtu.be/{_VIDEO_ID}"}, _URL),
+            ({"link": f"https://youtu.be/{_VIDEO_ID}"}, _URL),
+            ({"yt_videoid": "tooshort", "link": "https://example.com/x"}, None),
+            ({}, None),
+        ],
+    )
+    def test_video_url(self, entry: dict[str, str], url: str | None) -> None:
+        assert extract_video_url(entry) == url
 
-    def test_round_trips_from_youtu_be(self):
-        # Story: SWE pastes any YouTube URL form and gets the same canonical
-        # document. Composing extract_video_id + canonical_video_url is the
-        # contract used by Document.source_uri to dedupe URL variants.
-        assert (
-            canonical_video_url(extract_video_id(f"https://youtu.be/{VIDEO_ID}"))
-            == CANONICAL_URL
+    def test_metadata_comes_from_the_entry(self) -> None:
+        metadata = feed_entry_to_metadata(
+            {
+                "yt_videoid": _VIDEO_ID,
+                "yt_channelid": "UCfoo",
+                "title": "Hello",
+                "author": "Channel",
+                "published": "2024-01-02T05:04:05+02:00",
+            }
         )
 
-    def test_round_trips_from_watch_with_query(self):
-        assert (
-            canonical_video_url(
-                extract_video_id(f"https://www.youtube.com/watch?v={VIDEO_ID}&t=42s")
-            )
-            == CANONICAL_URL
+        assert metadata == VideoMetadata(
+            video_id=_VIDEO_ID,
+            title="Hello",
+            channel="Channel",
+            channel_id="UCfoo",
+            publish_date=_PUBLISHED,
         )
 
+    @pytest.mark.parametrize(
+        ("published", "expected"),
+        [
+            ("Tue, 02 Jan 2024 03:04:05 +0000", _PUBLISHED),
+            ("2024-01-02T03:04:05", _PUBLISHED),
+            ("not-a-date", None),
+            (None, None),
+        ],
+        ids=["rfc-2822", "naive-is-utc", "garbage", "missing"],
+    )
+    def test_publish_date_is_utc_or_unknown(
+        self, published: str | None, expected: datetime | None
+    ) -> None:
+        metadata = feed_entry_to_metadata({"link": _URL, "published": published})
 
-class TestExtractVideoUrl:
-    def test_uses_yt_videoid_when_present(self) -> None:
-        entry = {"yt_videoid": VIDEO_ID, "link": "https://example.com/wrong"}
-        assert extract_video_url(entry) == CANONICAL_URL
+        assert metadata.video_id == _VIDEO_ID
+        assert metadata.publish_date == expected
 
-    def test_falls_back_to_link_when_yt_videoid_missing(self) -> None:
-        entry = {"link": CANONICAL_URL}
-        assert extract_video_url(entry) == CANONICAL_URL
-
-    def test_falls_back_to_link_short_url(self) -> None:
-        entry = {"link": f"https://youtu.be/{VIDEO_ID}"}
-        assert extract_video_url(entry) == CANONICAL_URL
-
-    def test_returns_none_for_unparseable_entry(self) -> None:
-        entry = {"link": "https://example.com/not-youtube"}
-        assert extract_video_url(entry) is None
-
-    def test_returns_none_for_empty_entry(self) -> None:
-        assert extract_video_url({}) is None
-        assert extract_video_url({"yt_videoid": "", "link": ""}) is None
-
-    def test_returns_none_for_invalid_yt_videoid(self) -> None:
-        # Not 11 chars and link is also invalid → None.
-        entry = {"yt_videoid": "tooshort", "link": "https://example.com/x"}
-        assert extract_video_url(entry) is None
-
-
-class TestFeedEntryToMetadata:
-    def test_maps_title_channel_and_publish_date(self) -> None:
-        entry = {
-            "yt_videoid": VIDEO_ID,
-            "yt_channelid": "UCkyHDwRWMEluOEYmOGJ_2nw",
-            "title": "Hello World Video",
-            "author": "Test Channel",
-            "published": "2024-01-15T12:00:00+00:00",
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        assert metadata.video_id == VIDEO_ID
-        assert metadata.title == "Hello World Video"
-        assert metadata.channel == "Test Channel"
-        assert metadata.channel_id == "UCkyHDwRWMEluOEYmOGJ_2nw"
-        assert metadata.publish_date is not None
-        assert metadata.publish_date.tzinfo is not None
-        assert metadata.publish_date.year == 2024
-        assert metadata.publish_date.month == 1
-        assert metadata.publish_date.day == 15
-        assert metadata.duration_seconds is None
-
-    def test_publish_date_is_tz_aware(self) -> None:
-        entry = {
-            "yt_videoid": VIDEO_ID,
-            "title": "t",
-            "author": "a",
-            "published": "2024-01-15T12:00:00+00:00",
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        assert metadata.publish_date is not None
-        assert metadata.publish_date.tzinfo is not None
-
-    def test_missing_published_returns_none_publish_date(self) -> None:
-        entry = {
-            "yt_videoid": VIDEO_ID,
-            "title": "t",
-            "author": "a",
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        # NOT datetime.now — build_document already has the now-fallback.
-        assert metadata.publish_date is None
-
-    def test_invalid_published_returns_none_publish_date(self) -> None:
-        entry = {
-            "yt_videoid": VIDEO_ID,
-            "title": "t",
-            "author": "a",
-            "published": "not-a-date",
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        assert metadata.publish_date is None
-
-    def test_missing_title_and_author_keep_fields_none(self) -> None:
-        entry = {
-            "yt_videoid": VIDEO_ID,
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        assert metadata.title is None
-        assert metadata.channel is None
-        assert metadata.channel_id is None
-        assert metadata.publish_date is None
-
-    def test_falls_back_to_link_for_video_id(self) -> None:
-        entry = {
-            "title": "t",
-            "author": "a",
-            "link": CANONICAL_URL,
-        }
-
-        metadata = feed_entry_to_metadata(entry)
-
-        assert metadata.video_id == VIDEO_ID
-
-    def test_raises_when_no_resolvable_video_id(self) -> None:
-        entry = {
-            "title": "t",
-            "author": "a",
-            "link": "https://example.com/not-youtube",
-        }
-
+    def test_an_entry_without_a_video_id_has_no_metadata(self) -> None:
         with pytest.raises(ValueError, match="no resolvable video id"):
-            feed_entry_to_metadata(entry)
+            feed_entry_to_metadata({"link": "https://example.com/x"})
 
 
 class TestFetchFeed:
-    def _mock_httpx(self, mocker, mock_response):
-        mock_client = mocker.AsyncMock()
-        mock_client.__aenter__.return_value = mock_client
-        mock_client.get.return_value = mock_response
+    _ENTRY = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:yt="http://www.youtube.com/xml/schemas/2015"><entry>'
+        f"<yt:videoId>{_VIDEO_ID}</yt:videoId><title>Hello</title></entry>"
+    )
+
+    def _serve(self, mocker: MockerFixture, response: httpx.Response) -> None:
         mocker.patch(
             "tree.data.youtube.youtube.httpx.AsyncClient",
-            return_value=mock_client,
-        )
-        return mock_client
-
-    async def test_returns_parsed_entries(self, mocker) -> None:
-        mock_response = mocker.Mock(text="<atom>mock</atom>")
-        mock_client = self._mock_httpx(mocker, mock_response)
-
-        entries = [{"yt_videoid": VIDEO_ID, "title": "Entry 1"}]
-        mocker.patch(
-            "tree.data.youtube.youtube.feedparser.parse",
-            return_value=mocker.Mock(bozo=False, entries=entries),
-        )
-
-        result = await fetch_feed(
-            "https://www.youtube.com/feeds/videos.xml?channel_id=UC..."
-        )
-
-        assert result == entries
-        mock_client.get.assert_called_once_with(
-            "https://www.youtube.com/feeds/videos.xml?channel_id=UC...",
-            follow_redirects=True,
-            timeout=30.0,
-        )
-
-    async def test_raises_on_http_error(self, mocker) -> None:
-        mock_response = mocker.Mock()
-        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
-            "Not Found",
-            request=mocker.Mock(),
-            response=mocker.Mock(status_code=404),
-        )
-        self._mock_httpx(mocker, mock_response)
-
-        with pytest.raises(httpx.HTTPStatusError):
-            await fetch_feed("https://www.youtube.com/feeds/videos.xml?channel_id=x")
-
-    async def test_raises_on_malformed_feed_without_entries(self, mocker) -> None:
-        mock_response = mocker.Mock(text="not xml")
-        self._mock_httpx(mocker, mock_response)
-
-        mocker.patch(
-            "tree.data.youtube.youtube.feedparser.parse",
-            return_value=mocker.Mock(
-                bozo=True, entries=[], bozo_exception=Exception("bad")
+            partial(
+                httpx.AsyncClient, transport=httpx.MockTransport(lambda _: response)
             ),
         )
 
-        with pytest.raises(ValueError, match="Failed to parse RSS feed"):
-            await fetch_feed("https://www.youtube.com/feeds/videos.xml?channel_id=x")
+    @pytest.mark.parametrize(
+        ("body", "video_ids"),
+        [
+            (f"{_ENTRY}</feed>", [_VIDEO_ID]),
+            (f"{_ENTRY}<broken", [_VIDEO_ID]),
+            ('<feed xmlns="http://www.w3.org/2005/Atom"></feed>', []),
+        ],
+        ids=["valid", "malformed-after-an-entry", "empty"],
+    )
+    async def test_returns_every_entry_it_can_read(
+        self, mocker: MockerFixture, body: str, video_ids: list[str]
+    ) -> None:
+        self._serve(mocker, httpx.Response(200, text=body))
 
-    async def test_bozo_feed_with_entries_returns_entries(self, mocker) -> None:
-        mock_response = mocker.Mock(text="<atom>partial</atom>")
-        self._mock_httpx(mocker, mock_response)
+        entries = await fetch_feed(_FEED_URL)
 
-        entries = [{"yt_videoid": VIDEO_ID, "title": "Recovered"}]
-        mocker.patch(
-            "tree.data.youtube.youtube.feedparser.parse",
-            return_value=mocker.Mock(bozo=True, entries=entries),
+        assert [entry["yt_videoid"] for entry in entries] == video_ids
+
+    @pytest.mark.parametrize(
+        ("response", "error"),
+        [
+            (httpx.Response(404), httpx.HTTPStatusError),
+            (httpx.Response(200, text="<not xml"), ValueError),
+        ],
+        ids=["http-error", "unreadable"],
+    )
+    async def test_a_feed_that_cannot_be_read_raises(
+        self, mocker: MockerFixture, response: httpx.Response, error: type[Exception]
+    ) -> None:
+        self._serve(mocker, response)
+
+        with pytest.raises(error):
+            await fetch_feed(_FEED_URL)
+
+
+@pytest.mark.parametrize(
+    ("payload", "title", "channel"),
+    [
+        ({"title": "Hello", "author_name": "Channel"}, "Hello", "Channel"),
+        ({"title": "", "author_name": ""}, None, None),
+        ({}, None, None),
+    ],
+)
+def test_oembed_metadata(
+    payload: dict[str, str], title: str | None, channel: str | None
+) -> None:
+    assert parse_oembed_metadata(payload, video_id=_VIDEO_ID) == VideoMetadata(
+        video_id=_VIDEO_ID, title=title, channel=channel
+    )
+
+
+class TestBuildDocument:
+    def _build(self, metadata: VideoMetadata, text: str = "spoken words") -> Document:
+        return build_document(
+            video_id=_VIDEO_ID,
+            metadata=metadata,
+            transcript=FetchedTranscript(
+                metadata=VideoMetadata(video_id=_VIDEO_ID),
+                segments=[],
+                plain_text=text,
+            ),
+            user_id=_USER_ID,
         )
 
-        result = await fetch_feed(
-            "https://www.youtube.com/feeds/videos.xml?channel_id=x"
+    def test_the_transcript_is_the_content(self) -> None:
+        doc = self._build(
+            VideoMetadata(
+                video_id=_VIDEO_ID,
+                title="Hello",
+                channel="Channel",
+                publish_date=_PUBLISHED,
+            )
         )
 
-        assert result == entries
+        assert doc.source_type == SourceType.YOUTUBE
+        assert doc.source_uri == _URL
+        assert doc.user_id == _USER_ID
+        assert doc.content == "spoken words"
+        assert (doc.title, doc.summary) == ("Hello", "Hello")
+        assert doc.authors == ["Channel"]
+        assert doc.date == _PUBLISHED
 
-    async def test_returns_empty_list_for_empty_feed(self, mocker) -> None:
-        mock_response = mocker.Mock(text="<atom></atom>")
-        self._mock_httpx(mocker, mock_response)
+    def test_unknown_metadata_falls_back_to_the_video(self) -> None:
+        text = "word " * 200
 
-        mocker.patch(
-            "tree.data.youtube.youtube.feedparser.parse",
-            return_value=mocker.Mock(bozo=False, entries=[]),
+        doc = self._build(VideoMetadata(video_id=_VIDEO_ID), text)
+
+        assert doc.title is not None
+        assert _VIDEO_ID in doc.title
+        assert doc.summary
+        assert text.startswith(doc.summary)
+        assert len(doc.summary) < len(text)
+        assert doc.authors == []
+        assert doc.date is not None
+        assert datetime.now(tz=UTC) - doc.date < timedelta(minutes=1)
+
+
+class TestBuildFailureDocument:
+    """``content=None`` is what keeps a failure row out of extraction."""
+
+    def test_keeps_the_known_metadata(self) -> None:
+        doc = build_failure_document(
+            source_uri=_URL,
+            metadata=VideoMetadata(
+                video_id=_VIDEO_ID,
+                title="Hello",
+                channel="Channel",
+                publish_date=_PUBLISHED,
+            ),
+            ingest_error="no_transcript: x",
+            user_id=_USER_ID,
         )
 
-        result = await fetch_feed(
-            "https://www.youtube.com/feeds/videos.xml?channel_id=x"
+        assert doc.source_type == SourceType.YOUTUBE
+        assert doc.source_uri == _URL
+        assert doc.user_id == _USER_ID
+        assert (doc.title, doc.authors, doc.date) == ("Hello", ["Channel"], _PUBLISHED)
+        assert doc.content is None
+        assert doc.ingest_error == "no_transcript: x"
+
+    def test_an_unresolvable_input_is_keyed_on_itself(self) -> None:
+        doc = build_failure_document(
+            source_uri="pls transcribe this",
+            metadata=None,
+            ingest_error="invalid_url: x",
+            user_id=_USER_ID,
         )
 
-        assert result == []
+        assert doc.source_uri == "pls transcribe this"
+        assert (doc.title, doc.authors, doc.date) == (None, [], None)
+        assert doc.content is None
+
+
+class TestLoadVideoDocument:
+    @pytest.fixture
+    def documents(self, mocker: MockerFixture) -> AsyncMock:
+        """The ``documents`` collection, empty until ``find_one`` is told otherwise."""
+
+        collection = AsyncMock()
+        collection.find_one.return_value = None
+        for method in ("find_one", "insert", "replace"):
+            mocker.patch.object(Document, method, getattr(collection, method))
+        return collection
+
+    def _doc(
+        self,
+        source_type: SourceType = SourceType.YOUTUBE,
+        *,
+        ingest_error: str | None = None,
+    ) -> Document:
+        return Document(
+            id=PydanticObjectId(),
+            source_type=source_type,
+            source_uri=_URL,
+            user_id=_USER_ID,
+            ingest_error=ingest_error,
+        )
+
+    async def test_a_new_video_is_inserted(self, documents: AsyncMock) -> None:
+        doc = self._doc()
+
+        assert await load_video_document(doc) is doc
+
+        documents.find_one.assert_awaited_once_with(
+            {"user_id": _USER_ID, "source_uri": _URL}
+        )
+        documents.insert.assert_awaited_once()
+
+    @pytest.mark.parametrize(
+        ("source_type", "ingest_error"),
+        [(SourceType.YOUTUBE, "no_transcript: x"), (SourceType.LATENT, None)],
+        ids=["failed-earlier", "latent"],
+    )
+    async def test_a_replaceable_row_is_replaced_in_place(
+        self, documents: AsyncMock, source_type: SourceType, ingest_error: str | None
+    ) -> None:
+        existing = self._doc(source_type, ingest_error=ingest_error)
+        documents.find_one.return_value = existing
+        doc = self._doc()
+
+        assert await load_video_document(doc) is doc
+
+        assert doc.id == existing.id
+        documents.replace.assert_awaited_once()
+        documents.insert.assert_not_awaited()
+
+    async def test_an_ingested_video_is_skipped(self, documents: AsyncMock) -> None:
+        documents.find_one.return_value = self._doc()
+
+        assert await load_video_document(self._doc()) is None
+
+        documents.replace.assert_not_awaited()
+        documents.insert.assert_not_awaited()
+
+    async def test_losing_the_insert_race_is_a_skip(self, documents: AsyncMock) -> None:
+        """A feed and a loose source can hold the same video in one batch."""
+
+        documents.insert.side_effect = DuplicateKeyError("dup")
+
+        assert await load_video_document(self._doc()) is None

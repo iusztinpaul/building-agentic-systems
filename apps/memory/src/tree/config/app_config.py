@@ -398,8 +398,7 @@ class ObservabilityConfig(BaseModel):
       voyage-code-3 $0.18, voyage-multimodal-3 $0.12, voyage-finance-2 $0.12,
       voyage-law-2 $0.12. A model absent from the map yields ``total_cost=0``
       (token usage is still recorded) rather than an error — telemetry is
-      fail-open. Keep this map in lockstep with the YAML one
-      (``test_yaml_price_map_matches_code_default`` pins them identical).
+      fail-open. Keep this map in lockstep with the YAML one.
     """
 
     enabled: bool = True

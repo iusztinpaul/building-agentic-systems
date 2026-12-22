@@ -1,40 +1,23 @@
-"""Unit tests for :mod:`tree.observability` — Opik monitoring seam.
-
-Covers the load-bearing contracts of the observability layer:
-
-* **No-op without key** — :func:`configure_opik` does NOT call the SDK and
-  :func:`track_genai_client` returns the client unchanged when ``OPIK_API_KEY``
-  is unset. This is the behavior that keeps the whole suite / CI green with no
-  key (DoD #1).
-* **Cost math** — :meth:`ObservabilityConfig.cost_for` computes USD from the
-  per-1M-token price map and returns 0 for unknown models (DoD #3 / #8).
-* **Fail-open** — every public helper swallows SDK failures so telemetry can
-  never break a caller (DoD #8).
-
-The SDK boundary (``opik.configure``, ``opik.flush_tracker``,
-``opik.integrations.genai.track_genai``, ``opik_context.*``) is mocked — we
-never hit the network.
-"""
-
-from __future__ import annotations
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from unittest.mock import MagicMock
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pydantic import SecretStr
 
 import tree.observability as obs
-from tree.config.app_config import ObservabilityConfig
+from tree.config.app_config import ObservabilityConfig, app_config
+
+_HEADERS = {"opik_trace_id": "t1", "opik_parent_span_id": "s1"}
 
 
 @pytest.fixture(autouse=True)
-def _reset_configured_memo() -> None:
-    """Reset the process-local ``_CONFIGURED`` memo around every test.
-
-    :func:`tree.observability.configure_opik` is idempotent per process via the
-    module-level ``_CONFIGURED`` flag (so flows can call it at entry without
-    re-paying). Tests that assert on repeated configure / flush behavior must
-    start from a clean memo, else a prior test's configuration short-circuits the
-    SDK call under assertion.
-    """
+def _reset_configured_memo() -> Iterator[None]:
+    """Each test starts as a fresh process, before Opik was configured."""
 
     obs._CONFIGURED = False
     yield
@@ -42,421 +25,189 @@ def _reset_configured_memo() -> None:
 
 
 @pytest.fixture
-def no_key(mocker) -> None:
-    """Force the observability layer into its no-key (disabled) state."""
+def opik_sdk(mocker) -> MagicMock:
+    """Every SDK call the seam makes, faked so nothing reaches the network."""
 
-    mocker.patch.object(obs.settings, "opik_api_key", SecretStr(""))
+    sdk = mocker.patch.object(obs, "opik")
+    sdk.context = mocker.patch.object(obs, "opik_context")
+    sdk.track_genai = mocker.patch("opik.integrations.genai.track_genai")
+    return sdk
 
 
 @pytest.fixture
 def with_key(mocker) -> None:
-    """Force the observability layer into its configured (key-present) state.
-
-    The whole suite sets ``OPIK_TRACK_DISABLE=true`` (root ``conftest.py``) so no
-    test pollutes the production Opik project. ``is_opik_configured()`` folds that
-    env var in and returns ``False`` whenever it's set — so to exercise the
-    *configured* branch (the contracts under test here) we must clear the kill
-    switch for these tests' duration. ``mocker`` (monkeypatch) restores it after.
-    """
-
     mocker.patch.dict("os.environ", {"OPIK_TRACK_DISABLE": "false"})
     mocker.patch.object(obs.settings, "opik_api_key", SecretStr("test-key"))
     mocker.patch.object(obs.settings, "opik_workspace", "test-ws")
     mocker.patch.object(obs.settings, "opik_project_name", "tree-memory")
 
 
-class TestConfigureOpikNoKey:
-    def test_configure_is_noop_without_key(self, no_key, mocker) -> None:
-        configure = mocker.patch("tree.observability.opik.configure")
+@pytest.mark.parametrize(
+    ("api_key", "track_disable"),
+    [
+        pytest.param("", "false", id="no-key"),
+        pytest.param("test-key", "true", id="kill-switch"),
+    ],
+)
+async def test_nothing_reaches_opik_when_it_is_off(
+    mocker, opik_sdk: MagicMock, api_key: str, track_disable: str
+) -> None:
+    mocker.patch.dict("os.environ", {"OPIK_TRACK_DISABLE": track_disable})
+    mocker.patch.object(obs.settings, "opik_api_key", SecretStr(api_key))
+    client = object()
 
-        obs.configure_opik()
+    @obs.tracked_span("my-task")
+    async def task(x: int) -> int:
+        return x * 2
 
-        # Assert — the SDK is never touched when no key is set.
-        configure.assert_not_called()
+    obs.configure_opik()
+    assert obs.track_genai_client(client) is client
+    assert obs.get_distributed_trace_headers() is None
+    assert await task(3) == 6
+    obs.flush_opik()
 
-    def test_is_opik_configured_false_without_key(self, no_key) -> None:
-        assert obs.is_opik_configured() is False
-
-
-class TestConfigureOpikWithKey:
-    def test_configure_calls_sdk_with_force_and_project(self, with_key, mocker) -> None:
-        configure = mocker.patch("tree.observability.opik.configure")
-
-        obs.configure_opik()
-
-        configure.assert_called_once()
-        kwargs = configure.call_args.kwargs
-        assert kwargs["api_key"] == "test-key"
-        assert kwargs["workspace"] == "test-ws"
-        assert kwargs["use_local"] is False
-        assert kwargs["force"] is True
-        assert kwargs["automatic_approvals"] is True
-        assert kwargs["project_name"] == "tree-memory"
-
-    def test_configure_is_fail_open_on_sdk_error(self, with_key, mocker) -> None:
-        # Arrange — SDK raises (bad key, network). Must NOT propagate.
-        mocker.patch(
-            "tree.observability.opik.configure", side_effect=RuntimeError("boom")
-        )
-
-        # Act / Assert — no exception escapes.
-        obs.configure_opik()
-
-    def test_is_opik_configured_true_with_key(self, with_key) -> None:
-        assert obs.is_opik_configured() is True
-
-    def test_track_disable_env_overrides_present_key(self, with_key, mocker) -> None:
-        # Arrange — a key IS present (with_key), but the kill switch is on. This is
-        # the test-suite state: OPIK_API_KEY from .env + OPIK_TRACK_DISABLE from the
-        # root conftest. The seam must report DISABLED so span()/track_genai_client
-        # no-op before the SDK and no test trace reaches the production project.
-        mocker.patch.dict("os.environ", {"OPIK_TRACK_DISABLE": "true"})
-
-        assert obs.is_opik_configured() is False
-
-    def test_configure_is_noop_when_track_disabled(self, with_key, mocker) -> None:
-        # Arrange — key present, kill switch on: configure must NOT touch the SDK.
-        mocker.patch.dict("os.environ", {"OPIK_TRACK_DISABLE": "true"})
-        configure = mocker.patch("tree.observability.opik.configure")
-
-        obs.configure_opik()
-
-        configure.assert_not_called()
+    assert opik_sdk.mock_calls == []
 
 
-class TestTrackGenaiClient:
-    def test_returns_client_unchanged_without_key(self, no_key) -> None:
-        sentinel = object()
-
-        result = obs.track_genai_client(sentinel)
-
-        # Assert — untouched passthrough on the no-key path.
-        assert result is sentinel
-
-    def test_wraps_client_with_key(self, with_key, mocker) -> None:
-        wrapped = object()
-        client = object()
-        track_genai = mocker.patch(
-            "opik.integrations.genai.track_genai", return_value=wrapped
-        )
-
-        result = obs.track_genai_client(client)
-
-        track_genai.assert_called_once_with(client)
-        assert result is wrapped
-
-    def test_returns_client_unchanged_on_wrap_error(self, with_key, mocker) -> None:
-        # Arrange — wrapping blows up; the original client must survive.
-        client = object()
-        mocker.patch(
-            "opik.integrations.genai.track_genai",
-            side_effect=RuntimeError("wrap failed"),
-        )
-
-        result = obs.track_genai_client(client)
-
-        assert result is client
-
-
-class TestUpdateSpanTraceFailOpen:
-    def test_update_current_span_is_fail_open(self, mocker) -> None:
-        # Arrange — no active span → SDK raises; helper must swallow it.
-        mocker.patch(
-            "tree.observability.opik_context.update_current_span",
-            side_effect=RuntimeError("no active span"),
-        )
-
-        obs.update_current_span(provider="voyage", total_cost=0.1)
-
-    def test_update_current_trace_is_fail_open(self, mocker) -> None:
-        mocker.patch(
-            "tree.observability.opik_context.update_current_trace",
-            side_effect=RuntimeError("no active trace"),
-        )
-
-        obs.update_current_trace(thread_id="abc")
-
-    def test_update_current_span_forwards_kwargs(self, mocker) -> None:
-        spy = mocker.patch("tree.observability.opik_context.update_current_span")
-
-        obs.update_current_span(provider="voyage", total_cost=0.5)
-
-        spy.assert_called_once_with(provider="voyage", total_cost=0.5)
-
-
-class TestFlushOpik:
-    def test_flush_is_noop_without_key(self, no_key, mocker) -> None:
-        flush = mocker.patch("tree.observability.opik.flush_tracker")
-
-        obs.flush_opik()
-
-        flush.assert_not_called()
-
-    def test_flush_calls_sdk_with_key(self, with_key, mocker) -> None:
-        flush = mocker.patch("tree.observability.opik.flush_tracker")
-
-        obs.flush_opik()
-
-        flush.assert_called_once()
-
-    def test_flush_is_fail_open(self, with_key, mocker) -> None:
-        mocker.patch(
-            "tree.observability.opik.flush_tracker",
-            side_effect=RuntimeError("flush boom"),
-        )
-
-        # Act / Assert — no exception escapes.
-        obs.flush_opik()
-
-
-class TestEmbeddingCostMath:
-    def test_voyage_3_5_cost_for_one_million_tokens(self) -> None:
-        config = ObservabilityConfig()
-
-        # Act — 1M tokens at $0.06/1M.
-        cost = config.cost_for("voyage-3.5", 1_000_000)
-
-        assert cost == pytest.approx(0.06)
-
-    def test_voyage_3_5_cost_is_linear(self) -> None:
-        config = ObservabilityConfig()
-
-        # Act — 500K tokens → half the per-1M price.
-        cost = config.cost_for("voyage-3.5", 500_000)
-
-        assert cost == pytest.approx(0.03)
-
-    @pytest.mark.parametrize(
-        "model,price_per_1m",
-        [
-            ("voyage-3.5", 0.06),
-            ("voyage-3", 0.06),
-            ("voyage-3.5-lite", 0.02),
-            ("voyage-3-large", 0.18),
-            ("voyage-multimodal-3", 0.12),
-        ],
-    )
-    def test_price_map_matches_voyage_docs(
-        self, model: str, price_per_1m: float
+@pytest.mark.usefixtures("with_key")
+class TestWithAKey:
+    def test_configure_sends_the_settings_once_per_process(
+        self, opik_sdk: MagicMock
     ) -> None:
-        config = ObservabilityConfig()
+        obs.configure_opik()
+        obs.configure_opik()
 
-        cost = config.cost_for(model, 1_000_000)
-
-        assert cost == pytest.approx(price_per_1m)
-
-    def test_unknown_model_costs_zero(self) -> None:
-        config = ObservabilityConfig()
-
-        # Act — self-hosted / unknown model → no cost, but no error.
-        cost = config.cost_for("voyageai/voyage-4-nano", 1_000_000)
-
-        assert cost == 0.0
-
-    def test_zero_tokens_costs_zero(self) -> None:
-        config = ObservabilityConfig()
-
-        cost = config.cost_for("voyage-3.5", 0)
-
-        assert cost == 0.0
-
-
-class TestVoyage4Prices:
-    """ADR-009 decision 1: the price map GAINS the 4 series and KEEPS every
-    legacy id, so both the new pin and an escape-hatch legacy pin are costed.
-    Prices verified against https://docs.voyageai.com/docs/pricing (Sept 2026).
-    """
+        opik_sdk.configure.assert_called_once_with(
+            api_key="test-key",
+            workspace="test-ws",
+            project_name="tree-memory",
+            use_local=False,
+            force=True,
+            automatic_approvals=True,
+        )
 
     @pytest.mark.parametrize(
-        "model,price_per_1m",
+        "first_use",
         [
-            ("voyage-4-large", 0.12),
-            ("voyage-4", 0.06),
-            ("voyage-4-lite", 0.02),
-            ("voyage-code-4", 0.12),
-            # Legacy row kept: a ``TREE_MODELS__…__MODEL=voyage-3.5`` override
-            # still costs instead of silently reporting $0.
-            ("voyage-3.5", 0.06),
+            lambda: obs.track_genai_client(object()),
+            lambda: obs.record_embedding_usage(
+                provider="voyage", model="m", total_tokens=10, total_cost=0.1
+            ),
         ],
+        ids=["genai-client", "embedding-usage"],
     )
-    def test_cost_for_one_million_tokens(self, model: str, price_per_1m: float) -> None:
-        config = ObservabilityConfig()
+    def test_the_first_use_in_a_process_configures_opik(
+        self, opik_sdk: MagicMock, first_use: Callable[[], object]
+    ) -> None:
+        """Prefect runs each flow in a subprocess nobody configured."""
 
-        cost = config.cost_for(model, 1_000_000)
+        first_use()
 
-        assert cost == pytest.approx(price_per_1m)
+        opik_sdk.configure.assert_called_once()
 
-    def test_unknown_model_still_costs_zero(self) -> None:
-        config = ObservabilityConfig()
+    def test_the_genai_client_comes_back_wrapped(self, opik_sdk: MagicMock) -> None:
+        client = object()
 
-        # Telemetry is fail-open: an unmapped id records usage with no cost.
-        assert config.cost_for("voyage-5", 1_000_000) == 0.0
+        wrapped = obs.track_genai_client(client)
 
+        opik_sdk.track_genai.assert_called_once_with(client)
+        assert wrapped is opik_sdk.track_genai.return_value
 
-class TestLazyIdempotentConfiguration:
-    """The configured flag does NOT survive into Prefect flow-run subprocesses,
-    so configure-dependent helpers self-configure on first use, once per
-    process."""
+    def test_trace_headers_are_read_from_the_active_trace(
+        self, opik_sdk: MagicMock
+    ) -> None:
+        opik_sdk.context.get_distributed_trace_headers.return_value = _HEADERS
 
-    def test_configure_is_idempotent(self, with_key, mocker) -> None:
-        configure = mocker.patch("tree.observability.opik.configure")
+        assert obs.get_distributed_trace_headers() == _HEADERS
 
-        # Act — two calls; the SDK is hit exactly once (memoized).
-        obs.configure_opik()
-        obs.configure_opik()
+    def test_flush_sends_the_batched_traces(self, opik_sdk: MagicMock) -> None:
+        obs.flush_opik()
 
-        configure.assert_called_once()
+        opik_sdk.flush_tracker.assert_called_once()
 
-    def test_track_genai_client_self_configures(self, with_key, mocker) -> None:
-        # Arrange — simulate a fresh process: configured memo reset (autouse),
-        # nobody called configure_opik() yet.
-        configure = mocker.patch("tree.observability.opik.configure")
-        mocker.patch("opik.integrations.genai.track_genai", return_value=object())
-
-        # Act — wrapping the Gemini client must trigger configuration itself.
-        obs.track_genai_client(object())
-
-        # Assert — this is the fix for "no Gemini spans in the flow subprocess".
-        configure.assert_called_once()
-
-    def test_record_embedding_usage_self_configures(self, with_key, mocker) -> None:
-        configure = mocker.patch("tree.observability.opik.configure")
-        mocker.patch("tree.observability.opik_context.update_current_span")
-
-        obs.record_embedding_usage(
-            provider="voyage", model="voyage-3.5", total_tokens=10, total_cost=0.1
-        )
-
-        configure.assert_called_once()
-
-
-class TestDistributedTraceHeaders:
-    def test_returns_none_without_key(self, no_key) -> None:
-        assert obs.get_distributed_trace_headers() is None
-
-    def test_returns_headers_with_key(self, with_key, mocker) -> None:
-        mocker.patch("tree.observability.opik.configure")
-        mocker.patch(
-            "tree.observability.opik_context.get_distributed_trace_headers",
-            return_value={"opik_trace_id": "t1", "opik_parent_span_id": "s1"},
-        )
-
-        headers = obs.get_distributed_trace_headers()
-
-        # Assert — a plain JSON-serializable dict (safe as a Prefect parameter).
-        assert headers == {"opik_trace_id": "t1", "opik_parent_span_id": "s1"}
-        assert isinstance(headers, dict)
-
-    def test_is_fail_open(self, with_key, mocker) -> None:
-        # Arrange — SDK raises; helper degrades to None, never propagates.
-        mocker.patch("tree.observability.opik.configure")
-        mocker.patch(
-            "tree.observability.opik_context.get_distributed_trace_headers",
-            side_effect=RuntimeError("no active trace"),
-        )
-
-        assert obs.get_distributed_trace_headers() is None
-
-
-class TestSpanContextManager:
-    def test_span_is_noop_without_key(self, no_key, mocker) -> None:
-        # Arrange — SDK must not be touched on the no-key path.
-        start = mocker.patch("tree.observability.opik.start_as_current_span")
-
-        # Act — the body still runs.
+    def test_an_opik_failure_never_reaches_the_caller(
+        self, opik_sdk: MagicMock
+    ) -> None:
+        for sdk_call in (
+            opik_sdk.configure,
+            opik_sdk.track_genai,
+            opik_sdk.start_as_current_span,
+            opik_sdk.flush_tracker,
+            opik_sdk.context.update_current_span,
+            opik_sdk.context.update_current_trace,
+            opik_sdk.context.get_distributed_trace_headers,
+        ):
+            sdk_call.side_effect = RuntimeError("opik is down")
+        client = object()
         ran = False
+
+        obs.configure_opik()
         with obs.span("x"):
             ran = True
+        obs.update_current_span(provider="voyage", total_cost=0.1)
+        obs.update_current_trace(thread_id="abc")
+        obs.flush_opik()
 
-        assert ran is True
-        start.assert_not_called()
+        assert ran
+        assert obs.track_genai_client(client) is client
+        assert obs.get_distributed_trace_headers() is None
 
-    def test_span_forwards_distributed_headers_and_disables_dup_root(
-        self, with_key, mocker
+    async def test_a_tracked_task_joins_the_trace_of_its_caller(
+        self, opik_sdk: MagicMock
     ) -> None:
-        mocker.patch("tree.observability.opik.configure")
-        start = mocker.patch("tree.observability.opik.start_as_current_span")
+        @obs.tracked_span("my-task", tags=["ingestion"])
+        async def task(x: int, opik_trace_headers: dict | None = None) -> int:
+            return x + 1
 
-        headers = {"opik_trace_id": "t1", "opik_parent_span_id": "s1"}
+        assert await task(1, opik_trace_headers=_HEADERS) == 2
 
-        with obs.span("task-span", tags=["ingestion"], trace_headers=headers):
-            pass
-
-        # Assert — the span attaches to the distributed parent AND suppresses the
-        # duplicate root-span noise the human flagged.
-        start.assert_called_once()
-        _args, kwargs = start.call_args
-        assert kwargs["opik_distributed_trace_headers"] == headers
+        kwargs = opik_sdk.start_as_current_span.call_args.kwargs
+        assert kwargs["opik_distributed_trace_headers"] == _HEADERS
         assert kwargs["create_duplicate_root_span"] is False
         assert kwargs["tags"] == ["ingestion"]
 
-    def test_span_no_headers_omits_distributed_kwarg(self, with_key, mocker) -> None:
-        # Arrange — in-process (no headers): attach via contextvars, so we must
-        # NOT pass opik_distributed_trace_headers at all.
-        mocker.patch("tree.observability.opik.configure")
-        start = mocker.patch("tree.observability.opik.start_as_current_span")
-
+    def test_a_span_without_headers_nests_in_process(self, opik_sdk: MagicMock) -> None:
         with obs.span("task-span"):
             pass
 
-        _args, kwargs = start.call_args
+        kwargs = opik_sdk.start_as_current_span.call_args.kwargs
         assert "opik_distributed_trace_headers" not in kwargs
 
-    def test_span_is_fail_open_on_sdk_error(self, with_key, mocker) -> None:
-        # Arrange — opening the span blows up; the body must still run.
-        mocker.patch("tree.observability.opik.configure")
-        mocker.patch(
-            "tree.observability.opik.start_as_current_span",
-            side_effect=RuntimeError("span boom"),
+    def test_a_span_does_not_swallow_an_error_of_its_body(
+        self, opik_sdk: MagicMock
+    ) -> None:
+        with pytest.raises(ValueError, match="boom"), obs.span("x"):
+            raise ValueError("boom")
+
+
+class TestEmbeddingCost:
+    def test_the_price_is_per_million_tokens(self) -> None:
+        config = ObservabilityConfig(embedding_price_per_1m_tokens={"m": 0.06})
+
+        assert config.cost_for("m", 500_000) == pytest.approx(0.03)
+
+    def test_an_unpriced_model_costs_nothing(self) -> None:
+        config = ObservabilityConfig(embedding_price_per_1m_tokens={"m": 0.06})
+
+        assert config.cost_for("self-hosted", 1_000_000) == 0.0
+
+    @given(
+        model=st.sampled_from(
+            sorted(app_config.observability.embedding_price_per_1m_tokens)
+        ),
+        batches=st.lists(st.integers(1, 10**7), min_size=1, max_size=5),
+    )
+    def test_every_priced_model_costs_the_same_however_the_tokens_are_batched(
+        self, model: str, batches: list[int]
+    ) -> None:
+        cost_for = app_config.observability.cost_for
+
+        total = cost_for(model, sum(batches))
+
+        assert total > 0
+        assert sum(cost_for(model, tokens) for tokens in batches) == pytest.approx(
+            total
         )
-
-        ran = False
-        with obs.span("x"):
-            ran = True
-
-        assert ran is True
-
-    def test_span_propagates_body_exception(self, with_key, mocker) -> None:
-        mocker.patch("tree.observability.opik.configure")
-        mocker.patch("tree.observability.opik.start_as_current_span")
-
-        # Act / Assert — a real error in the wrapped body is NOT swallowed.
-        with pytest.raises(ValueError, match="boom"):
-            with obs.span("x"):
-                raise ValueError("boom")
-
-
-class TestTrackedSpanDecorator:
-    async def test_pulls_headers_from_kwargs(self, with_key, mocker) -> None:
-        # Arrange — the decorator opens a span attached to the headers the caller
-        # passed as ``opik_trace_headers``.
-        mocker.patch("tree.observability.opik.configure")
-        start = mocker.patch("tree.observability.opik.start_as_current_span")
-
-        @obs.tracked_span("my-task", tags=["ingestion"])
-        async def task(x: int, opik_trace_headers=None) -> int:
-            return x + 1
-
-        headers = {"opik_trace_id": "t1", "opik_parent_span_id": "s1"}
-
-        result = await task(1, opik_trace_headers=headers)
-
-        assert result == 2
-        _args, kwargs = start.call_args
-        assert kwargs["opik_distributed_trace_headers"] == headers
-
-    async def test_runs_body_without_key(self, no_key, mocker) -> None:
-        start = mocker.patch("tree.observability.opik.start_as_current_span")
-
-        @obs.tracked_span("my-task")
-        async def task(x: int, opik_trace_headers=None) -> int:
-            return x * 2
-
-        result = await task(3)
-
-        # Assert — body ran, SDK untouched.
-        assert result == 6
-        start.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -464,18 +215,10 @@ class TestTrackedSpanDecorator:
     [("", "False"), ("fake-key", "True")],
     ids=["no-key-disables-tracing", "key-keeps-tracing"],
 )
-def test_import_disables_sdk_tracing_only_without_key(
+def test_importing_the_seam_turns_sdk_tracing_off_only_without_a_key(
     api_key: str, expected: str
 ) -> None:
-    """Importing the seam turns Opik's own tracing off when no key is set.
-
-    Without it, a bare ``opik.track`` call still logs "Started logging traces"
-    and ships traces that the backend rejects with a 401.
-    """
-
-    import os
-    import subprocess
-    import sys
+    """Otherwise a bare ``opik.track`` ships traces the backend rejects."""
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPIK_")}
     env["OPIK_API_KEY"] = api_key

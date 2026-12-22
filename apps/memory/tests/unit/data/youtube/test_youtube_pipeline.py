@@ -1,163 +1,92 @@
-"""Unit tests for ``tree.data.youtube.youtube_pipeline`` — the ONLINE single-video path.
+from unittest.mock import AsyncMock
 
-After the platform unification this module holds only the single-video resolve
-(``_resolve_video_item``, also reused by the unified batch) and the thin MCP-only @flow
-``ingest_youtube_video`` (+ its plain async core ``_ingest_youtube_video_one``). The
-batch flow moved to ``youtube_pipeline_batch.ingest_youtube_batch`` (tested in
-``test_youtube_pipeline_batch.py``).
-"""
-
-from __future__ import annotations
-
-import tree.data.youtube.youtube_pipeline as video_pipeline
+import pytest
 from beanie import PydanticObjectId
+from pydantic import SecretStr
+from pytest_mock import MockerFixture
 
-from tree.data.youtube.youtube_pipeline import (
-    _ingest_youtube_video_one,
-    ingest_youtube_video,
-)
-from tree.entities.documents import Document, SourceType
+import tree.data.youtube.youtube_pipeline as youtube_pipeline
+from tree.config.settings import settings
+from tree.data.youtube.types import FetchedTranscript, VideoMetadata
+from tree.data.youtube.youtube_pipeline import ingest_youtube_video
+from tree.entities.documents import Document
 
-VIDEO_IDS = ["eYaWxljC4sA", "AAAaaaBBBcc"]
-
-
-def _canonical(video_id: str) -> str:
-    return f"https://www.youtube.com/watch?v={video_id}"
+_VIDEO_ID = "eYaWxljC4sA"
+_URL = f"https://www.youtube.com/watch?v={_VIDEO_ID}"
+_USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
 
 
-def _make_doc(video_id: str) -> Document:
-    return Document(
-        source_type=SourceType.YOUTUBE,
-        source_uri=_canonical(video_id),
-        user_id=PydanticObjectId(),
-        title=f"Video {video_id}",
-        summary="Summary",
-        content="Body",
-        authors=["Channel"],
+@pytest.fixture
+def load(mocker: MockerFixture) -> AsyncMock:
+    """The write of each Document; its first argument is what gets stored."""
+
+    return mocker.patch.object(
+        youtube_pipeline,
+        "load_video_document",
+        new_callable=AsyncMock,
+        side_effect=lambda doc: doc,
     )
 
 
-class TestFlowMetadata:
-    def test_thin_flow_name(self) -> None:
-        assert ingest_youtube_video.name == "ingest-youtube-video-etl"
-
-    def test_per_row_tasks_are_gone(self) -> None:
-        assert not hasattr(video_pipeline, "fetch_video_task")
-        assert not hasattr(video_pipeline, "load_video_task")
-
-    def test_thin_flow_signature_has_no_fetcher(self) -> None:
-        import inspect
-
-        params = list(inspect.signature(ingest_youtube_video).parameters)
-        assert params == ["video_url", "user_id"]
+@pytest.fixture
+def oembed(mocker: MockerFixture) -> AsyncMock:
+    return mocker.patch.object(
+        youtube_pipeline,
+        "fetch_oembed_metadata",
+        new_callable=AsyncMock,
+        return_value={"title": "Hello", "author_name": "Channel"},
+    )
 
 
-class TestIngestOne:
-    """The plain async core: oEmbed metadata then the shared bulk core."""
-
-    async def test_is_a_plain_function_not_a_flow_or_task(self) -> None:
-        assert not hasattr(_ingest_youtube_video_one, "fn")
-
-    async def test_resolves_oembed_metadata_then_calls_shared_core(
-        self, mocker
-    ) -> None:
-        user_id = PydanticObjectId()
-        doc = _make_doc(VIDEO_IDS[0])
-
-        oembed_mock = mocker.patch.object(
-            video_pipeline,
-            "fetch_oembed_metadata",
-            mocker.AsyncMock(return_value={"title": "T", "author_name": "C"}),
-        )
-        core_mock = mocker.patch.object(
-            video_pipeline,
-            "_batch_build_and_load",
-            mocker.AsyncMock(return_value=[doc]),
-        )
-
-        result = await _ingest_youtube_video_one(_canonical(VIDEO_IDS[0]), user_id)
-
-        assert result is doc
-        # oEmbed metadata IS the direct-video metadata source.
-        oembed_mock.assert_awaited_once_with(_canonical(VIDEO_IDS[0]))
-        # The core is called with a SINGLE-item list carrying the oEmbed metadata.
-        core_mock.assert_awaited_once()
-        items_arg, user_arg = core_mock.await_args.args
-        assert len(items_arg) == 1
-        url, metadata = items_arg[0]
-        assert url == _canonical(VIDEO_IDS[0])
-        assert metadata.title == "T"
-        assert metadata.channel == "C"
-        assert user_arg == user_id
-
-    async def test_unresolvable_url_persists_an_invalid_url_row(self, mocker) -> None:
-        # ADR-004 §6: an unresolvable input is persisted as an ingest_error row
-        # keyed on the RAW input, so the failure is inspectable data — but the
-        # flow still reports "nothing ingested".
-        core_mock = mocker.patch.object(
-            video_pipeline, "_batch_build_and_load", mocker.AsyncMock(return_value=[])
-        )
-
-        result = await _ingest_youtube_video_one(
-            "https://example.com/not-youtube", PydanticObjectId()
-        )
-
-        assert result is None
-        core_mock.assert_awaited_once()
-        items_arg, _ = core_mock.await_args.args
-        assert items_arg == []  # no transcript fetch: nothing resolvable
-        assert core_mock.await_args.kwargs["invalid_inputs"] == [
-            "https://example.com/not-youtube"
+@pytest.fixture
+def brightdata(mocker: MockerFixture) -> AsyncMock:
+    mocker.patch.object(settings, "brightdata_api_key", SecretStr("key"))
+    fetcher = mocker.patch.object(
+        youtube_pipeline, "BrightDataTranscriptFetcher"
+    ).return_value
+    fetcher.fetch_many = AsyncMock(
+        return_value=[
+            FetchedTranscript(
+                metadata=VideoMetadata(video_id=_VIDEO_ID),
+                segments=[],
+                plain_text="spoken words",
+            )
         ]
-
-    async def test_unresolvable_url_never_triggers_a_transcript_fetch(
-        self, mocker
-    ) -> None:
-        oembed_mock = mocker.patch.object(
-            video_pipeline, "fetch_oembed_metadata", mocker.AsyncMock()
-        )
-        mocker.patch.object(
-            video_pipeline, "_batch_build_and_load", mocker.AsyncMock(return_value=[])
-        )
-
-        await _ingest_youtube_video_one(
-            "https://example.com/not-youtube", PydanticObjectId()
-        )
-
-        oembed_mock.assert_not_awaited()
-
-    async def test_returns_none_when_core_yields_nothing(self, mocker) -> None:
-        mocker.patch.object(
-            video_pipeline,
-            "fetch_oembed_metadata",
-            mocker.AsyncMock(return_value={}),
-        )
-        mocker.patch.object(
-            video_pipeline,
-            "_batch_build_and_load",
-            mocker.AsyncMock(return_value=[]),
-        )
-
-        result = await _ingest_youtube_video_one(
-            _canonical(VIDEO_IDS[0]), PydanticObjectId()
-        )
-
-        assert result is None
+    )
+    return fetcher.fetch_many
 
 
-class TestThinFlow:
-    """The thin MCP-only @flow delegates to the core."""
+async def test_a_video_is_stored_under_its_canonical_url_with_oembed_metadata(
+    load: AsyncMock, oembed: AsyncMock, brightdata: AsyncMock
+) -> None:
+    doc = await ingest_youtube_video.fn(f"https://youtu.be/{_VIDEO_ID}", _USER_ID)
 
-    async def test_delegates_to_core(self, mocker) -> None:
-        doc = _make_doc(VIDEO_IDS[0])
-        core_mock = mocker.patch.object(
-            video_pipeline,
-            "_ingest_youtube_video_one",
-            mocker.AsyncMock(return_value=doc),
-        )
-        user_id = PydanticObjectId()
+    assert isinstance(doc, Document)
+    assert doc.source_uri == _URL
+    assert doc.user_id == _USER_ID
+    assert (doc.title, doc.authors) == ("Hello", ["Channel"])
+    assert doc.content == "spoken words"
+    oembed.assert_awaited_once_with(_URL)
+    brightdata.assert_awaited_once_with([_URL])
 
-        result = await ingest_youtube_video.fn(_canonical(VIDEO_IDS[0]), user_id)
 
-        assert result is doc
-        core_mock.assert_awaited_once_with(_canonical(VIDEO_IDS[0]), user_id)
+async def test_an_already_ingested_video_yields_nothing(
+    load: AsyncMock, oembed: AsyncMock, brightdata: AsyncMock
+) -> None:
+    load.side_effect = None
+    load.return_value = None
+
+    assert await ingest_youtube_video.fn(_URL, _USER_ID) is None
+
+
+async def test_an_unresolvable_input_only_stores_a_failure_row(
+    load: AsyncMock, oembed: AsyncMock, brightdata: AsyncMock
+) -> None:
+    assert await ingest_youtube_video.fn("https://example.com/x", _USER_ID) is None
+
+    [stored] = [call.args[0] for call in load.await_args_list]
+    assert stored.source_uri == "https://example.com/x"
+    assert stored.content is None
+    assert stored.ingest_error.startswith("invalid_url:")
+    oembed.assert_not_awaited()
+    brightdata.assert_not_awaited()

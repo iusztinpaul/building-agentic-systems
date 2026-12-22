@@ -1,96 +1,79 @@
-"""Unit tests for ``KGQuery.find_current_preferences`` and
-``find_preferences_at`` (#032).
-
-Tests mock the underlying Beanie ``find`` so we can inspect the
-exact filter dict that hits Mongo - the bi-temporal predicate is the
-load-bearing detail.
-"""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from beanie import PydanticObjectId
 
-from tree.entities.memory import MemoryEntry
+from tree.entities.memory import MemoryEntry, NodeType
 from tree.entities.ontology import PreferenceCategory
 from tree.memory.graph.kgquery import KGQuery
 
-_USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
+_JAN, _FEB, _MAR = (datetime(2026, month, 1, tzinfo=UTC) for month in (1, 2, 3))
 
 
-def _patch_find(mocker, return_value=None):
-    cursor = MagicMock(name="cursor")
-    cursor.to_list = AsyncMock(return_value=return_value or [])
-    find_mock = MagicMock(name="find", return_value=cursor)
-    mocker.patch.object(MemoryEntry, "find", find_mock)
-    return find_mock
+async def _preference(
+    user_id: PydanticObjectId,
+    name: str,
+    *,
+    category: str = "ui",
+    valid_from: datetime | None = None,
+    valid_until: datetime | None = None,
+) -> None:
+    await MemoryEntry(
+        id=f"{user_id}:preference:{name}",
+        user_id=user_id,
+        kind="node",
+        type=NodeType.PREFERENCE,
+        name=name,
+        properties={"statement": name, "category": category},
+        valid_from=valid_from,
+        valid_until=valid_until,
+        created_at=_JAN,
+        updated_at=_JAN,
+    ).insert()
 
 
-class TestFindCurrentPreferences:
-    async def test_filters_on_user_kind_and_type(self, mocker) -> None:
-        find_mock = _patch_find(mocker)
+@pytest.fixture
+async def user_id() -> PydanticObjectId:
+    """A user who switched from light to dark in February, plus another user."""
 
-        await KGQuery(_USER_ID).find_current_preferences()
-
-        f = find_mock.call_args.args[0]
-        assert f["user_id"] == _USER_ID
-        assert f["kind"] == "node"
-        assert f["type"] == "preference"
-
-    async def test_filters_valid_until_is_none(self, mocker) -> None:
-        find_mock = _patch_find(mocker)
-
-        await KGQuery(_USER_ID).find_current_preferences()
-
-        f = find_mock.call_args.args[0]
-        # "Current" = valid_until is missing or null.
-        assert "$or" in f
-        assert {"valid_until": {"$exists": False}} in f["$or"]
-        assert {"valid_until": None} in f["$or"]
-
-    async def test_category_filter_targets_properties_category(self, mocker) -> None:
-        find_mock = _patch_find(mocker)
-
-        await KGQuery(_USER_ID).find_current_preferences(category=PreferenceCategory.UI)
-
-        f = find_mock.call_args.args[0]
-        assert f["properties.category"] == "ui"
+    user = PydanticObjectId()
+    await _preference(user, "light", valid_from=_JAN, valid_until=_FEB)
+    await _preference(user, "dark", valid_from=_FEB)
+    await _preference(user, "undated", category="food")
+    await _preference(PydanticObjectId(), "other-user")
+    return user
 
 
-class TestFindPreferencesAt:
-    async def test_temporal_predicate(self, mocker) -> None:
-        find_mock = _patch_find(mocker)
-        ts = datetime(2025, 6, 1, tzinfo=UTC)
+async def test_current_preferences_exclude_superseded_ones(
+    user_id: PydanticObjectId,
+) -> None:
+    query = KGQuery(user_id)
 
-        await KGQuery(_USER_ID).find_preferences_at(ts)
+    everything = await query.find_current_preferences()
+    ui_only = await query.find_current_preferences(category=PreferenceCategory.UI)
 
-        f = find_mock.call_args.args[0]
-        assert f["user_id"] == _USER_ID
-        assert f["type"] == "preference"
-        assert "$and" in f
-        # The temporal predicate is two $or branches:
-        #   valid_from <= ts (or null)
-        #   valid_until > ts (or null)
-        # Pinned shape so a future refactor that drops the null
-        # branch fails loudly (we'd start missing preferences whose
-        # valid_from was never set).
-        from_branch = f["$and"][0]
-        assert "$or" in from_branch
-        assert {"valid_from": {"$lte": ts}} in from_branch["$or"]
-        until_branch = f["$and"][1]
-        assert "$or" in until_branch
-        assert {"valid_until": {"$gt": ts}} in until_branch["$or"]
-        assert {"valid_until": None} in until_branch["$or"]
+    assert {row.name for row in everything} == {"dark", "undated"}
+    assert {row.name for row in ui_only} == {"dark"}
 
-    async def test_category_filter_pass_through(self, mocker) -> None:
-        find_mock = _patch_find(mocker)
-        ts = datetime(2025, 6, 1, tzinfo=UTC)
 
-        await KGQuery(_USER_ID).find_preferences_at(
-            ts, category=PreferenceCategory.FOOD
-        )
+@pytest.mark.parametrize(
+    ("ts", "category", "expected"),
+    [
+        (datetime(2025, 12, 1, tzinfo=UTC), None, {"undated"}),
+        (_JAN, None, {"light", "undated"}),
+        (_FEB, None, {"dark", "undated"}),
+        (_MAR, PreferenceCategory.UI, {"dark"}),
+    ],
+    ids=["before-any", "valid-from-inclusive", "valid-until-exclusive", "category"],
+)
+async def test_preferences_at_a_point_in_time(
+    user_id: PydanticObjectId,
+    ts: datetime,
+    category: PreferenceCategory | None,
+    expected: set[str],
+) -> None:
+    rows = await KGQuery(user_id).find_preferences_at(ts, category=category)
 
-        f = find_mock.call_args.args[0]
-        assert f["properties.category"] == "food"
+    assert {row.name for row in rows} == expected

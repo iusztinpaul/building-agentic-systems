@@ -3,31 +3,14 @@ import type { SessionSummary } from "../../../src/session/resume";
 import { applySlashCommand, parseSlashCommand } from "../../../src/ui/slash";
 
 describe("parseSlashCommand", () => {
-  test("non-slash input returns null", () => {
-    expect(parseSlashCommand("hello")).toBeNull();
-  });
-
-  test("/help with no args", () => {
-    expect(parseSlashCommand("/help")).toEqual({ name: "help", rest: "" });
-  });
-
-  test("/clear with trailing tokens", () => {
-    expect(parseSlashCommand("/clear some extra")).toEqual({
-      name: "clear",
-      rest: "some extra",
-    });
-  });
-
-  test("leading whitespace after the slash is trimmed", () => {
-    // rest preserves anything after the first space — trailing whitespace is kept
-    // as-is because slash commands don't take free-form args in v1.
-    const parsed = parseSlashCommand("/  help more");
-    expect(parsed?.name).toBe("help");
-    expect(parsed?.rest).toBe("more");
-  });
-
-  test("bare slash returns empty name", () => {
-    expect(parseSlashCommand("/")).toEqual({ name: "", rest: "" });
+  test.each<[string, ReturnType<typeof parseSlashCommand>]>([
+    ["hello", null],
+    ["/", { name: "", rest: "" }],
+    ["/help", { name: "help", rest: "" }],
+    ["/clear some extra", { name: "clear", rest: "some extra" }],
+    ["/  help more", { name: "help", rest: "more" }],
+  ])("%p", (input, expected) => {
+    expect(parseSlashCommand(input)).toEqual(expected);
   });
 });
 

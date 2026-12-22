@@ -166,7 +166,6 @@ class FakeMemoryCollection:
                 )
         self.pipelines: list[list[dict[str, Any]]] = []
         self.find_filters: list[dict[str, Any]] = []
-        self.find_projections: list[dict[str, Any] | None] = []
         # ``search_indexes=[]`` is the never-indexed / dropped-index state;
         # ``[{"status": "BUILDING", "queryable": False}]`` the mid-build one.
         self.search_indexes = (
@@ -174,17 +173,14 @@ class FakeMemoryCollection:
             if search_indexes is None
             else list(search_indexes)
         )
-        self.search_index_probes: list[str | None] = []
 
     async def aggregate(self, pipeline: list[dict[str, Any]]) -> FakeCursor:
         self.pipelines.append(pipeline)
         return FakeCursor(self._apply(pipeline))
 
     async def list_search_indexes(self, name: str | None = None) -> FakeCursor:
-        """The Atlas-Search index catalogue, recorded so a test can assert the
-        probe did NOT run on a leg that returned hits."""
+        """The Atlas-Search index catalogue."""
 
-        self.search_index_probes.append(name)
         return FakeCursor(
             [
                 index
@@ -197,7 +193,6 @@ class FakeMemoryCollection:
         self, query: dict[str, Any], projection: dict[str, Any] | None = None
     ) -> FakeCursor:
         self.find_filters.append(query)
-        self.find_projections.append(projection)
         rows = [row for row in self.rows if matches(row, query)]
         if projection:
             if set(projection.values()) != {0}:

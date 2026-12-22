@@ -1511,7 +1511,7 @@ def get_ontology_schema() -> dict[str, Any]:
     property schemas + closed subtype vocabularies) and edge types
     (with their source/target constraints). Iteration is deterministic
     (alphabetical by name) so the generated prompt is byte-stable across
-    Python runs — pinned by a golden-file snapshot test.
+    Python runs.
 
     Phase-3 #028: each LLM-extractable node type now also surfaces its
     ``subtypes`` list when the registry pins a closed vocabulary; the

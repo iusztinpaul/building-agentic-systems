@@ -271,7 +271,7 @@ class ModalLLM(BaseLLM):
         It calls the RAW helpers only — never ``self._gate`` in any form. The
         gate's lock is a plain ``asyncio.Lock``, which is not re-entrant, so a
         warm body that went back through the gate would deadlock every first
-        use (``tests/unit/models/test_modal_llm.py`` pins this).
+        use.
         """
 
         url = await resolve_server_url(self._entry)

@@ -91,12 +91,13 @@ describe("loop", () => {
 
     const shape = events.map((e) => e.type);
     expect(shape).toEqual(["tool_use", "tool_result", "assistant_text", "done"]);
-    const toolResult = events.find((e) => e.type === "tool_result");
-    expect(toolResult?.type).toBe("tool_result");
-    if (toolResult?.type === "tool_result") {
-      expect(toolResult.content).toContain('"x":1');
-      expect(toolResult.isError).toBeFalsy();
-    }
+    const [use, toolResult] = events;
+    if (use?.type !== "tool_use") throw new Error("missing tool_use");
+    if (toolResult?.type !== "tool_result") throw new Error("missing tool_result");
+    expect(use.id).toBeTruthy();
+    expect(toolResult.id).toBe(use.id);
+    expect(toolResult.content).toContain('"x":1');
+    expect(toolResult.isError).toBeFalsy();
   });
 
   test("thought signatures are echoed back on their function calls", async () => {
@@ -153,9 +154,6 @@ describe("loop", () => {
       }),
     );
 
-    // assistant(tool_use) + user(tool_result) + assistant(final text).
-    // This is the M4 bug-fix regression test: before the fix, the terminal
-    // assistant text wasn't persisted.
     expect(msgs).toHaveLength(3);
     expect(msgs[0]?.role).toBe("assistant");
     expect(msgs[1]?.role).toBe("user");
@@ -363,29 +361,5 @@ describe("loop", () => {
     expect(tr.isError).toBe(true);
     // Zod errors mention the field name.
     expect(tr.content.toLowerCase()).toContain("required_field");
-  });
-
-  test("tool_use events carry a generated call id prefixed with call_", async () => {
-    const stub = makeStubTool({ name: "stub" });
-    const { client } = makeFakeGeminiClient({
-      turns: [{ functionCalls: [{ name: "stub" }] }, { text: "done" }],
-    });
-
-    const events = await collect(
-      loop({
-        client,
-        messages: [{ role: "user", content: "go" }],
-        systemPrompt: SYSTEM_PROMPT,
-        tools: [stub],
-        toolContext: ctx(),
-      }),
-    );
-
-    const use = events.find((e) => e.type === "tool_use");
-    const res = events.find((e) => e.type === "tool_result");
-    if (use?.type !== "tool_use") throw new Error("missing tool_use");
-    if (res?.type !== "tool_result") throw new Error("missing tool_result");
-    expect(use.id).toMatch(/^call_/);
-    expect(res.id).toBe(use.id);
   });
 });

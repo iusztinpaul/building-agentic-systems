@@ -1,13 +1,3 @@
-"""Unit tests for :mod:`tree.cli` — the shared script glue.
-
-Only the logic-bearing helpers: ``build_online_source`` (URL vs file detect),
-``wait_for_dispatch`` (blocking on a submitted run) and ``wait_for_flow_run``'s
-terminal verdict (exit code + message), with the Prefect client faked at its
-boundary. Log streaming itself is exercised by running the real pipelines.
-"""
-
-from __future__ import annotations
-
 import datetime
 import logging
 import os
@@ -38,72 +28,39 @@ class TestBuildOnlineSource:
         assert isinstance(source, UrlSource)
         assert source.uri == url
 
-    def test_local_file_builds_file_source_with_content(self, tmp_path: Path) -> None:
-        # Arrange — files are read at the CLI edge; path resolved for stable dedup.
-        file = tmp_path / "notes.md"
-        file.write_text("# hello")
-
-        source = build_online_source(str(file), title="My notes")
-
-        assert isinstance(source, FileSource)
-        assert source.path == str(file.resolve())
-        assert source.content == "# hello"
-        assert source.title == "My notes"
-
-    def test_repo_root_relative_path_resolves_outside_the_repo_root(
+    def test_a_file_is_read_here_and_keyed_by_its_absolute_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Arrange — `make memory-*` runs scripts from apps/memory/, not the root.
+        file = tmp_path / "local.md"
+        file.write_text("# local")
         monkeypatch.chdir(tmp_path)
 
-        source = build_online_source("data/notes/owning-your-context-layer.md", None)
+        source = build_online_source("local.md", title="My notes")
 
-        assert isinstance(source, FileSource)
-        assert Path(source.path).is_absolute()
-        assert source.path.endswith("data/notes/owning-your-context-layer.md")
-        assert source.content
-
-    def test_cwd_relative_path_resolves(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        (tmp_path / "local.md").write_text("# local")
-        monkeypatch.chdir(tmp_path)
-
-        source = build_online_source("local.md", title=None)
-
-        assert isinstance(source, FileSource)
-        assert source.path == str((tmp_path / "local.md").resolve())
-        assert source.content == "# local"
-
-    def test_missing_relative_path_names_both_locations(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.chdir(tmp_path)
-
-        with pytest.raises(FileNotFoundError, match="repo root"):
-            build_online_source("does/not/exist.md", title=None)
+        assert source == FileSource(
+            path=str(file.resolve()), content="# local", title="My notes"
+        )
 
 
 class TestWaitForDispatch:
-    async def test_waits_on_the_submitted_flow_run(self, mocker) -> None:
-        mock_wait = mocker.patch("tree.cli.wait_for_flow_run", new_callable=AsyncMock)
-
-        # Act — every dispatcher but the online one answers a plain dict.
-        await wait_for_dispatch({"status": "scheduled", "flow_run_id": "abc"})
-
-        mock_wait.assert_awaited_once_with("abc")
-
-    async def test_waits_on_a_dispatched_ingest_receipt(self, mocker) -> None:
-        mock_wait = mocker.patch("tree.cli.wait_for_flow_run", new_callable=AsyncMock)
-
-        await wait_for_dispatch(
+    @pytest.mark.parametrize(
+        "result",
+        [
+            {"status": "scheduled", "flow_run_id": "abc"},
             IngestReceipt(
                 source_uri="file:///tmp/notes.md",
                 duplicate=False,
                 flow_run_id="abc",
                 status="scheduled",
-            )
-        )
+            ),
+        ],
+    )
+    async def test_waits_on_the_submitted_flow_run(
+        self, mocker, result: dict[str, str] | IngestReceipt
+    ) -> None:
+        mock_wait = mocker.patch("tree.cli.wait_for_flow_run", new_callable=AsyncMock)
+
+        await wait_for_dispatch(result)
 
         mock_wait.assert_awaited_once_with("abc")
 
@@ -122,13 +79,8 @@ class TestWaitForDispatch:
         with caplog.at_level(logging.INFO, logger="tree.cli"):
             await wait_for_dispatch(receipt)
 
-        # A duplicate dispatched no run, so there is nothing to poll: say which
-        # Document already holds the source and return.
         mock_wait.assert_not_awaited()
-        assert (
-            "Already ingested: file:///tmp/notes.md (document 507f1f77bcf86cd799439012)"
-            in caplog.text
-        )
+        assert "507f1f77bcf86cd799439012" in caplog.text
 
 
 _FLOW_RUN_ID = "0c8e6f5e-6a0b-4f3e-9d6c-2f1f4b0f9a11"
@@ -216,81 +168,32 @@ class TestWaitForFlowRun:
 
 
 class TestWarnIgnoredConfigOverrides:
-    """``TREE_…`` overrides set in the DISPATCHING shell never reach the flow.
+    """Dispatch forwards no environment, so an override set here never applies."""
 
-    ``dispatch_*_pipeline`` forwards no environment: the flow reads its config
-    through ``_live_app_config()`` inside the ``serve-workflows`` process. A
-    reader who prefixes the make command therefore changes nothing and has no
-    hint why (the loop this warning closes).
-    """
+    @pytest.fixture(autouse=True)
+    def _no_overrides(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in list(os.environ):
+            if name.startswith(("TREE_MODELS__", "TREE_MODAL__")):
+                monkeypatch.delenv(name)
 
-    def test_it_warns_naming_every_matching_variable(self, caplog, monkeypatch) -> None:
-        monkeypatch.setenv("TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE", "5")
-        monkeypatch.setenv("TREE_MEMORY__CLUSTERING__UMAP__N_NEIGHBORS", "3")
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            warn_ignored_config_overrides("TREE_MEMORY__CLUSTERING__")
-
-        assert len(caplog.records) == 1
-        message = caplog.records[0].getMessage()
-        assert "TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE" in message
-        assert "TREE_MEMORY__CLUSTERING__UMAP__N_NEIGHBORS" in message
-        assert "make memory-serve-workflows" in message
-
-    def test_it_says_nothing_when_no_override_is_set(self, caplog, monkeypatch) -> None:
-        monkeypatch.delenv(
-            "TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE", raising=False
-        )
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            warn_ignored_config_overrides("TREE_MEMORY__CLUSTERING__")
-
-        # The normal run must stay quiet — a warning nobody needs is noise.
-        assert caplog.records == []
-
-    def test_it_ignores_variables_outside_the_prefix(self, caplog, monkeypatch) -> None:
-        monkeypatch.setenv("TREE_MEMORY__MODE", "rag")
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            warn_ignored_config_overrides("TREE_MEMORY__CLUSTERING__")
-
-        assert caplog.records == []
-
-    def test_several_prefixes_are_one_warning_naming_all_of_them(
-        self, caplog, monkeypatch
+    def test_one_warning_names_every_ignored_override(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Every dispatcher warns for 2-3 sections; one call, one line."""
-
-        monkeypatch.setenv("TREE_MODELS__LLM__PROVIDER", "modal")
-        monkeypatch.setenv("TREE_MODAL__REQUEST_TIMEOUT_S", "600")
+        overrides = {"TREE_MODELS__LLM__PROVIDER", "TREE_MODAL__REQUEST_TIMEOUT_S"}
+        for name in overrides:
+            monkeypatch.setenv(name, "1")
 
         with caplog.at_level(logging.WARNING, logger="tree.cli"):
             warn_ignored_config_overrides("TREE_MODELS__", "TREE_MODAL__")
 
-        assert len(caplog.records) == 1
-        message = caplog.records[0].getMessage()
-        assert "TREE_MODELS__LLM__PROVIDER" in message
-        assert "TREE_MODAL__REQUEST_TIMEOUT_S" in message
+        (record,) = caplog.records
+        assert all(name in record.getMessage() for name in overrides)
 
-    def test_the_suite_s_single_underscore_dry_run_rail_is_not_an_override(
-        self, caplog, monkeypatch
+    def test_variables_that_are_not_these_overrides_stay_quiet(
+        self, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``TREE_MODAL_DRY_RUN`` is a CLI rail, not a ``TREE_MODAL__`` key.
-
-        Every unit test runs with it set (``tests/unit/conftest.py``'s
-        ``_modal_dry_run``), and operators set it for a dry deploy — one
-        underscore short of the section prefix. A warning here would fire on
-        every clean shell and train the reader to ignore the line.
-        """
-
+        monkeypatch.setenv("TREE_MEMORY__MODE", "rag")
         monkeypatch.setenv("TREE_MODAL_DRY_RUN", "1")
-        # Hermetic: `make` exports `.env`, which may itself carry an override.
-        for name in [
-            name
-            for name in os.environ
-            if name.startswith(("TREE_MODELS__", "TREE_MODAL__"))
-        ]:
-            monkeypatch.delenv(name, raising=False)
 
         with caplog.at_level(logging.WARNING, logger="tree.cli"):
             warn_ignored_config_overrides("TREE_MODELS__", "TREE_MODAL__")

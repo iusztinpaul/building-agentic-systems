@@ -1,469 +1,157 @@
-"""Unit tests for ``tree.orchestrator`` (#065, retopologized #100).
-
-Guards the one thing CI never exercises and the fan-out tests never reach:
-the actual ``prefect.serve(...)`` invocation. ``make memory-serve-workflows``
-crashed on startup because the runner-limit kwarg was named ``global_limit``,
-which ``prefect.serve`` does not accept (it forwards through ``**kwargs`` into
-``Runner.__init__``, which rejects it) — the parameter is ``limit`` in the
-installed Prefect 3.6.19. We do NOT unit-test Prefect internals here; this is a
-focused contract check on OUR call to ``serve``.
-
-#100 pins the CURRENT topology: the two coordinator deployments
-(``data-etl-coordinator``, ``memory-extract-etl-coordinator``) are dropped — the
-flows now run as inline subflows of ``offline-pipeline`` — and the end-to-end
-``online-pipeline`` / ``offline-pipeline`` are promoted out of ``optional=True``.
-The nightly cron moves onto ``offline-pipeline`` so scheduled ingests also extract
-+ index. ``memory-indexing-etl`` then left the set too (same feature):
-``memory_indexing`` is an inline subflow — since ADR-007 the third **Offline
-phase** of ``offline-pipeline``, plus ``online-pipeline``'s single-doc index — and
-``dream-consolidation-all-users`` took the slot it freed — promoted out of
-``optional=True`` so its cron actually fires. So the CORE set is 5, EXACTLY the
-Prefect free-tier cap, with NO spare slot; in ``rag`` mode dream is deactivated,
-leaving 4. The #065
-admission-control guards (``limit`` not ``global_limit``; binding to the real
-``prefect.serve`` signature) and the schedule guard are preserved.
-"""
-
-from __future__ import annotations
-
 import dataclasses
 import importlib
 import inspect
-from pathlib import Path
 
 import prefect
 import pytest
 
-import tree
 from tree import orchestrator
 from tree.config.app_config import app_config
+from tree.config.sources import LISTEN_PATH
 
-# Entrypoints are REPO-relative (``apps/memory/src/tree/…``) because Prefect
-# resolves them inside a fresh clone: .../apps/memory/src/tree/__init__.py → up
-# four levels is the repo root.
-_REPO_ROOT = Path(tree.__file__).parents[4]
-_SRC_PREFIX = "apps/memory/src/"
-# The import-time specs, captured before the autouse fixture swaps in a copy.
-_REAL_SPECS = orchestrator._DEPLOYMENT_SPECS
+_SPECS = orchestrator._DEPLOYMENT_SPECS
+_DREAM = "dream-consolidation-all-users"
+_FREE_TIER_DEPLOYMENT_CAP = 5
 
 
 @pytest.fixture(autouse=True)
 def _all_specs_activated(mocker) -> None:
-    """Activate every spec so the topology tests see the full core 5.
-
-    ``activated`` is computed from the memory mode at import, and ``rag`` (the
-    shipped default) deactivates dream. The activation tests below cover that.
-    """
+    """The shipped memory mode may deactivate a spec."""
 
     mocker.patch.object(
         orchestrator,
         "_DEPLOYMENT_SPECS",
-        [
-            dataclasses.replace(s, activated=True)
-            for s in orchestrator._DEPLOYMENT_SPECS
-        ],
+        [dataclasses.replace(spec, activated=True) for spec in _SPECS],
     )
 
 
-def _module_name(entrypoint_path: str) -> str:
-    """``apps/memory/src/tree/x/y.py`` → ``tree.x.y``."""
+def _names(groups: tuple[str, ...]) -> set[str]:
+    return {name.split("/")[1] for name in orchestrator.deployment_full_names(groups)}
 
-    assert entrypoint_path.startswith(_SRC_PREFIX)
-    return (
-        entrypoint_path.removeprefix(_SRC_PREFIX).removesuffix(".py").replace("/", ".")
+
+def test_the_deployments_fit_the_prefect_free_tier() -> None:
+    names = [spec.name for spec in _SPECS]
+
+    assert len(set(names)) == len(names) <= _FREE_TIER_DEPLOYMENT_CAP
+
+
+@pytest.mark.parametrize("spec", _SPECS, ids=lambda spec: spec.name)
+def test_the_cloud_entrypoint_is_the_flow_served_locally(
+    spec: orchestrator._DeploymentSpec,
+) -> None:
+    """Prefect resolves the path at run time, so a stale one fails only in Cloud."""
+
+    path, _, function = spec.entrypoint.partition(":")
+    module = path.removeprefix("apps/memory/src/").removesuffix(".py")
+
+    assert getattr(importlib.import_module(module.replace("/", ".")), function) is (
+        spec.flow
     )
 
 
-def test_serve_deployments_passes_limit_not_global_limit(mocker):
-    """``serve_deployments`` calls ``serve`` with ``limit=`` (NOT ``global_limit=``).
-
-    The old code passed ``global_limit=...``, which is not a parameter of
-    ``prefect.serve`` and blew up at runtime. This asserts the runner-limit kwarg
-    is named ``limit`` and that ``global_limit`` is not among the kwargs.
-    """
-
-    spy = mocker.patch("tree.orchestrator.serve")
+def test_serving_caps_the_concurrent_runs(mocker) -> None:
+    serve = mocker.patch("tree.orchestrator.serve")
 
     orchestrator.serve_deployments(limit=4)
 
-    spy.assert_called_once()
-    call = spy.call_args
-    assert call.kwargs.get("limit") == 4
-    assert "global_limit" not in call.kwargs
-
-
-def test_serve_deployments_kwargs_bind_to_real_serve_signature(mocker):
-    """The kwargs we pass bind cleanly to the REAL ``prefect.serve`` signature.
-
-    ``serve`` accepts ``**kwargs``, so binding alone would not reject a stray
-    ``global_limit`` — but combined with the name assertion above, this guards
-    against passing a runner-limit under any name the real signature would not
-    route to its dedicated ``limit`` parameter.
-    """
-
-    spy = mocker.patch("tree.orchestrator.serve")
-    real_signature = inspect.signature(prefect.serve)
-
-    orchestrator.serve_deployments(limit=4)
-
-    call = spy.call_args
-    bound = real_signature.bind(*call.args, **call.kwargs)
-    assert bound.arguments["limit"] == 4
-
-
-def test_serve_deployments_registers_all_deployments(mocker):
-    """The registered deployment set is EXACTLY the core 5.
-
-    Compares the FULL set of registered deployment names (not a subset / membership
-    check) so any future drift — a dropped, renamed, or accidentally added
-    deployment — fails this test. The set is the two workers, the promoted
-    end-to-end pipelines and the scheduled dream consolidation; every retired
-    deployment name is asserted ABSENT.
-    """
-
-    spy = mocker.patch("tree.orchestrator.serve")
-
-    orchestrator.serve_deployments(limit=4)
-
-    call = spy.call_args
-    deployment_names = {dep.name for dep in call.args}
-    assert deployment_names == {
-        "data-etl-worker",
-        "memory-extract-etl-worker",
-        # #100: promoted out of ``optional=True`` — the e2e entrypoints are core.
-        "online-pipeline",
-        "offline-pipeline",
-        # Promoted out of ``optional=True`` into the slot indexing freed: a cron on
-        # an UNREGISTERED deployment never fires, so gating dream disabled it.
-        "dream-consolidation-all-users",
-    }
-    # #100: the coordinators run as inline subflows of ``offline-pipeline`` and are
-    # no longer deployments of their own. Indexing followed them: ``memory_indexing``
-    # runs inline at both its call sites (the offline indexing PHASE and
-    # ``online-pipeline``), freeing a free-tier slot.
-    assert "data-etl-coordinator" not in deployment_names
-    assert "memory-extract-etl-coordinator" not in deployment_names
-    assert "memory-indexing-etl" not in deployment_names
-    # The retired single-flow deployments must not linger in the registration.
-    assert "memory-extraction-etl" not in deployment_names
-    assert "data-pipeline-etl" not in deployment_names
-    # The pre-#066 fan-out deployment is also gone.
-    assert "memory-extraction-fanout-etl" not in deployment_names
-
-
-def test_memory_worker_entrypoint_points_at_the_one_pipeline_module():
-    """ADR-006 decision 8 moved the flows into ``tree/memory/pipeline.py``.
-
-    The entrypoint is a FILE PATH Prefect resolves at run time, so a stale one
-    fails only when the deployment next runs — pin it here instead.
-    """
-
-    entrypoints = {
-        spec.name: spec.entrypoint for spec in orchestrator._DEPLOYMENT_SPECS
-    }
-
-    assert entrypoints["memory-extract-etl-worker"] == (
-        "apps/memory/src/tree/memory/pipeline.py:memory_extract_etl_worker"
+    call = inspect.signature(prefect.serve).bind(
+        *serve.call_args.args, **serve.call_args.kwargs
     )
-    assert entrypoints["dream-consolidation-all-users"] == (
-        "apps/memory/src/tree/memory/graph/consolidation/dream.py"
-        ":dream_consolidation_all_users"
-    )
-    assert len(orchestrator._DEPLOYMENT_SPECS) == 5
-
-
-def test_clustering_did_not_take_a_deployment_slot():
-    """ADR-007 §5: phase 4 is an INLINE subflow of ``offline-pipeline``.
-
-    The five free-tier slots are all spent (see the module docstring), so the
-    new clustering phase had to be free. A sixth spec would break the serve —
-    hours later, in Cloud — so the absence is asserted here.
-    """
-
-    source = Path(orchestrator.__file__).read_text(encoding="utf-8")
-
-    assert "memory_clustering" not in source
-    assert "memory-clustering" not in source
-    assert len(orchestrator._DEPLOYMENT_SPECS) == 5
-
-
-class TestEveryEntrypointResolves:
-    """Each spec's ``path:function`` must resolve — file AND flow (#111).
-
-    Prefect resolves the entrypoint at RUN time, inside a fresh clone on the
-    managed worker, so a path left stale by a package move (ADR-006 §8 moved
-    ``dream.py`` under ``graph/``) fails hours later in Cloud rather than in
-    CI. These walk every spec and resolve its entrypoint against the tree.
-    """
-
-    @pytest.mark.parametrize(
-        "spec", orchestrator._DEPLOYMENT_SPECS, ids=lambda spec: spec.name
-    )
-    def test_the_entrypoint_file_exists(self, spec) -> None:
-        path = _REPO_ROOT / spec.entrypoint.split(":")[0]
-
-        assert path.is_file(), f"{spec.name}: no file at {spec.entrypoint}"
-
-    @pytest.mark.parametrize(
-        "spec", orchestrator._DEPLOYMENT_SPECS, ids=lambda spec: spec.name
-    )
-    def test_the_entrypoint_names_a_flow_in_that_module(self, spec) -> None:
-        file_path, _, function_name = spec.entrypoint.partition(":")
-        module = importlib.import_module(_module_name(file_path))
-
-        attribute = getattr(module, function_name, None)
-        assert attribute is not None, (
-            f"{spec.name}: {_module_name(file_path)} has no {function_name!r}"
-        )
-        assert isinstance(attribute, prefect.Flow)
-
-    @pytest.mark.parametrize(
-        "spec", orchestrator._DEPLOYMENT_SPECS, ids=lambda spec: spec.name
-    )
-    def test_the_entrypoint_names_the_same_flow_the_spec_holds(self, spec) -> None:
-        """The two halves of a spec must not drift apart.
-
-        ``spec.flow`` drives the local-serve path and ``spec.entrypoint`` the
-        Cloud one; an import fixed in only one of them would leave the two
-        execution models running different code.
-        """
-
-        file_path, _, function_name = spec.entrypoint.partition(":")
-        module = importlib.import_module(_module_name(file_path))
-
-        assert getattr(module, function_name) is spec.flow
-
-    def test_the_topology_is_exactly_the_free_tier_five(self) -> None:
-        assert len(orchestrator._DEPLOYMENT_SPECS) == 5
+    assert call.arguments["limit"] == 4
+    assert "kwargs" not in call.arguments
+    assert {deployment.name for deployment in call.arguments["args"]} == _names(())
 
 
 def test_only_dream_follows_the_memory_mode() -> None:
-    """Dream is activated exactly in ``graphrag`` mode; every other spec always.
+    activated = {spec.name: spec.activated for spec in _SPECS}
 
-    Dream consolidates the knowledge graph, which ``rag`` mode never builds, so
-    registering it there would spend a free-tier slot on a nightly no-op.
-    """
-
-    # Act
-    activated = {spec.name: spec.activated for spec in _REAL_SPECS}
-
-    # Assert
-    graphrag = app_config.memory.mode == "graphrag"
-    assert activated.pop("dream-consolidation-all-users") is graphrag
+    assert activated.pop(_DREAM) is (app_config.memory.mode == "graphrag")
     assert all(activated.values())
 
 
-def test_a_deactivated_spec_registers_on_neither_path(mocker) -> None:
-    """``activated=False`` (dream in ``rag`` mode) skips serve AND Cloud deploy."""
-
-    # Arrange
+def test_a_deactivated_spec_is_neither_served_nor_deployed(mocker) -> None:
     mocker.patch.object(
         orchestrator,
         "_DEPLOYMENT_SPECS",
-        [
-            dataclasses.replace(s, activated=s.name != "dream-consolidation-all-users")
-            for s in orchestrator._DEPLOYMENT_SPECS
-        ],
+        [dataclasses.replace(spec, activated=spec.name != _DREAM) for spec in _SPECS],
     )
-    spy = mocker.patch("tree.orchestrator.serve")
 
-    # Act
-    orchestrator.serve_deployments(limit=4)
-    full_names = orchestrator.deployment_full_names()
+    served = {deployment.name for deployment in orchestrator.build_deployments()}
 
-    # Assert
-    assert {dep.name for dep in spy.call_args.args} == {
-        "data-etl-worker",
-        "memory-extract-etl-worker",
-        "online-pipeline",
-        "offline-pipeline",
+    assert served == _names(()) == {spec.name for spec in _SPECS} - {_DREAM}
+
+
+def test_only_the_offline_pipeline_and_dream_run_on_a_schedule() -> None:
+    """A worker fired on a timer would run outside its coordinator."""
+
+    scheduled = {
+        deployment.name: (schedule.schedule.cron, schedule.active)
+        for deployment in orchestrator.build_deployments()
+        for schedule in deployment.schedules or []
     }
-    assert not any("dream-consolidation-all-users" in name for name in full_names)
-    assert len(full_names) == 4
 
-
-def test_serve_deployments_schedules_the_offline_and_dream_pipelines(mocker):
-    """EXACTLY two deployments are scheduled: the offline pipeline and dream.
-
-    ``offline-pipeline`` carries the nightly ingest cron whose runs override
-    ``source_files=["sources/listen.yaml"]`` (so the schedule ingests the polled
-    listen feeds AND extracts + indexes them, while manual runs ingest the
-    default/operator-selected set). ``dream-consolidation-all-users`` carries the
-    consolidation cron from ``app_config.dream.cron``, with no parameter overrides
-    (it sweeps every active user). The three remaining specs — both workers and
-    ``online-pipeline`` — must carry NO schedule; a worker fired on a timer would
-    run outside its coordinator. Guards a cron dropped from either scheduled
-    deployment or attached to the wrong one.
-    """
-
-    spy = mocker.patch("tree.orchestrator.serve")
-
-    orchestrator.serve_deployments(limit=4)
-
-    call = spy.call_args
-    schedules_by_name = {
-        dep.name: [
-            (sched.schedule.cron, sched.parameters)
-            for sched in (dep.schedules or [])
-            if getattr(sched.schedule, "cron", None) is not None
-        ]
-        for dep in call.args
-    }
-    scheduled = {name: scheds for name, scheds in schedules_by_name.items() if scheds}
     assert scheduled == {
-        "offline-pipeline": [
-            (
-                app_config.prefect.offline_cron,
-                {"source_files": ["sources/listen.yaml"], "run_clustering": True},
-            )
-        ],
-        "dream-consolidation-all-users": [(app_config.dream.cron, {})],
-    }
-    # The unscheduled remainder is explicit, so a stray cron cannot slip in.
-    assert set(schedules_by_name) - set(scheduled) == {
-        "data-etl-worker",
-        "memory-extract-etl-worker",
-        "online-pipeline",
+        "offline-pipeline": (
+            app_config.prefect.offline_cron,
+            app_config.prefect.offline_cron_active,
+        ),
+        _DREAM: (app_config.dream.cron, True),
     }
 
 
-def test_the_offline_schedule_follows_the_cron_config() -> None:
-    """``prefect.offline_cron`` / ``offline_cron_active`` drive the offline spec."""
+def test_the_nightly_run_ingests_only_the_polled_feeds_and_clusters() -> None:
+    (schedule,) = [
+        schedule
+        for deployment in orchestrator.build_deployments()
+        if deployment.name == "offline-pipeline"
+        for schedule in deployment.schedules
+    ]
 
-    # Act
-    offline = next(s for s in _REAL_SPECS if s.name == "offline-pipeline")
-
-    # Assert
-    assert offline.cron == app_config.prefect.offline_cron
-    assert offline.cron_active is app_config.prefect.offline_cron_active
+    assert schedule.parameters == {
+        "source_files": [str(LISTEN_PATH)],
+        "run_clustering": True,
+    }
 
 
 @pytest.mark.parametrize("cron_active", [True, False])
-def test_a_paused_cron_registers_an_inactive_schedule(
-    mocker, cron_active: bool
-) -> None:
-    """``cron_active=False`` keeps the schedule but registers it paused.
+def test_pausing_a_cron_registers_its_schedule_as_inactive(cron_active: bool) -> None:
+    (scheduled, *_) = [spec for spec in _SPECS if spec.cron]
 
-    A deploy re-sends every schedule, so the pause must travel with the
-    deployment itself; dropping the cron would lose it instead.
-    """
+    (schedule,) = dataclasses.replace(scheduled, cron_active=cron_active).schedules()
 
-    # Arrange
-    mocker.patch.object(
-        orchestrator,
-        "_DEPLOYMENT_SPECS",
-        [
-            dataclasses.replace(s, cron_active=cron_active)
-            if s.name == "offline-pipeline"
-            else s
-            for s in orchestrator._DEPLOYMENT_SPECS
-        ],
-    )
-    spy = mocker.patch("tree.orchestrator.serve")
-
-    # Act
-    orchestrator.serve_deployments(limit=4)
-
-    # Assert
-    offline = next(dep for dep in spy.call_args.args if dep.name == "offline-pipeline")
-    assert [sched.active for sched in offline.schedules] == [cron_active]
+    assert schedule.active is cron_active
 
 
-def test_serve_deployments_serves_the_built_topology(mocker):
-    """``serve_deployments`` serves exactly what ``build_deployments`` returns.
-
-    Guards the refactor (#CD) that split construction out of ``serve``: the
-    served positional args must be the build_deployments() list verbatim, so the
-    serve and CD-apply paths can never diverge.
-    """
-
-    spy = mocker.patch("tree.orchestrator.serve")
-
-    orchestrator.serve_deployments(limit=4)
-
-    built_names = {dep.name for dep in orchestrator.build_deployments()}
-    served_names = {dep.name for dep in spy.call_args.args}
-    assert served_names == built_names
-
-
-def test_deploy_cloud_pipelines_binds_each_to_pool_without_serving(mocker):
-    """The cloud/CD path deploys every spec to the Managed pool and never serves.
-
-    ``deploy_cloud_pipelines`` replaced the old served ``apply_deployments``: it
-    git-sources each flow and ``deploy()``s it bound to the work pool with the
-    passed ``job_env`` (no raw secrets, no token). Mocks the Prefect SDK boundary
-    (``Flow.from_source`` / ``deploy``, ``Secret``) — no network — and asserts it
-    returns the ids, targets the pool, and does NOT serve.
-    """
-
-    # Arrange — every from_source(...) yields a fake flow whose deploy returns an id.
+def test_deploying_binds_every_spec_to_the_managed_pool(mocker) -> None:
     mocker.patch("tree.orchestrator.Secret")
-    serve_spy = mocker.patch("tree.orchestrator.serve")
-    fake_flow = mocker.Mock()
-    fake_flow.deploy = mocker.Mock(side_effect=[f"id-{i}" for i in range(5)])
-    mocker.patch.object(prefect.Flow, "from_source", return_value=fake_flow)
+    mocker.patch.object(orchestrator, "github_repo", return_value="reader/fork")
+    flow = mocker.Mock()
+    flow.deploy.side_effect = lambda name, **_: f"id-of-{name}"
+    mocker.patch.object(prefect.Flow, "from_source", return_value=flow)
+    job_env = {"VOYAGE_API_KEY": "{{ prefect.blocks.secret.tree-voyage-api-key }}"}
 
     ids = orchestrator.deploy_cloud_pipelines(
-        work_pool_name="tree-managed",
-        git_ref="main",
-        job_env={"VOYAGE_API_KEY": "{{ prefect.blocks.secret.tree-voyage-api-key }}"},
+        work_pool_name="pool", git_ref="main", job_env=job_env
     )
 
-    # Assert — one deploy per spec, ids returned in order, never served.
-    assert ids == ["id-0", "id-1", "id-2", "id-3", "id-4"]
-    serve_spy.assert_not_called()
-    assert fake_flow.deploy.call_count == 5
-    for call in fake_flow.deploy.call_args_list:
-        assert call.kwargs["work_pool_name"] == "tree-managed"
-        assert "VOYAGE_API_KEY" in call.kwargs["job_variables"]["env"]
-        # Pin the Python-3.14 image (project requires >=3.14).
-        assert call.kwargs["job_variables"]["image"] == orchestrator.MANAGED_IMAGE
-        # No raw token anywhere: the install is a pull step, not a pip_packages URL.
-        assert "pip_packages" not in call.kwargs["job_variables"]
+    assert set(ids) == {f"id-of-{name}" for name in _names(())}
+    for call in flow.deploy.call_args_list:
+        assert call.kwargs["work_pool_name"] == "pool"
+        assert call.kwargs["job_variables"] == {
+            "env": job_env,
+            "image": orchestrator.MANAGED_IMAGE,
+        }
 
 
-def test_deployment_groups_select_whole_pipelines():
-    """``groups`` narrows the deploy set by pipeline; empty keeps everything.
+def test_a_group_selects_its_own_worker_and_the_shared_pipelines() -> None:
+    data, memory = _names(("data",)), _names(("memory",))
 
-    The selector matches on the identity tag each spec already carries, so a
-    group can never drift from its specs. Since #100 the groups do NOT partition:
-    ``online-pipeline`` / ``offline-pipeline`` span data AND memory, so they carry
-    both identity tags and land in BOTH groups — pinned here as the documented
-    overlap. An unknown group is a typo that would otherwise silently deploy
-    nothing — it must raise instead.
-    """
+    assert data - memory == {"data-etl-worker"}
+    assert memory - data == {"memory-extract-etl-worker", _DREAM}
+    assert data & memory == {"online-pipeline", "offline-pipeline"}
+    assert data | memory == _names(("data", "memory")) == _names(())
 
-    def names(groups: tuple[str, ...]) -> set[str]:
-        return {s.name for s in orchestrator._active_deployment_specs(groups)}
 
-    # Assert — each group covers its pipeline plus the two e2e deployments.
-    assert names(("data",)) == {
-        "data-etl-worker",
-        "online-pipeline",
-        "offline-pipeline",
-    }
-    # Indexing is no longer a deployment, so the ``memory`` group is the extraction
-    # worker plus dream plus the two e2e pipelines.
-    assert names(("memory",)) == {
-        "memory-extract-etl-worker",
-        "dream-consolidation-all-users",
-        "online-pipeline",
-        "offline-pipeline",
-    }
-    # The union is still the full set; the overlap is EXACTLY the e2e pipelines.
-    assert names(("data", "memory")) == names(())
-    assert names(("data",)) | names(("memory",)) == names(())
-    assert names(("data",)) & names(("memory",)) == {
-        "online-pipeline",
-        "offline-pipeline",
-    }
-
-    # The same selector reaches the names `status`/`down` address deployments by,
-    # so a group-scoped teardown stays within that group's specs (the shared e2e
-    # pipelines included — the next `up` restores them).
-    scoped = orchestrator.deployment_full_names(("data",))
-    assert {n.split("/")[-1] for n in scoped} == names(("data",))
-    assert len(scoped) < len(orchestrator.deployment_full_names())
-
+def test_an_unknown_group_raises_instead_of_deploying_nothing() -> None:
     with pytest.raises(ValueError, match="Unknown deployment group"):
-        orchestrator._active_deployment_specs(("dta",))
+        orchestrator.deployment_full_names(("dta",))

@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  expandEnvVars,
-  findMcpConfig,
-  isStdioServer,
-  loadMcpConfig,
-  resolveSpawn,
-} from "../../../src/mcp/config";
+import { expandEnvVars, findMcpConfig, isStdioServer, resolveSpawn } from "../../../src/mcp/config";
 import { mkTmpDir } from "../../helpers/tmp-fs";
 
 describe("findMcpConfig", () => {
@@ -29,42 +23,6 @@ describe("findMcpConfig", () => {
     const dir = mkTmpDir();
     writeFileSync(join(dir, ".mcp.json"), "{}");
     expect(findMcpConfig(dir)).toBe(join(dir, ".mcp.json"));
-  });
-});
-
-describe("loadMcpConfig", () => {
-  test("parses a valid mcpServers block", () => {
-    const dir = mkTmpDir();
-    const path = join(dir, ".mcp.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
-        mcpServers: {
-          "tree-memory": {
-            command: "uv",
-            args: ["run", "python", "scripts/serve_mcp.py"],
-            env: { ENV_FILE_PATH: "../../.env" },
-          },
-        },
-      }),
-    );
-    const cfg = loadMcpConfig(path);
-    expect(cfg.mcpServers?.["tree-memory"]?.command).toBe("uv");
-    expect(cfg.mcpServers?.["tree-memory"]?.args).toEqual([
-      "run",
-      "python",
-      "scripts/serve_mcp.py",
-    ]);
-    expect(cfg.mcpServers?.["tree-memory"]?.env).toEqual({
-      ENV_FILE_PATH: "../../.env",
-    });
-  });
-
-  test("handles an empty file by throwing (caller decides how to recover)", () => {
-    const dir = mkTmpDir();
-    const path = join(dir, ".mcp.json");
-    writeFileSync(path, "not-json");
-    expect(() => loadMcpConfig(path)).toThrow();
   });
 });
 

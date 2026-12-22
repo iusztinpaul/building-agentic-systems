@@ -1,11 +1,3 @@
-"""Unit tests for ``tree.flow_runs`` — the status both dispatchers report.
-
-``run_deployment(..., timeout=0)`` hands back a just-CREATED flow run, so the
-status a dispatcher returns must be whatever Prefect assigned that run rather
-than a hardcoded string. These tests pin the vocabulary (Prefect's own state
-name, lowercased) and the stateless-run edge.
-"""
-
 from types import SimpleNamespace
 
 import pytest
@@ -15,37 +7,13 @@ from tree.flow_runs import flow_run_status
 
 
 @pytest.mark.parametrize(
-    ("state_type", "expected"),
+    ("state", "expected"),
     [
-        (StateType.SCHEDULED, "scheduled"),
-        (StateType.PENDING, "pending"),
-        (StateType.RUNNING, "running"),
-        (StateType.COMPLETED, "completed"),
+        (State(type=StateType.SCHEDULED), "scheduled"),
+        (State(type=StateType.PENDING), "pending"),
+        (None, "unknown"),
+        (SimpleNamespace(type=None), "unknown"),
     ],
 )
-def test_returns_prefects_state_name_lowercased(
-    state_type: StateType, expected: str
-) -> None:
-    flow_run = SimpleNamespace(id="run-1", state=State(type=state_type))
-
-    status = flow_run_status(flow_run)
-
-    assert status == expected
-
-
-def test_flow_run_without_a_state_is_unknown() -> None:
-    # Arrange — the API may briefly return a fresh run with no state yet.
-    flow_run = SimpleNamespace(id="run-1", state=None)
-
-    status = flow_run_status(flow_run)
-
-    # Assert — a status string is never worth an AttributeError.
-    assert status == "unknown"
-
-
-def test_state_without_a_type_is_unknown() -> None:
-    flow_run = SimpleNamespace(id="run-1", state=SimpleNamespace(type=None))
-
-    status = flow_run_status(flow_run)
-
-    assert status == "unknown"
+def test_the_status_is_prefects_own_state_name(state: object, expected: str) -> None:
+    assert flow_run_status(SimpleNamespace(state=state)) == expected

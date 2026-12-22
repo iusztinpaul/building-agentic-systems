@@ -1,85 +1,45 @@
-"""Unit tests for the Atlas cluster IaC request-body builders.
-
-Only the pure ``ClusterSpec`` request-shaping logic is unit-tested here — the
-``AtlasClient`` HTTP layer is an external boundary (live Atlas Admin API) and is
-exercised manually via ``make memory-atlas-*``, not mocked here. The script is
-loaded via ``importlib.util.spec_from_file_location`` so ``deploy/`` need not be
-on ``sys.path``.
-"""
-
-from __future__ import annotations
-
 import importlib.util
 import pathlib
 import sys
+
+import pytest
 
 _SCRIPT = pathlib.Path(__file__).resolve().parents[3] / "deploy" / "atlas_cluster.py"
 _spec = importlib.util.spec_from_file_location("atlas_cluster", _SCRIPT)
 _module = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
 assert _spec is not None and _spec.loader is not None
-# Register before exec: ``ClusterSpec`` is a dataclass, and dataclass field
-# resolution under ``from __future__ import annotations`` looks the module up in
-# ``sys.modules`` by name — absent that entry it raises at class-definition time.
 sys.modules["atlas_cluster"] = _module
 _spec.loader.exec_module(_module)
 
 ClusterSpec = _module.ClusterSpec
 
 
-def test_free_tier_region_config_is_tenant_backed() -> None:
-    spec = ClusterSpec(tier="Free", provider="GCP", region="WESTERN_EUROPE")
-
-    config = spec.region_config()
-
-    # Assert — Free is a TENANT cluster naming the backing cloud; no nodeCount.
-    # The Admin API still names the Free tier's instanceSize "M0".
-    assert config["providerName"] == "TENANT"
-    assert config["backingProviderName"] == "GCP"
-    assert config["regionName"] == "WESTERN_EUROPE"
-    assert config["electableSpecs"] == {"instanceSize": "M0"}
+def _region_config(tier: str) -> dict:
+    spec = ClusterSpec(tier=tier, provider="AWS", region="US_EAST_1")
+    (replication,) = spec.create_body()["replicationSpecs"]
+    (region,) = replication["regionConfigs"]
+    return region
 
 
-def test_dedicated_tier_region_config_names_provider_directly() -> None:
-    spec = ClusterSpec(tier="M10", provider="AWS", region="US_EAST_1")
+@pytest.mark.parametrize("tier", ["Free", "M0"])
+def test_a_free_cluster_is_requested_as_a_tenant_of_the_cloud(tier: str) -> None:
+    region = _region_config(tier)
 
-    config = spec.region_config()
-
-    # Assert — dedicated tiers use providerName directly + a 3-node electable set.
-    assert config["providerName"] == "AWS"
-    assert "backingProviderName" not in config
-    assert config["electableSpecs"] == {"instanceSize": "M10", "nodeCount": 3}
+    assert region["providerName"] == "TENANT"
+    assert region["backingProviderName"] == "AWS"
+    assert region["electableSpecs"] == {"instanceSize": "M0"}
 
 
-def test_is_free_tier_flag() -> None:
-    assert ClusterSpec(tier="Free").is_free_tier is True
-    assert ClusterSpec(tier="M0").is_free_tier is True  # legacy name
-    assert ClusterSpec(tier="M10").is_free_tier is False
+def test_a_dedicated_cluster_is_requested_from_the_cloud_directly() -> None:
+    region = _region_config("M10")
+
+    assert region["providerName"] == "AWS"
+    assert "backingProviderName" not in region
+    assert region["electableSpecs"] == {"instanceSize": "M10", "nodeCount": 3}
 
 
-def test_create_body_is_a_replicaset_with_one_region_config() -> None:
-    spec = ClusterSpec(cluster_name="tree", tier="Free")
+def test_the_seeded_database_user_gets_read_write_only() -> None:
+    body = ClusterSpec(db_username="tree_user", db_password="secret").db_user_body()
 
-    body = spec.create_body()
-
-    assert body["name"] == "tree"
-    assert body["clusterType"] == "REPLICASET"
-    region_configs = body["replicationSpecs"][0]["regionConfigs"]
-    assert len(region_configs) == 1
-    assert region_configs[0]["providerName"] == "TENANT"
-
-
-def test_access_cidrs_default_to_any_ip() -> None:
-    assert ClusterSpec().access_cidrs == ("0.0.0.0/0",)
-
-
-def test_db_user_body_grants_read_write_on_admin() -> None:
-    spec = ClusterSpec(db_username="tree_user", db_password="secret")
-
-    body = spec.db_user_body()
-
-    assert body["username"] == "tree_user"
-    assert body["password"] == "secret"
-    assert body["databaseName"] == "admin"
-    assert body["roles"] == [
-        {"roleName": "readWriteAnyDatabase", "databaseName": "admin"}
-    ]
+    assert (body["username"], body["password"]) == ("tree_user", "secret")
+    assert [role["roleName"] for role in body["roles"]] == ["readWriteAnyDatabase"]

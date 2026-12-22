@@ -1,114 +1,60 @@
-"""Unit tests for ``tree.data.substack.substack_pipeline`` — the ONLINE article path.
+"""``ingest_substack_article``: the online single-article path."""
 
-After the platform unification this module holds only the single-article scrape core
-``_ingest_substack_article_one`` and the thin MCP-only @flow ``ingest_substack_article``
-(used by the URL router). The batch flow moved to
-``substack_pipeline_batch.ingest_substack_batch`` (tested in ``test_substack_pipeline_batch.py``).
-"""
+from unittest.mock import AsyncMock
 
-import tree.data.substack.substack_pipeline as article_pipeline
+import pytest
 from beanie import PydanticObjectId
+from pytest_mock import MockerFixture
 
-from tree.data.substack.substack_pipeline import (
-    _ingest_substack_article_one,
-    ingest_substack_article,
-)
+from tree.data.substack.substack_pipeline import ingest_substack_article
 from tree.entities.documents import Document, SourceType
 
+_USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
+_URL = "https://example.substack.com/p/article"
 
-def _make_doc(url: str = "https://example.substack.com/p/article") -> Document:
-    return Document(
-        source_type=SourceType.SUBSTACK,
-        source_uri=url,
-        user_id=PydanticObjectId(),
-        title="Article",
-        summary="Summary",
-        content="Body",
-        authors=["Author"],
+
+@pytest.fixture
+def insert(mocker: MockerFixture) -> AsyncMock:
+    """A live article page, over an empty ``documents`` collection."""
+
+    mocker.patch(
+        "tree.data.substack.substack.fetch_article",
+        new_callable=AsyncMock,
+        return_value=(
+            "<title>Article</title><div class='body'>Read "
+            "<a href='https://example.com/ref'>this</a></div>"
+        ),
+    )
+    mocker.patch.object(Document, "find_one", new_callable=AsyncMock, return_value=None)
+    return mocker.patch.object(Document, "insert", new_callable=AsyncMock)
+
+
+async def test_persists_the_scraped_article_and_its_references(
+    insert: AsyncMock,
+) -> None:
+    doc = await ingest_substack_article.fn(_URL, _USER_ID)
+
+    assert doc is not None
+    assert (doc.source_uri, doc.user_id) == (_URL, _USER_ID)
+    assert (doc.title, doc.content) == ("Article", "Read this")
+    [reference] = doc.references
+    assert reference.source_type == SourceType.LATENT
+    assert reference.source_uri == "https://example.com/ref"
+    assert insert.await_count == 2
+
+
+async def test_an_already_ingested_article_is_skipped(
+    mocker: MockerFixture, insert: AsyncMock
+) -> None:
+    mocker.patch.object(
+        Document,
+        "find_one",
+        new_callable=AsyncMock,
+        return_value=Document(
+            source_type=SourceType.SUBSTACK, source_uri=_URL, user_id=_USER_ID
+        ),
     )
 
+    assert await ingest_substack_article.fn(_URL, _USER_ID) is None
 
-class TestFlowMetadata:
-    def test_thin_flow_name(self) -> None:
-        assert ingest_substack_article.name == "ingest-substack-article-etl"
-
-    def test_thin_flow_retries_at_flow_grain(self) -> None:
-        # The single-article path has no per-row tasks, so the FLOW carries the retry.
-        # Safe: load_document dedups on (user_id, source_uri), so a re-run upserts.
-        # Tier F: the article fetch is plain httpx, so replay is free → 3 x 5 s.
-        assert ingest_substack_article.retries == 3
-        assert ingest_substack_article.retry_delay_seconds == 5
-
-    def test_per_row_tasks_are_gone(self) -> None:
-        assert not hasattr(article_pipeline, "fetch_and_extract_task")
-        assert not hasattr(article_pipeline, "load_article_document_task")
-
-
-class TestIngestOne:
-    """The plain async core: fetch+extract then shared load."""
-
-    async def test_is_a_plain_function_not_a_flow_or_task(self) -> None:
-        assert not hasattr(_ingest_substack_article_one, "fn")
-
-    async def test_fetches_extracts_then_loads(self, mocker) -> None:
-        doc = _make_doc()
-        fetch_mock = mocker.patch.object(
-            article_pipeline,
-            "fetch_and_extract",
-            mocker.AsyncMock(return_value=(doc, "<div>body</div>")),
-        )
-        load_mock = mocker.patch.object(
-            article_pipeline,
-            "load_article_document",
-            mocker.AsyncMock(return_value=doc),
-        )
-
-        result = await _ingest_substack_article_one(
-            "https://example.substack.com/p/article", PydanticObjectId()
-        )
-
-        assert result is doc
-        fetch_mock.assert_awaited_once()
-        # Load delegates to the SHARED load_article_document with the body HTML.
-        load_mock.assert_awaited_once_with(doc, "<div>body</div>")
-
-    async def test_returns_none_for_duplicate(self, mocker) -> None:
-        doc = _make_doc()
-        mocker.patch.object(
-            article_pipeline,
-            "fetch_and_extract",
-            mocker.AsyncMock(return_value=(doc, "<div>body</div>")),
-        )
-        mocker.patch.object(
-            article_pipeline,
-            "load_article_document",
-            mocker.AsyncMock(return_value=None),
-        )
-
-        result = await _ingest_substack_article_one(
-            "https://example.substack.com/p/article", PydanticObjectId()
-        )
-
-        assert result is None
-
-
-class TestThinFlow:
-    """The thin MCP-only @flow delegates to the core."""
-
-    async def test_delegates_to_core(self, mocker) -> None:
-        doc = _make_doc()
-        core_mock = mocker.patch.object(
-            article_pipeline,
-            "_ingest_substack_article_one",
-            mocker.AsyncMock(return_value=doc),
-        )
-        user_id = PydanticObjectId()
-
-        result = await ingest_substack_article.fn(
-            "https://example.substack.com/p/article", user_id
-        )
-
-        assert result is doc
-        core_mock.assert_awaited_once_with(
-            "https://example.substack.com/p/article", user_id
-        )
+    insert.assert_not_awaited()

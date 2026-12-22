@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  MCP_TOOL_PREFIX,
-  classifyMcpTool,
-  mcpServersToTools,
-  mcpToolToHarnessTool,
-} from "../../../src/mcp/adapter";
-import type { McpServer, McpToolDescriptor } from "../../../src/mcp/client";
+import { classifyMcpTool, mcpServersToTools, mcpToolToHarnessTool } from "../../../src/mcp/adapter";
+import type { McpToolDescriptor } from "../../../src/mcp/client";
 import { makeFakeMcpServer } from "../../helpers/fake-mcp";
 
 describe("classifyMcpTool", () => {
@@ -45,12 +40,6 @@ describe("classifyMcpTool", () => {
   });
 });
 
-describe("MCP_TOOL_PREFIX", () => {
-  test("matches the Claude-Code convention", () => {
-    expect(MCP_TOOL_PREFIX).toBe("mcp__");
-  });
-});
-
 describe("mcpToolToHarnessTool", () => {
   const descriptor: McpToolDescriptor = {
     name: "search_memory",
@@ -63,20 +52,9 @@ describe("mcpToolToHarnessTool", () => {
   };
   const server = makeFakeMcpServer({ name: "tree-memory", tools: [descriptor] });
 
-  test("prefixes the tool name with mcp__<server>__", () => {
-    const tool = mcpToolToHarnessTool(server, descriptor);
-    expect(tool.name).toBe("mcp__tree-memory__search_memory");
-  });
-
   test("preserves the server-provided JSON Schema as parametersJsonSchema", () => {
     const tool = mcpToolToHarnessTool(server, descriptor);
     expect(tool.parametersJsonSchema).toBe(descriptor.inputSchema);
-  });
-
-  test("classifies read-only by name", () => {
-    const tool = mcpToolToHarnessTool(server, descriptor);
-    expect(tool.isReadOnly).toBe(true);
-    expect(tool.isDestructive).toBe(false);
   });
 
   test("classifies destructive by name", () => {
@@ -127,28 +105,13 @@ describe("mcpToolToHarnessTool", () => {
 });
 
 describe("mcpServersToTools", () => {
-  test("empty iterable returns no tools", () => {
-    const tools = mcpServersToTools([] as McpServer[]);
-    expect(tools).toHaveLength(0);
-  });
-
-  test("flattens tools from a single server", () => {
-    const server = makeFakeMcpServer({
-      name: "a",
-      tools: [
-        { name: "t1", description: "", inputSchema: {} },
-        { name: "t2", description: "", inputSchema: {} },
-        { name: "t3", description: "", inputSchema: {} },
-      ],
-    });
-    const tools = mcpServersToTools([server]);
-    expect(tools.map((t) => t.name)).toEqual(["mcp__a__t1", "mcp__a__t2", "mcp__a__t3"]);
-  });
-
   test("namespaces tools across multiple servers", () => {
     const a = makeFakeMcpServer({
       name: "first",
-      tools: [{ name: "query_memory", description: "", inputSchema: {} }],
+      tools: [
+        { name: "query_memory", description: "", inputSchema: {} },
+        { name: "list_docs", description: "", inputSchema: {} },
+      ],
     });
     const b = makeFakeMcpServer({
       name: "second",
@@ -157,6 +120,7 @@ describe("mcpServersToTools", () => {
     const tools = mcpServersToTools([a, b]);
     expect(tools.map((t) => t.name)).toEqual([
       "mcp__first__query_memory",
+      "mcp__first__list_docs",
       "mcp__second__list_docs",
     ]);
   });

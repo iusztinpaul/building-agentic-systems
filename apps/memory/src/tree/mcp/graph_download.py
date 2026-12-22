@@ -59,11 +59,9 @@ GZIP_MIME = "application/gzip"
 
 #: The ONE instruction for downloading a rendered graph through the **Graph
 #: download** (``graphs://<name>.html.gz``, a gzip blob). It sits in the file
-#: branch's tool text and is a TEST ANCHOR, the ``ERROR_CONTRACT`` pattern:
-#: every graph-capable tool's docstring and :func:`graph_file`'s must CONTAIN it
-#: verbatim (modulo line wrapping), so the decode step cannot drift between six
-#: places. FastMCP reads ``__doc__`` at import time, so the docstrings repeat
-#: the text rather than interpolate it.
+#: branch's tool text. FastMCP reads ``__doc__`` at import time, so the
+#: docstrings of every graph-capable tool and of :func:`graph_file` repeat the
+#: text rather than interpolate it.
 DOWNLOAD_CONTRACT = (
     "Read the linked `graphs://…html.gz` resource — an `application/gzip` blob: "
     "write its base64 `blob` to a file and run "

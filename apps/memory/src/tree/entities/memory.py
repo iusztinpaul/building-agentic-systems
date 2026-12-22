@@ -39,8 +39,7 @@ from tree.config.app_config import MemoryMode, app_config
 # from the registry at import time) to avoid an import cycle:
 # ``tree.entities.ontology`` imports ``NodeType`` / ``EdgeType``
 # from this module, and a registry-driven definition would have to
-# live downstream of that import. A drift check is asserted as a unit
-# test (``test_ontology.py::TestEnumShim``).
+# live downstream of that import. A unit test checks for drift.
 
 
 class NodeType(StrEnum):

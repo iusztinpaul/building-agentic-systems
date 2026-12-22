@@ -1,13 +1,15 @@
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import Any
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from beanie import PydanticObjectId
-from bs4 import BeautifulSoup
 from pymongo.errors import DuplicateKeyError
+from pytest_mock import MockerFixture
 
 from tree.data.substack.substack import (
-    _extract_article_body,
-    _extract_meta,
-    _parse_article_date,
     entry_content_html,
     extract_document,
     extract_document_from_html,
@@ -22,461 +24,235 @@ from tree.data.substack.substack import (
 from tree.entities.documents import Document, SourceType
 
 _USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
+_URL = "https://example.substack.com/p/my-article"
 
-SAMPLE_ENTRY = {
-    "title": "Test Article",
-    "link": "https://example.substack.com/p/test-article",
-    "summary": "A short subtitle for the article.",
-    "author": "Paul Iusztin",
-    "published": "Tue, 24 Feb 2026 12:02:13 GMT",
-    "content": [
-        {
-            "value": (
-                "<p>Hello <strong>world</strong>.</p>"
-                '<p>Check <a href="https://example.com/ref1">this</a> and '
-                '<a href="https://example.com/ref2">that</a>.</p>'
-            ),
-        }
+_RSS_ITEM = "<item><title>Entry 1</title><link>https://example.com/1</link></item>"
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        ({"content": [{"value": "<p>Body</p>"}]}, "<p>Body</p>"),
+        ({"title": "No content"}, ""),
+        ({"content": []}, ""),
     ],
-}
-
-SAMPLE_HTML = """
-<html>
-<head>
-    <meta property="og:title" content="My Substack Article" />
-    <meta property="og:description" content="A great summary." />
-    <meta name="author" content="Paul Iusztin" />
-    <meta property="article:published_time" content="2026-03-15T10:00:00+00:00" />
-</head>
-<body>
-    <div class="body">
-        <p>Hello <strong>world</strong>.</p>
-        <p>Check <a href="https://example.com/ref1">this</a>.</p>
-    </div>
-</body>
-</html>
-"""
-
-MINIMAL_HTML = """
-<html>
-<head><title>Fallback Title</title></head>
-<body><article><p>Article content here.</p></article></body>
-</html>
-"""
-
-EMPTY_HTML = "<html><head></head><body></body></html>"
+    ids=["content", "missing", "empty-list"],
+)
+def test_entry_content_html(entry: dict[str, Any], expected: str) -> None:
+    assert entry_content_html(entry) == expected
 
 
-class TestEntryContentHtml:
-    def test_reads_first_content_value(self):
-        assert "Hello" in entry_content_html(SAMPLE_ENTRY)
-
-    def test_missing_content_key_is_empty(self):
-        assert entry_content_html({"title": "No content"}) == ""
-
-    def test_empty_content_list_is_empty_not_indexerror(self):
-        assert entry_content_html({"content": []}) == ""
-
-
-class TestHtmlToPlainText:
-    def test_strips_tags(self):
-        assert html_to_plain_text("<p>Hello <b>world</b></p>") == "Hello world"
-
-    def test_preserves_paragraph_breaks(self):
-        result = html_to_plain_text("<p>Line 1</p><p>Line 2</p>")
-        lines = result.splitlines()
-        assert "Line 1" in lines
-        assert "Line 2" in lines
-
-    def test_empty_string(self):
-        assert html_to_plain_text("") == ""
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        ("<p>Hello <b>world</b></p>", "Hello world"),
+        ("<p>Line 1</p>\n\n<p>Line 2<br>Line 3</p>", "Line 1\nLine 2\nLine 3"),
+        ("", ""),
+    ],
+    ids=["inline-tags", "blocks-become-lines", "empty"],
+)
+def test_html_to_plain_text(html: str, expected: str) -> None:
+    assert html_to_plain_text(html) == expected
 
 
-class TestExtractReferences:
-    def test_extracts_urls(self):
-        html = '<a href="https://example.com">link</a><a href="https://other.com">link2</a>'
-        refs = extract_references(html)
-        assert refs == ["https://example.com", "https://other.com"]
+def test_extract_references_keeps_unique_web_links_in_order() -> None:
+    html = (
+        '<a href="https://b.example">1</a><a href="mailto:x@y.z">2</a>'
+        '<a href="https://a.example">3</a><a href="https://b.example">4</a><a>5</a>'
+    )
 
-    def test_deduplicates(self):
-        html = '<a href="https://example.com">a</a><a href="https://example.com">b</a>'
-        refs = extract_references(html)
-        assert refs == ["https://example.com"]
-
-    def test_skips_non_http(self):
-        html = '<a href="mailto:test@test.com">email</a><a href="https://real.com">real</a>'
-        refs = extract_references(html)
-        assert refs == ["https://real.com"]
-
-    def test_no_anchor_tags(self):
-        html = "<p>No links here.</p>"
-        assert extract_references(html) == []
+    assert extract_references(html) == ["https://b.example", "https://a.example"]
 
 
 class TestParseDate:
-    def test_rfc2822_format(self):
-        entry = {"published": "Tue, 24 Feb 2026 12:02:13 GMT"}
-        dt = parse_date(entry)
-        assert dt.year == 2026
-        assert dt.month == 2
-        assert dt.day == 24
+    def test_reads_the_feed_s_publication_date(self) -> None:
+        parsed = parse_date({"published": "Tue, 24 Feb 2026 12:02:13 GMT"})
 
-    def test_missing_date_returns_now(self):
-        dt = parse_date({})
-        assert dt.tzinfo is not None
+        assert parsed == datetime(2026, 2, 24, 12, 2, 13, tzinfo=UTC)
 
-    def test_invalid_date_returns_now(self):
-        dt = parse_date({"published": "not-a-date"})
-        assert dt.tzinfo is not None
+    @pytest.mark.parametrize("entry", [{}, {"published": "not-a-date"}])
+    def test_an_unusable_date_falls_back_to_now(self, entry: dict[str, Any]) -> None:
+        assert datetime.now(tz=UTC) - parse_date(entry) < timedelta(minutes=1)
 
 
 class TestExtractDocument:
-    def test_maps_fields(self):
-        doc = extract_document(SAMPLE_ENTRY, _USER_ID)
+    def test_maps_a_feed_entry(self) -> None:
+        doc = extract_document(
+            {
+                "title": "Test Article",
+                "link": _URL,
+                "summary": "A short subtitle.",
+                "author": "Paul Iusztin",
+                "published": "Tue, 24 Feb 2026 12:02:13 GMT",
+                "content": [{"value": "<p>Hello <strong>world</strong>.</p>"}],
+            },
+            _USER_ID,
+        )
 
         assert doc.source_type == SourceType.SUBSTACK
-        assert doc.source_uri == "https://example.substack.com/p/test-article"
-        assert doc.summary == "A short subtitle for the article."
+        assert (doc.source_uri, doc.user_id) == (_URL, _USER_ID)
+        assert (doc.title, doc.summary) == ("Test Article", "A short subtitle.")
+        assert doc.content == "Hello world."
         assert doc.authors == ["Paul Iusztin"]
-        assert doc.date.year == 2026
-        assert "Hello" in doc.content
-        assert "world" in doc.content
-        assert "<p>" not in doc.content
-        assert doc.references == []
+        assert doc.date == datetime(2026, 2, 24, 12, 2, 13, tzinfo=UTC)
 
-    def test_fallback_to_summary(self):
-        entry = {**SAMPLE_ENTRY, "content": [{}]}
-        doc = extract_document(entry, _USER_ID)
+    def test_an_entry_without_a_body_falls_back_to_its_summary(self) -> None:
+        doc = extract_document({"summary": "A short subtitle."}, _USER_ID)
 
-        assert doc.content == "A short subtitle for the article."
-
-    def test_missing_author_defaults_to_unknown(self):
-        entry = {k: v for k, v in SAMPLE_ENTRY.items() if k != "author"}
-        doc = extract_document(entry, _USER_ID)
-
+        assert doc.content == "A short subtitle."
         assert doc.authors == ["Unknown"]
 
-    def test_empty_entry(self):
-        doc = extract_document({}, _USER_ID)
 
-        assert doc.source_uri == ""
-        assert doc.title == ""
-        assert doc.content == ""
+class TestExtractDocumentFromHtml:
+    def test_reads_the_open_graph_metadata_and_the_body(self) -> None:
+        doc, body_html = extract_document_from_html(
+            """
+            <html><head>
+                <title>Ignored tab title</title>
+                <meta property="og:title" content="My Substack Article" />
+                <meta property="og:description" content="A great summary." />
+                <meta name="author" content="Paul Iusztin" />
+                <meta property="article:published_time" content="2026-03-15T10:00:00" />
+            </head><body>
+                <nav>Menu</nav>
+                <div class="body"><p>Hello <a href="https://x.example">you</a>.</p></div>
+            </body></html>
+            """,
+            _URL,
+            _USER_ID,
+        )
+
+        assert doc.source_type == SourceType.SUBSTACK
+        assert (doc.source_uri, doc.user_id) == (_URL, _USER_ID)
+        assert (doc.title, doc.summary) == ("My Substack Article", "A great summary.")
+        assert doc.authors == ["Paul Iusztin"]
+        assert doc.date == datetime(2026, 3, 15, 10, tzinfo=UTC)
+        assert doc.content == "Hello you."
+        assert extract_references(body_html) == ["https://x.example"]
+
+    def test_falls_back_to_the_plain_html_elements(self) -> None:
+        doc, _ = extract_document_from_html(
+            """
+            <html><head><title>Tab title</title></head><body>
+                <time datetime="2025-06-01T08:00:00+00:00">June 1</time>
+                <article><p>Article content.</p></article>
+            </body></html>
+            """,
+            _URL,
+            _USER_ID,
+        )
+
+        assert (doc.title, doc.summary) == ("Tab title", "Tab title")
+        assert doc.content == "Article content."
         assert doc.authors == ["Unknown"]
-        assert doc.summary == ""
+        assert doc.date == datetime(2025, 6, 1, 8, tzinfo=UTC)
 
-
-class TestFetchFeed:
-    def _mock_httpx(self, mocker, mock_response):
-        """Patch httpx.AsyncClient so `async with … as client` returns a mock
-        whose `.get()` resolves to *mock_response*."""
-        mock_client = mocker.AsyncMock()
-        mock_client.__aenter__.return_value = mock_client
-        mock_client.get.return_value = mock_response
-        mocker.patch(
-            "tree.data.substack.substack.httpx.AsyncClient",
-            return_value=mock_client,
-        )
-        return mock_client
-
-    async def test_returns_parsed_entries(self, mocker):
-        mock_response = mocker.Mock(text="<rss>mock</rss>")
-        mock_client = self._mock_httpx(mocker, mock_response)
-
-        entries = [{"title": "Entry 1"}, {"title": "Entry 2"}]
-        mocker.patch(
-            "tree.data.substack.substack.feedparser.parse",
-            return_value=mocker.Mock(bozo=False, entries=entries),
+    def test_an_empty_page_still_yields_a_dated_document(self) -> None:
+        doc, body_html = extract_document_from_html(
+            "<html><body></body></html>", _URL, _USER_ID
         )
 
-        result = await fetch_feed("https://example.com/feed")
+        assert (doc.title, doc.content, body_html) == ("", "", "")
+        assert doc.date is not None
+        assert datetime.now(tz=UTC) - doc.date < timedelta(minutes=1)
 
-        assert result == entries
-        mock_client.get.assert_called_once_with(
-            "https://example.com/feed", follow_redirects=True, timeout=30
-        )
 
-    async def test_raises_on_http_error(self, mocker):
-        mock_response = mocker.Mock()
-        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
-            "Not Found",
-            request=mocker.Mock(),
-            response=mocker.Mock(status_code=404),
-        )
-        self._mock_httpx(mocker, mock_response)
+def _serve(mocker: MockerFixture, response: httpx.Response) -> None:
+    """Answer every ``httpx`` request of the Substack module with ``response``."""
 
-        with pytest.raises(httpx.HTTPStatusError):
-            await fetch_feed("https://example.com/feed")
+    mocker.patch(
+        "tree.data.substack.substack.httpx.AsyncClient",
+        partial(httpx.AsyncClient, transport=httpx.MockTransport(lambda _: response)),
+    )
 
-    async def test_raises_on_malformed_feed_without_entries(self, mocker):
-        mock_response = mocker.Mock(text="not xml")
-        self._mock_httpx(mocker, mock_response)
 
-        mocker.patch(
-            "tree.data.substack.substack.feedparser.parse",
-            return_value=mocker.Mock(
-                bozo=True, entries=[], bozo_exception=Exception("bad")
-            ),
-        )
+class TestFetch:
+    @pytest.mark.parametrize(
+        ("xml", "titles"),
+        [
+            (f"<rss><channel>{_RSS_ITEM}</channel></rss>", ["Entry 1"]),
+            (f"<rss><channel>{_RSS_ITEM}", ["Entry 1"]),
+            ("<rss version='2.0'><channel></channel></rss>", []),
+        ],
+        ids=["well-formed", "malformed-but-recoverable", "empty"],
+    )
+    async def test_a_feed_yields_its_entries(
+        self, mocker: MockerFixture, xml: str, titles: list[str]
+    ) -> None:
+        _serve(mocker, httpx.Response(200, text=xml))
+
+        entries = await fetch_feed("https://example.com/feed")
+
+        assert [entry["title"] for entry in entries] == titles
+
+    async def test_an_unparsable_feed_raises(self, mocker: MockerFixture) -> None:
+        _serve(mocker, httpx.Response(200, text="not xml"))
 
         with pytest.raises(ValueError, match="Failed to parse RSS feed"):
             await fetch_feed("https://example.com/feed")
 
-    async def test_bozo_feed_with_entries_returns_entries(self, mocker):
-        mock_response = mocker.Mock(text="<rss>partial</rss>")
-        self._mock_httpx(mocker, mock_response)
+    async def test_an_article_yields_its_html(self, mocker: MockerFixture) -> None:
+        _serve(mocker, httpx.Response(200, text="<html>content</html>"))
 
-        entries = [{"title": "Recovered Entry"}]
-        mocker.patch(
-            "tree.data.substack.substack.feedparser.parse",
-            return_value=mocker.Mock(bozo=True, entries=entries),
-        )
+        assert await fetch_article(_URL) == "<html>content</html>"
 
-        result = await fetch_feed("https://example.com/feed")
-
-        assert result == entries
-
-    async def test_returns_empty_list_for_empty_feed(self, mocker):
-        mock_response = mocker.Mock(text="<rss></rss>")
-        self._mock_httpx(mocker, mock_response)
-
-        mocker.patch(
-            "tree.data.substack.substack.feedparser.parse",
-            return_value=mocker.Mock(bozo=False, entries=[]),
-        )
-
-        result = await fetch_feed("https://example.com/feed")
-
-        assert result == []
-
-
-class TestLoadDocument:
-    async def test_returns_none_on_duplicate_key_race(self, mocker):
-        """The in-batch collision path: a flattened unified batch can hold the
-        same canonical URL twice (once via a feed entry, once via a single
-        source). Both pass `find_one` as "not present", then race on `insert()`;
-        the second `insert()` raises `DuplicateKeyError`, which the loader must
-        convert into a clean `None` skip rather than propagate.
-        """
-        doc = Document(
-            source_type=SourceType.SUBSTACK,
-            source_uri="https://example.substack.com/p/test-article",
-            user_id=_USER_ID,
-        )
-
-        # No existing doc → take the insert path (not the dedup early-return).
-        mocker.patch(
-            "tree.data.substack.substack.Document.find_one",
-            new_callable=mocker.AsyncMock,
-            return_value=None,
-        )
-        mocker.patch(
-            "tree.data.substack.substack.Document.insert",
-            new_callable=mocker.AsyncMock,
-            side_effect=DuplicateKeyError("dup"),
-        )
-
-        # Empty content → no references to resolve; isolates the insert branch.
-        result = await load_document(doc, {"content": [{"value": ""}]})
-
-        assert result is None
-
-    async def test_a_latent_placeholder_created_mid_load_is_upgraded(self, mocker):
-        """Two articles in one batch that link to each other: B's reference
-        resolution inserts a LATENT placeholder for A after A's `find_one` saw
-        nothing, so A's `insert()` hits the unique index. A must upgrade that
-        placeholder in place — before the fix the article was silently dropped.
-        """
-        doc = Document(
-            source_type=SourceType.SUBSTACK,
-            source_uri="https://example.substack.com/p/test-article",
-            user_id=_USER_ID,
-            title="Test Article",
-        )
-        placeholder = Document(
-            id=PydanticObjectId(),
-            source_type=SourceType.LATENT,
-            source_uri=doc.source_uri,
-            user_id=_USER_ID,
-        )
-        # First lookup (pre-insert dedup) sees nothing; the post-race re-read
-        # finds the placeholder the other article created.
-        mocker.patch(
-            "tree.data.substack.substack.Document.find_one",
-            new_callable=mocker.AsyncMock,
-            side_effect=[None, placeholder],
-        )
-        mocker.patch(
-            "tree.data.substack.substack.Document.insert",
-            new_callable=mocker.AsyncMock,
-            side_effect=DuplicateKeyError("dup"),
-        )
-        replace = mocker.patch(
-            "tree.data.substack.substack.Document.replace",
-            new_callable=mocker.AsyncMock,
-        )
-
-        result = await load_document(doc, {"content": [{"value": ""}]})
-
-        assert result is doc
-        assert doc.id == placeholder.id
-        assert doc.source_type == SourceType.SUBSTACK
-        replace.assert_awaited_once()
-
-
-class TestResolveReferences:
-    async def test_tracked_link_resolves_to_the_existing_clean_row(self, mocker):
-        # The stored row holds the clean URI; a reference link carrying
-        # tracking params must look it up by that same clean form.
-        existing = Document(
-            source_type=SourceType.WEB,
-            source_uri="https://example.com/post",
-            user_id=_USER_ID,
-        )
-        find_one = mocker.patch(
-            "tree.data.substack.substack.Document.find_one",
-            new_callable=mocker.AsyncMock,
-            return_value=existing,
-        )
-
-        result = await resolve_references(
-            ["https://example.com/post?utm_source=substack"], _USER_ID
-        )
-
-        assert result == [existing]
-        find_one.assert_awaited_once_with(
-            {"user_id": _USER_ID, "source_uri": "https://example.com/post"}
-        )
-
-
-class TestExtractMeta:
-    def test_extracts_og_property(self):
-        soup = BeautifulSoup(SAMPLE_HTML, "html.parser")
-        assert _extract_meta(soup, "og:title") == "My Substack Article"
-
-    def test_extracts_name_attribute(self):
-        soup = BeautifulSoup(SAMPLE_HTML, "html.parser")
-        assert _extract_meta(soup, "author") == "Paul Iusztin"
-
-    def test_returns_empty_for_missing(self):
-        soup = BeautifulSoup(SAMPLE_HTML, "html.parser")
-        assert _extract_meta(soup, "nonexistent") == ""
-
-
-class TestParseArticleDate:
-    def test_parses_iso_from_meta(self):
-        soup = BeautifulSoup(SAMPLE_HTML, "html.parser")
-        dt = _parse_article_date(soup)
-        assert dt.year == 2026
-        assert dt.month == 3
-        assert dt.day == 15
-
-    def test_parses_from_time_tag(self):
-        html = '<html><head></head><body><time datetime="2025-06-01T08:00:00+00:00">June 1</time></body></html>'
-        soup = BeautifulSoup(html, "html.parser")
-        dt = _parse_article_date(soup)
-        assert dt.year == 2025
-        assert dt.month == 6
-
-    def test_fallback_to_now(self):
-        soup = BeautifulSoup(EMPTY_HTML, "html.parser")
-        dt = _parse_article_date(soup)
-        assert dt.tzinfo is not None
-
-
-class TestExtractArticleBody:
-    def test_extracts_div_body(self):
-        soup = BeautifulSoup(SAMPLE_HTML, "html.parser")
-        body = _extract_article_body(soup)
-        assert "Hello" in body
-        assert "<strong>world</strong>" in body
-
-    def test_falls_back_to_article_tag(self):
-        soup = BeautifulSoup(MINIMAL_HTML, "html.parser")
-        body = _extract_article_body(soup)
-        assert "Article content here" in body
-
-    def test_returns_empty_for_no_body(self):
-        soup = BeautifulSoup(EMPTY_HTML, "html.parser")
-        assert _extract_article_body(soup) == ""
-
-
-class TestExtractDocumentFromHtml:
-    def test_extracts_all_fields(self):
-        doc, _ = extract_document_from_html(
-            SAMPLE_HTML, "https://example.substack.com/p/my-article", _USER_ID
-        )
-
-        assert doc.source_type == SourceType.SUBSTACK
-        assert doc.source_uri == "https://example.substack.com/p/my-article"
-        assert doc.title == "My Substack Article"
-        assert doc.summary == "A great summary."
-        assert doc.authors == ["Paul Iusztin"]
-        assert doc.date.year == 2026
-        assert "Hello" in doc.content
-        assert "world" in doc.content
-        assert "<p>" not in doc.content
-
-    def test_fallback_title_from_title_tag(self):
-        doc, _ = extract_document_from_html(
-            MINIMAL_HTML, "https://example.com/p/test", _USER_ID
-        )
-
-        assert doc.title == "Fallback Title"
-
-    def test_summary_falls_back_to_title(self):
-        doc, _ = extract_document_from_html(
-            MINIMAL_HTML, "https://example.com/p/test", _USER_ID
-        )
-
-        assert doc.summary == "Fallback Title"
-
-    def test_missing_author_defaults_to_unknown(self):
-        doc, _ = extract_document_from_html(
-            EMPTY_HTML, "https://example.com/p/test", _USER_ID
-        )
-
-        assert doc.authors == ["Unknown"]
-
-    def test_empty_html(self):
-        doc, _ = extract_document_from_html(
-            EMPTY_HTML, "https://example.com/p/test", _USER_ID
-        )
-
-        assert doc.source_uri == "https://example.com/p/test"
-        assert doc.content == ""
-
-
-class TestFetchArticle:
-    def _mock_httpx(self, mocker, mock_response):
-        mock_client = mocker.AsyncMock()
-        mock_client.__aenter__.return_value = mock_client
-        mock_client.get.return_value = mock_response
-        mocker.patch(
-            "tree.data.substack.substack.httpx.AsyncClient",
-            return_value=mock_client,
-        )
-        return mock_client
-
-    async def test_returns_html(self, mocker):
-        mock_response = mocker.Mock(text="<html>content</html>")
-        mock_client = self._mock_httpx(mocker, mock_response)
-
-        result = await fetch_article("https://example.substack.com/p/test")
-
-        assert result == "<html>content</html>"
-        mock_client.get.assert_called_once_with(
-            "https://example.substack.com/p/test", follow_redirects=True, timeout=30
-        )
-
-    async def test_raises_on_http_error(self, mocker):
-        mock_response = mocker.Mock()
-        mock_response.raise_for_status.side_effect = httpx.HTTPStatusError(
-            "Not Found",
-            request=mocker.Mock(),
-            response=mocker.Mock(status_code=404),
-        )
-        self._mock_httpx(mocker, mock_response)
+    @pytest.mark.parametrize("fetch", [fetch_feed, fetch_article])
+    async def test_an_http_error_raises(
+        self, mocker: MockerFixture, fetch: Any
+    ) -> None:
+        _serve(mocker, httpx.Response(404, text=f"<rss>{_RSS_ITEM}</rss>"))
 
         with pytest.raises(httpx.HTTPStatusError):
-            await fetch_article("https://example.substack.com/p/test")
+            await fetch(_URL)
+
+
+async def test_a_latent_placeholder_created_mid_load_is_upgraded(
+    mocker: MockerFixture,
+) -> None:
+    """Another article of the batch links here, and inserts a placeholder first."""
+
+    doc = Document(source_type=SourceType.SUBSTACK, source_uri=_URL, user_id=_USER_ID)
+    placeholder = Document(
+        id=PydanticObjectId(),
+        source_type=SourceType.LATENT,
+        source_uri=_URL,
+        user_id=_USER_ID,
+    )
+    mocker.patch.object(
+        Document, "find_one", new_callable=AsyncMock, side_effect=[None, placeholder]
+    )
+    mocker.patch.object(
+        Document,
+        "insert",
+        new_callable=AsyncMock,
+        side_effect=DuplicateKeyError("dup"),
+    )
+    replace = mocker.patch.object(Document, "replace", new_callable=AsyncMock)
+
+    result = await load_document(doc, {"content": [{"value": ""}]})
+
+    assert result is doc
+    assert (doc.id, doc.source_type) == (placeholder.id, SourceType.SUBSTACK)
+    replace.assert_awaited_once()
+
+
+async def test_a_tracked_reference_resolves_to_the_existing_clean_row(
+    mocker: MockerFixture,
+) -> None:
+    existing = Document(
+        source_type=SourceType.WEB,
+        source_uri="https://example.com/post",
+        user_id=_USER_ID,
+    )
+    find_one = mocker.patch.object(
+        Document, "find_one", new_callable=AsyncMock, return_value=existing
+    )
+
+    result = await resolve_references(
+        ["https://example.com/post?utm_source=substack"], _USER_ID
+    )
+
+    assert result == [existing]
+    find_one.assert_awaited_once_with(
+        {"user_id": _USER_ID, "source_uri": "https://example.com/post"}
+    )

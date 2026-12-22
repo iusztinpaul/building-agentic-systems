@@ -14,8 +14,7 @@ refusal falls back to.
 
 This module imports **no** ``modal``: it is configuration, not infrastructure.
 The MCP boot path and the unit suite therefore never pay for the SDK, and the
-module stays importable without the ``modal`` extra
-(``tests/unit/models/test_modal_catalog.py::test_catalog_does_not_import_modal``).
+module stays importable without the ``modal`` extra.
 """
 
 import base64
