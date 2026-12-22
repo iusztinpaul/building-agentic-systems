@@ -42,6 +42,23 @@ _MODAL_SDK_DOORS = (
 )
 
 
+def patch_sleep(mocker, module: str) -> AsyncMock:
+    """Stub ``asyncio.sleep`` for ``module`` alone; return the stub.
+
+    ``module`` must use nothing else from ``asyncio``. Never patch
+    ``<module>.asyncio.sleep``: that is the shared module, so pymongo's heartbeat
+    loop spins on the instant stub, which blocks the event loop and records
+    every call until the process runs out of memory.
+
+    Good: ``patch_sleep(mocker, "tree.data.web.web_serp")``.
+    Bad: ``mocker.patch("tree.data.web.web_serp.asyncio.sleep", AsyncMock())``.
+    """
+
+    sleep = AsyncMock()
+    mocker.patch(f"{module}.asyncio", new=SimpleNamespace(sleep=sleep))
+    return sleep
+
+
 def _raise_live_modal_lookup(*_args: object, **_kwargs: object) -> object:
     raise AssertionError(MODAL_SDK_RAIL_MESSAGE)
 

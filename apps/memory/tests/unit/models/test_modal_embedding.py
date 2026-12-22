@@ -42,6 +42,7 @@ from tests.unit.models.modal_fixtures import (
     patch_server,
     patch_suspending_server,
 )
+from tests.unit.conftest import patch_sleep
 from tree.config.app_config import app_config
 from tree.models import modal_embedding
 from tree.models.exceptions import ExtractionError, ModelError
@@ -832,7 +833,7 @@ class TestRateLimit:
     async def test_a_429_is_retried_after_the_backoff(
         self, server, openai, mocker
     ) -> None:
-        sleep = mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        sleep = patch_sleep(mocker, "tree.models.modal_embedding")
         openai.answers = [_rate_limited(), _response([_vector(2048)])]
         model = _model(rate_limit_backoff_seconds=(2.0,))
 
@@ -845,7 +846,7 @@ class TestRateLimit:
     async def test_an_exhausted_schedule_raises_429(
         self, server, openai, mocker
     ) -> None:
-        mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        patch_sleep(mocker, "tree.models.modal_embedding")
         openai.answer = _rate_limited()
         model = _model(rate_limit_backoff_seconds=(1.0, 1.0))
 
@@ -860,7 +861,7 @@ class TestRateLimit:
     async def test_every_attempt_acquires_one_slot(
         self, server, openai, mocker
     ) -> None:
-        mocker.patch.object(modal_embedding.asyncio, "sleep", AsyncMock())
+        patch_sleep(mocker, "tree.models.modal_embedding")
         acquire = mocker.patch.object(
             modal_embedding, "acquire_embedding_slot", AsyncMock()
         )

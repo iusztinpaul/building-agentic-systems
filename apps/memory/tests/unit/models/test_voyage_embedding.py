@@ -21,6 +21,7 @@ import httpx
 import pytest
 from prefect.concurrency.asyncio import AcquireConcurrencySlotTimeoutError
 
+from tests.unit.conftest import patch_sleep
 from tree.memory.rag.embedding_text import embed_in_batches
 from tree.models.exceptions import ExtractionError, ModelError
 from tree.models.voyage_embedding import VoyageTextEmbeddingModel
@@ -353,10 +354,7 @@ class TestInputType:
         Prefect's per-task ``retries=2`` budget isn't burned on transient 429s.
         """
 
-        mock_sleep = mocker.patch(
-            "tree.models.voyage_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        mock_sleep = patch_sleep(mocker, "tree.models.voyage_embedding")
 
         m = VoyageTextEmbeddingModel(
             api_key="key",
@@ -396,10 +394,7 @@ class TestInputType:
         ``status_code == 429`` (so the resilience layer re-raises, never skips).
         """
 
-        mocker.patch(
-            "tree.models.voyage_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        patch_sleep(mocker, "tree.models.voyage_embedding")
 
         m = VoyageTextEmbeddingModel(
             api_key="key",
@@ -528,9 +523,7 @@ class TestVoyageTextRateLimitChokepoint:
     async def test_429_retry_reacquires_a_fresh_slot(self, mocker) -> None:
         # Arrange: 429, 429, then 200 — three real POST attempts, so the slot
         # must be acquired three times (the proactive limiter is per-attempt).
-        mocker.patch(
-            "tree.models.voyage_embedding.asyncio.sleep", new_callable=AsyncMock
-        )
+        patch_sleep(mocker, "tree.models.voyage_embedding")
         rate_limit = mocker.patch(
             "tree.models.throttle.rate_limit", new_callable=AsyncMock
         )
@@ -738,10 +731,7 @@ class TestVoyageTextComposesWithEmbeddingTextResilience:
         # Arrange: every request 429s; the client exhausts its (short) backoff
         # schedule and raises status_code=429, which embed_in_batches must
         # propagate (transient — never bisect/skip).
-        mocker.patch(
-            "tree.models.voyage_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        patch_sleep(mocker, "tree.models.voyage_embedding")
         model = VoyageTextEmbeddingModel(
             api_key="key",
             model="voyage-4",

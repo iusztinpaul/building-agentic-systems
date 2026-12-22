@@ -22,6 +22,7 @@ from beanie import PydanticObjectId
 from bson.binary import Binary
 
 from tests.unit.conftest import TEST_DATABASE
+from tests.unit.conftest import patch_sleep
 from tree.config.settings import settings
 from tree.db import init_mongodb
 from tree.entities.memory import (
@@ -387,7 +388,7 @@ class TestLoadRagRows:
         assert sizes == [6, 6, 3]  # never 7: that would split a document
 
     async def test_a_dropped_batch_is_retried_then_written(self, mocker) -> None:
-        mocker.patch("tree.memory.rag.load.asyncio.sleep", new=AsyncMock())
+        patch_sleep(mocker, "tree.memory.rag.load")
         collection = MagicMock(name="collection")
         collection.bulk_write = AsyncMock(
             side_effect=[AutoReconnect("connection closed"), MagicMock()]
@@ -403,7 +404,7 @@ class TestLoadRagRows:
     async def test_a_batch_that_keeps_dropping_raises_after_the_earlier_ones(
         self, mocker
     ) -> None:
-        mocker.patch("tree.memory.rag.load.asyncio.sleep", new=AsyncMock())
+        patch_sleep(mocker, "tree.memory.rag.load")
         collection = MagicMock(name="collection")
         collection.bulk_write = AsyncMock(
             side_effect=[MagicMock(), *[AutoReconnect("closed")] * LOAD_RETRIES]

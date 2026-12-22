@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+from tests.unit.conftest import patch_sleep
 from tree.data.web.web_scraper_api import (
     BrightDataConfigurationError,
     BrightDataRequestError,
@@ -66,9 +67,7 @@ def _patch_http(mocker, *, post_return, get_side_effect) -> tuple[AsyncMock, Asy
 def _patch_sleep(mocker) -> AsyncMock:
     """Replace the poll sleep so tests never wait in real time."""
 
-    return mocker.patch(
-        "tree.data.web.web_scraper_api.asyncio.sleep", new_callable=AsyncMock
-    )
+    return patch_sleep(mocker, "tree.data.web.web_scraper_api")
 
 
 def _stepping_clock(step: float) -> Callable[[], float]:

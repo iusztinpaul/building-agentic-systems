@@ -1,6 +1,5 @@
 import copy
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, MagicMock
 
 import pytest
@@ -9,6 +8,7 @@ from bson.binary import Binary
 from pymongo.errors import OperationFailure
 
 from tests.unit.conftest import TEST_DATABASE
+from tests.unit.conftest import patch_sleep
 from tree.config.app_config import app_config
 from tree.config.settings import settings
 from tree.db import init_mongodb
@@ -63,23 +63,11 @@ def _no_mongot_sync_sleeps(mocker):
     pointless against the mocked collections used here, and up to 300 s per
     test on the timeout paths.
 
-    The stub MUST replace the ``asyncio`` binding ON the core module, not
-    ``asyncio.sleep`` itself: ``core.asyncio`` IS the shared asyncio module, so
-    patching its ``sleep`` attribute no-ops sleep PROCESS-WIDE for the test's
-    duration — any live pymongo periodic executor on the loop then hot-spins
-    its zero-interval heartbeat into an AsyncMock (unbounded call history +
-    GC churn), intermittently wedging the whole suite for minutes.
-
     Returns the stub so the readiness tests can assert HOW LONG the poll slept
     without ever waiting that long.
     """
 
-    sleep = AsyncMock()
-    mocker.patch(
-        "tree.memory.rag.indexing.asyncio",
-        new=SimpleNamespace(sleep=sleep),
-    )
-    return sleep
+    return patch_sleep(mocker, "tree.memory.rag.indexing")
 
 
 # ---------------------------------------------------------------------------

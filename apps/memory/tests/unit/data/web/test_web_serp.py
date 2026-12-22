@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 
+from tests.unit.conftest import patch_sleep
 from tree.data.web import SearchResult, search
 from tree.data.web.web_unlocker import (
     BrightDataConfigurationError,
@@ -1035,7 +1036,7 @@ class TestCooldown:
         self, mocker, caplog
     ) -> None:
         _patch_settings(mocker)
-        sleep = mocker.patch("tree.data.web.web_serp.asyncio.sleep", AsyncMock())
+        sleep = patch_sleep(mocker, "tree.data.web.web_serp")
         html = _serp_html([_organic_entry(rank=1, link="https://a.example/")])
         mock_client = _patch_async_client(
             mocker,
@@ -1067,7 +1068,7 @@ class TestCooldown:
         from tree.data.web.web_serp import BrightDataCooldownError
 
         _patch_settings(mocker)
-        sleep = mocker.patch("tree.data.web.web_serp.asyncio.sleep", AsyncMock())
+        sleep = patch_sleep(mocker, "tree.data.web.web_serp")
         mock_client = _patch_async_client(
             mocker,
             [
@@ -1089,7 +1090,7 @@ class TestCooldown:
         self, mocker, caplog
     ) -> None:
         _patch_settings(mocker)
-        sleep = mocker.patch("tree.data.web.web_serp.asyncio.sleep", AsyncMock())
+        sleep = patch_sleep(mocker, "tree.data.web.web_serp")
         page1_html = _serp_html(
             [
                 _organic_entry(rank=i, link=f"https://a.com/{i}", title=f"T{i}")
@@ -1205,7 +1206,7 @@ class TestCooldown:
 
     async def test_non_cooldown_body_is_not_retried(self, mocker) -> None:
         _patch_settings(mocker)
-        sleep = mocker.patch("tree.data.web.web_serp.asyncio.sleep", AsyncMock())
+        sleep = patch_sleep(mocker, "tree.data.web.web_serp")
         mock_client = _patch_async_client(
             mocker, [_build_response(status_code=200, text="<html></html>")]
         )

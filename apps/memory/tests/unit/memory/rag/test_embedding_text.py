@@ -1006,7 +1006,9 @@ async def vllm(mocker) -> AsyncIterator[SimpleNamespace]:
         return client
 
     mocker.patch.object(modal_embedding, "AsyncOpenAI", build)
-    model = ModalEmbeddingModel(proxy_token="wk-1.ws-2", model=_NANO)
+    model = ModalEmbeddingModel(
+        proxy_token="wk-1.ws-2", model=_NANO, rate_limit_backoff_seconds=(0.01,)
+    )
     yield SimpleNamespace(model=model, stub=stub, server=server)
     for client in clients:
         await client.close()

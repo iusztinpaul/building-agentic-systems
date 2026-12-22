@@ -6,6 +6,7 @@ import httpx
 import pytest
 from prefect.concurrency.asyncio import AcquireConcurrencySlotTimeoutError
 
+from tests.unit.conftest import patch_sleep
 from tree.models.exceptions import ExtractionError, ModelError
 from tree.models.voyage_multimodal_embedding import VoyageMultimodalEmbeddingModel
 
@@ -286,11 +287,7 @@ class TestVoyageMultimodalRateLimitRetry:
         transient rate-limit errors.
         """
 
-        # Patch asyncio.sleep so the test runs instantly.
-        mock_sleep = mocker.patch(
-            "tree.models.voyage_multimodal_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        mock_sleep = patch_sleep(mocker, "tree.models.voyage_multimodal_embedding")
 
         m = VoyageMultimodalEmbeddingModel(
             api_key="key",
@@ -333,10 +330,7 @@ class TestVoyageMultimodalRateLimitRetry:
         surface an ExtractionError that names the rate-limit cause —
         not a misleading "connection failed" or hang."""
 
-        mocker.patch(
-            "tree.models.voyage_multimodal_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        patch_sleep(mocker, "tree.models.voyage_multimodal_embedding")
 
         m = VoyageMultimodalEmbeddingModel(
             api_key="key",
@@ -376,10 +370,7 @@ class TestVoyageMultimodalRateLimitRetry:
         sleeping or retrying.
         """
 
-        mock_sleep = mocker.patch(
-            "tree.models.voyage_multimodal_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        mock_sleep = patch_sleep(mocker, "tree.models.voyage_multimodal_embedding")
 
         m = VoyageMultimodalEmbeddingModel(
             api_key="key",
@@ -408,10 +399,7 @@ class TestVoyageMultimodalRateLimitRetry:
     async def test_embed_fails_fast_on_non_429_4xx(self, mocker) -> None:
         """4xx other than 429 (e.g. 401 invalid key) must also fail fast."""
 
-        mock_sleep = mocker.patch(
-            "tree.models.voyage_multimodal_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        mock_sleep = patch_sleep(mocker, "tree.models.voyage_multimodal_embedding")
 
         m = VoyageMultimodalEmbeddingModel(
             api_key="key",
@@ -466,10 +454,7 @@ class TestVoyageMultimodalRateLimitChokepoint:
     async def test_429_retry_reacquires_a_fresh_slot(self, mocker) -> None:
         # Arrange: 429, 429, then 200 — three real POST attempts, so the slot
         # must be acquired three times (the proactive limiter is per-attempt).
-        mocker.patch(
-            "tree.models.voyage_multimodal_embedding.asyncio.sleep",
-            new_callable=AsyncMock,
-        )
+        patch_sleep(mocker, "tree.models.voyage_multimodal_embedding")
         rate_limit = mocker.patch(
             "tree.models.throttle.rate_limit",
             new_callable=AsyncMock,
