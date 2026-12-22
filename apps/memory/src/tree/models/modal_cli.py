@@ -62,8 +62,7 @@ ModalAction = Literal["deploy", "stop"]
 
 # What `run_modal` answers when it actually ran something. Exported so a caller
 # can annotate a captured result WITHOUT importing `subprocess` itself: the
-# process boundary — types included — stays in this module (the router's
-# `test_router_does_not_import_modal_or_subprocess` rests on that).
+# process boundary — types included — stays in this module.
 ModalResult = subprocess.CompletedProcess[str]
 
 # Set to 1 by `make ... DRY_RUN=yes`, by `--dry-run`, and by the unit suite for

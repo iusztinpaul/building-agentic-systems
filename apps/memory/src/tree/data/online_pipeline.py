@@ -70,7 +70,7 @@ async def _ingest_web_url(url: str, user_id: PydanticObjectId) -> Document | Non
     return await ingest_web_url(url, user_id)
 
 
-# Registry: (domain_substring, handler).
+# Registry: (domain, handler) — the domain itself or any subdomain of it.
 # Order matters — first match wins.
 _URL_HANDLERS: list[
     tuple[str, Callable[[str, PydanticObjectId], Awaitable[Document | None]]]
@@ -87,6 +87,13 @@ _URL_HANDLERS: list[
 _YOUTUBE_URL_PATTERNS: list[str] = [
     pattern for pattern, handler in _URL_HANDLERS if handler is _ingest_youtube_video
 ]
+
+
+def _is_on_domain(url: str, domain: str) -> bool:
+    """Whether ``url``'s host is ``domain`` or one of its subdomains."""
+
+    host = urlparse(url).hostname or ""
+    return host == domain or host.endswith(f".{domain}")
 
 
 @functools.cache
@@ -173,7 +180,7 @@ async def _ingest_url(url: str, user_id: PydanticObjectId) -> Document | None:
     domain = urlparse(url).netloc.lower()
 
     for pattern, handler in _URL_HANDLERS:
-        if pattern in domain:
+        if _is_on_domain(url, pattern):
             logger.info("Routing URL to '%s' pipeline: %s", pattern, url)
             return await handler(url, user_id)
 
@@ -280,8 +287,7 @@ def source_uri_for(source: OnlineSource) -> str:
 
     match source:
         case UrlSource():
-            domain = urlparse(source.uri).netloc.lower()
-            if any(pattern in domain for pattern in _YOUTUBE_URL_PATTERNS):
+            if any(_is_on_domain(source.uri, p) for p in _YOUTUBE_URL_PATTERNS):
                 video_id = extract_video_id(source.uri)
                 if video_id is not None:
                     return canonical_video_url(video_id)

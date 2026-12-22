@@ -59,10 +59,17 @@ def extract_references(html: str) -> list[str]:
 
 
 def parse_date(entry: dict) -> datetime:
+    """The entry's publication date, or now when it has no usable one.
+
+    ``-0000`` means UTC with an unknown local zone; the standard parser returns
+    it naive.
+    """
+
     published = entry.get("published", "")
     if published:
         try:
-            return parsedate_to_datetime(published)
+            parsed = parsedate_to_datetime(published)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
         except ValueError, TypeError:
             pass
 

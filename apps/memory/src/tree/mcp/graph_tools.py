@@ -187,7 +187,10 @@ async def visualize_memory_structure(
 
     if max_docs is not None and max_docs < 1:
         return tool_error("invalid_input", "max_docs must be ≥ 1", retryable=False)
+    if top_k < 1:
+        return tool_error("invalid_input", "top_k must be ≥ 1", retryable=False)
 
+    query = query.strip()
     try:
         user_id = await request_user.resolve_request_user(ctx)
     except REQUEST_USER_ERRORS as exc:

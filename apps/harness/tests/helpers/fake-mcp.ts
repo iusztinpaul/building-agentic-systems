@@ -33,16 +33,12 @@ export interface FakeMcpOptions {
 export interface FakeClientHandle {
   client: Client;
   calls: Array<{ name: string; arguments: Record<string, unknown> }>;
-  connectedWith: { value: unknown };
-  connectCount: { value: number };
   closed: { value: boolean };
   listToolsCalls: Array<{ cursor?: string } | undefined>;
 }
 
 export function makeFakeClient(opts: FakeMcpOptions = {}): FakeClientHandle {
   const calls: FakeClientHandle["calls"] = [];
-  const connectedWith: FakeClientHandle["connectedWith"] = { value: undefined };
-  const connectCount: FakeClientHandle["connectCount"] = { value: 0 };
   const closed: FakeClientHandle["closed"] = { value: false };
   const listToolsCalls: FakeClientHandle["listToolsCalls"] = [];
 
@@ -50,9 +46,7 @@ export function makeFakeClient(opts: FakeMcpOptions = {}): FakeClientHandle {
   let pageIdx = 0;
 
   const fake = {
-    async connect(transport: unknown): Promise<void> {
-      connectCount.value += 1;
-      connectedWith.value = transport;
+    async connect(): Promise<void> {
       if (opts.onConnect) await opts.onConnect();
     },
 
@@ -92,8 +86,6 @@ export function makeFakeClient(opts: FakeMcpOptions = {}): FakeClientHandle {
   return {
     client: fake as unknown as Client,
     calls,
-    connectedWith,
-    connectCount,
     closed,
     listToolsCalls,
   };

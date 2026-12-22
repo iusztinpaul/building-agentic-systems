@@ -21,8 +21,7 @@ run the whole recipe from a notebook with a numpy array and a config object.
 ``umap`` and ``sklearn`` are imported INSIDE the two private helpers that use
 them (ADR-007 §6). A module-level import would cost every non-clustering path
 (the nightly run, the MCP server, every CLI) ~3 s warm and ~40 s on a fresh
-machine, where numba compiles umap's kernels. The rule is AST-enforced in
-``tests/unit/memory/test_package_layout.py::TestHeavyImportsAreLazy``.
+machine, where numba compiles umap's kernels.
 """
 
 from __future__ import annotations

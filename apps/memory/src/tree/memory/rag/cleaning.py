@@ -13,8 +13,8 @@ text is a pure function of the raw text.
 
 The four stages run in this order::
 
-    strip_invalid_chars -> normalize_markdown -> drop_boilerplate_lines
-                        -> collapse_whitespace
+    strip_invalid_chars -> normalize_markdown -> collapse_whitespace
+                        -> drop_boilerplate_lines
 
 Everything inside a FENCED CODE BLOCK is content, not prose: only the
 CRLF->LF rewrite and per-line trailing-whitespace stripping reach it, so
@@ -95,10 +95,24 @@ def clean_text(text: str) -> str:
     deterministic — no randomness, no clock, no config read. ``""`` in,
     ``""`` out; ``None`` is not accepted (callers pass
     ``document.content or ""``).
+
+    The stages repeat until the text settles: dropping a repeated heading can
+    leave a ``=====`` line right under a paragraph, which then reads as that
+    paragraph's underline. Only a pass that removed a line can need another, so
+    this always ends.
     """
 
-    return collapse_whitespace(
-        drop_boilerplate_lines(normalize_markdown(strip_invalid_chars(text)))
+    cleaned = _clean_once(text)
+    while (again := _clean_once(cleaned)) != cleaned:
+        cleaned = again
+    return cleaned
+
+
+def _clean_once(text: str) -> str:
+    """One pass over the four stages."""
+
+    return drop_boilerplate_lines(
+        collapse_whitespace(normalize_markdown(strip_invalid_chars(text)))
     )
 
 
@@ -139,10 +153,11 @@ def fenced_ranges(text: str) -> list[tuple[int, int]]:
 
     The offset view of :func:`fenced_line_flags`; adjacent blocks merge into one
     range, which is irrelevant to every caller (all of them ask "is this offset
-    inside a fence?").
+    inside a fence?"). Lines end at ``\\n`` alone, as everywhere in this module:
+    ``str.splitlines`` also breaks at U+2028, so the two scans would disagree.
     """
 
-    lines = text.splitlines(keepends=True)
+    lines = re.findall(r"[^\n]*\n|[^\n]+", text)
     ranges: list[tuple[int, int]] = []
     position = 0
     run_start: int | None = None

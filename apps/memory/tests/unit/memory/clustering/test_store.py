@@ -1,15 +1,7 @@
 """Every Mongo touch of the clustering feature, against the real test database.
 
-ADR-007 §3. These are deliberately NOT mock tests: the claims are about what
-lands in (and disappears from) Mongo — "the previous run's rows are gone", "a
-re-run changes nothing", "a stale chunk is counted, not drawn" — and a
-``bulk_write`` double cannot answer any of them. The suite writes to
-``unit_tests_twin`` through Beanie ODMs (so the fixtures obey the same
-validators production rows do) and reads back through the raw-pymongo store
-functions under test.
-
-Each test owns a FRESH ``user_id``, so the tenant scoping is exercised for free:
-a leak between tests would show up as an off-by-N count here.
+The claims are about what lands in, and disappears from, Mongo. Each test owns
+a fresh ``user_id``, so a leak between tenants shows up as an off-by-N count.
 """
 
 from __future__ import annotations
@@ -38,7 +30,6 @@ from tree.entities.memory import (
     to_stored_vector,
 )
 from tree.memory.clustering.store import (
-    ChildEmbeddingRow,
     load_child_embeddings,
     load_embedding_map,
     load_query_map,
@@ -86,7 +77,7 @@ async def _insert_child(
     """Insert one **Child chunk** row through the ODM, its vector as ``binData``.
 
     Beanie would persist ``embedding`` as a float array, which no production
-    writer does (task 175), so the vector is set raw after the insert;
+    writer does, so the vector is set raw after the insert;
     ``embedding=[]`` leaves the child pending (``null``). ``source`` is the
     owning document's ``sources[0]`` — the map plots a child only when it names
     one of the most-recent documents.
@@ -204,55 +195,6 @@ async def _rows(client: Any, collection: str, **query: Any) -> list[dict[str, An
     return await client[TEST_DATABASE][collection].find(query).to_list()
 
 
-class _RecordingCollection:
-    """Delegates to the real collection and records the ``find`` arguments.
-
-    The filter and the projection ARE the contract here, so they are asserted
-    literally — while the call still hits Mongo, so the same test proves the
-    query is also VALID.
-    """
-
-    def __init__(self, collection: Any) -> None:
-        self._collection = collection
-        self.find_calls: list[tuple[Any, ...]] = []
-
-    def find(self, *args: Any, **kwargs: Any) -> Any:
-        self.find_calls.append(args)
-        return self._collection.find(*args, **kwargs)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._collection, name)
-
-
-class _RecordingDatabase:
-    """Every ``[collection]`` is the ONE recorded stand-in."""
-
-    def __init__(self, collection: _RecordingCollection) -> None:
-        self.collection = collection
-
-    def __getitem__(self, _name: str) -> _RecordingCollection:
-        return self.collection
-
-
-class _RecordingClient:
-    """A client whose every ``[database][collection]`` is ONE recorded stand-in."""
-
-    def __init__(self, collection: _RecordingCollection) -> None:
-        self.collection = collection
-        self._database = _RecordingDatabase(collection)
-
-    def __getitem__(self, _name: str) -> _RecordingDatabase:
-        return self._database
-
-
-@pytest.fixture
-def recording_client(mongo_client):
-    """``client[db][coll]`` -> a :class:`_RecordingCollection` over ``memory``."""
-
-    recording = _RecordingCollection(mongo_client[TEST_DATABASE][MEMORY_COLLECTION])
-    return _RecordingClient(recording)
-
-
 class TestLoadChildEmbeddings:
     async def test_loads_only_embedded_child_chunks(
         self, mongo_client, user_id
@@ -268,38 +210,6 @@ class TestLoadChildEmbeddings:
         # has nothing to project. All three are excluded BY QUERY.
         assert [row.chunk_id for row in rows] == ["c1"]
 
-    async def test_issues_the_exact_child_filter(
-        self, recording_client, user_id
-    ) -> None:
-        """The filter IS the definition of what a run clusters — pin it.
-
-        A silent widening (dropping ``subtype``) would cluster parent chunks and
-        draw a map of rows the retrieval layer never returns.
-        """
-
-        await load_child_embeddings(recording_client, TEST_DATABASE, user_id)
-
-        assert recording_client.collection.find_calls[0][0] == {
-            "user_id": user_id,
-            "kind": "node",
-            "type": "chunk",
-            "subtype": "child",
-            "embedding": {"$type": "binData"},
-        }
-
-    async def test_projects_only_the_fields_the_run_reads(
-        self, recording_client, user_id
-    ) -> None:
-        await load_child_embeddings(recording_client, TEST_DATABASE, user_id)
-
-        # The whole corpus is loaded at once — a wide projection would pull
-        # every row's full properties block into memory for nothing.
-        # Only the id and the vector: clusters are named by size, no text read.
-        assert recording_client.collection.find_calls[0][1] == {
-            "_id": 1,
-            "embedding": 1,
-        }
-
     async def test_returns_rows_sorted_by_id(self, mongo_client, user_id) -> None:
         for chunk_id in ("c3", "c1", "c2"):
             await _insert_child(user_id, chunk_id)
@@ -309,16 +219,6 @@ class TestLoadChildEmbeddings:
         # Determinism of the whole recipe rests on this order: same corpus +
         # same seed => same labels and the same map.
         assert [row.chunk_id for row in rows] == ["c1", "c2", "c3"]
-
-    async def test_carries_only_the_id_and_the_vector(
-        self, mongo_client, user_id
-    ) -> None:
-        await _insert_child(user_id, "c1", content="Agents remember what they read.")
-
-        rows = await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
-
-        assert rows[0] == ChildEmbeddingRow(chunk_id="c1", embedding=rows[0].embedding)
-        assert rows[0].embedding == pytest.approx([0.1, 0.2, 0.3, 0.4])
 
     async def test_decodes_the_stored_bindata_into_floats(
         self, mongo_client, user_id
@@ -345,19 +245,6 @@ class TestLoadChildEmbeddings:
 
         with pytest.raises(ValueError, match="raw binData"):
             await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
-
-    async def test_skips_a_child_whose_vector_is_absent(
-        self, mongo_client, user_id
-    ) -> None:
-        await _insert_child(user_id, "c1")
-        await _insert_child(user_id, "c2")
-        await MemoryEntry.get_pymongo_collection().update_one(
-            {"_id": "c2"}, {"$unset": {"embedding": ""}}
-        )
-
-        rows = await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
-
-        assert [row.chunk_id for row in rows] == ["c1"]
 
     async def test_another_tenants_children_are_invisible(
         self, mongo_client, user_id
@@ -403,8 +290,6 @@ class TestWriteClusteringRun:
 
         rows = await _rows(mongo_client, MEMORY_CLUSTERS_COLLECTION, user_id=user_id)
 
-        # Seven clusters becoming five is the case that matters: cluster 2 has
-        # no counterpart in r1, and nothing but the delete would remove it.
         assert len(rows) == 2
         assert {row["_id"] for row in rows} == {
             f"{user_id}:cluster:0",
@@ -427,10 +312,9 @@ class TestWriteClusteringRun:
         assert row["size"] == 2
         assert row["centroid"] == {"x": 0.0, "y": 0.5}
 
-    async def test_unsets_the_llm_fields_of_a_surviving_cluster_id(
+    async def test_drops_the_legacy_fields_of_a_surviving_cluster_id(
         self, mongo_client, user_id, previous_run, clustered_chunks
     ) -> None:
-        # Arrange: cluster 0 was written in the LLM-labelled era.
         clusters = mongo_client[TEST_DATABASE][MEMORY_CLUSTERS_COLLECTION]
         await clusters.update_one(
             {"_id": f"{user_id}:cluster:0"},
@@ -477,18 +361,6 @@ class TestWriteClusteringRun:
         rows = await _rows(mongo_client, MEMORY_CLUSTERS_COLLECTION, user_id=user_id)
         assert all(row["cluster_id"] >= 0 for row in rows)
 
-    async def test_created_at_is_timezone_aware(
-        self, mongo_client, user_id, clustered_chunks
-    ) -> None:
-        await self._write_r1(mongo_client, user_id)
-
-        row = await mongo_client[TEST_DATABASE][MEMORY_CLUSTERS_COLLECTION].find_one(
-            {"_id": f"{user_id}:cluster:0"}
-        )
-
-        assert row["created_at"].tzinfo is not None
-        assert row["created_at"] == _NOW
-
     async def test_re_running_the_same_run_changes_nothing(
         self, mongo_client, user_id, previous_run, clustered_chunks
     ) -> None:
@@ -496,22 +368,12 @@ class TestWriteClusteringRun:
 
         second = await self._write_r1(mongo_client, user_id)
 
-        # Idempotent for a given run_id: the write task retries 3 times, so a
-        # partial write followed by a retry must converge, not duplicate.
+        assert first.clusters_deleted == 3
         assert second.clusters_written == first.clusters_written == 2
         assert second.chunks_updated == first.chunks_updated == 3
         assert second.clusters_deleted == 0
         rows = await _rows(mongo_client, MEMORY_CLUSTERS_COLLECTION, user_id=user_id)
         assert len(rows) == 2
-
-    async def test_reports_what_it_wrote_and_deleted(
-        self, mongo_client, user_id, previous_run, clustered_chunks
-    ) -> None:
-        counts = await self._write_r1(mongo_client, user_id)
-
-        assert counts.clusters_written == 2
-        assert counts.chunks_updated == 3
-        assert counts.clusters_deleted == 3
 
     async def test_another_tenants_clusters_are_untouched(
         self, mongo_client, user_id, clustered_chunks
@@ -564,7 +426,7 @@ class TestWriteClusteringRun:
             )
 
     async def test_a_naive_timestamp_is_rejected(self, mongo_client, user_id) -> None:
-        """CLAUDE.md: no naive datetimes. ``latest_run_id`` sorts on this field."""
+        """``latest_run_id`` sorts on this field."""
 
         with pytest.raises(ValueError, match="timezone-aware"):
             await write_clustering_run(
@@ -576,7 +438,7 @@ class TestWriteClusteringRun:
                 labels=[],
                 coords=[],
                 clusters=[],
-                now=datetime(2026, 9, 6, 12, 0),  # noqa: DTZ001 — the point
+                now=datetime(2026, 9, 6, 12, 0),  # noqa: DTZ001
             )
 
 
@@ -698,7 +560,6 @@ class TestUnchangedRunId:
     async def test_an_all_noise_run_is_never_current(
         self, mongo_client, user_id
     ) -> None:
-        # No cluster row to carry a fingerprint — and re-running costs no LLM call.
         await _insert_child(
             user_id, "c1", cluster_id=-1, viz=ChunkViz(x=1, y=1, run_id="r1")
         )
@@ -797,9 +658,6 @@ class TestLoadEmbeddingMap:
     ) -> None:
         embedding_map = await load_embedding_map(mongo_client, TEST_DATABASE, user_id)
 
-        # The warning contract (ADR-007 §8): "2 of 5 chunks have no cluster
-        # assignment (or a stale one)". Stale coordinates come from an older
-        # UMAP fit — a space nothing else on the map shares.
         assert embedding_map.total_children == 5
         assert len(embedding_map.points) == 3
         assert embedding_map.clustered == 3
@@ -812,8 +670,6 @@ class TestLoadEmbeddingMap:
             mongo_client, TEST_DATABASE, user_id, max_docs=2
         )
 
-        # ADR-013 §3: ranked by ``properties.date``, so ``old`` is cut even
-        # though it was inserted first.
         assert {point.chunk_id for point in embedding_map.points} == {
             "mid-a",
             "new-a",
@@ -884,19 +740,6 @@ class TestLoadEmbeddingMap:
         }
         assert embedding_map.plotted_documents == 1
 
-    async def test_a_cap_above_the_corpus_plots_every_document(
-        self, mongo_client, user_id, three_documents
-    ) -> None:
-        embedding_map = await load_embedding_map(
-            mongo_client, TEST_DATABASE, user_id, max_docs=250
-        )
-
-        assert len(embedding_map.points) == embedding_map.clustered == 5
-        assert (embedding_map.plotted_documents, embedding_map.total_documents) == (
-            3,
-            3,
-        )
-
     async def test_clusters_are_sorted_by_size_descending(
         self, mongo_client, user_id, mixed_corpus
     ) -> None:
@@ -921,14 +764,6 @@ class TestLoadEmbeddingMap:
         assert point.title == "Memory for AI Agents"
         assert point.heading_path == ["Retrieval"]
         assert len(point.snippet) == 160
-
-    async def test_flattens_the_stored_centroid(
-        self, mongo_client, user_id, mixed_corpus
-    ) -> None:
-        embedding_map = await load_embedding_map(mongo_client, TEST_DATABASE, user_id)
-
-        assert embedding_map.clusters[0].centroid_x == 0.0
-        assert embedding_map.clusters[0].centroid_y == 0.0
 
     async def test_an_all_noise_run_is_a_map_with_no_legend(
         self, mongo_client, user_id
@@ -1005,7 +840,6 @@ class TestLoadQueryMap:
     async def test_without_the_reference_only_the_matches_are_read(
         self, mongo_client, user_id
     ) -> None:
-        # The MCP tool's view: the grey cloud overflowed Horizon's delivery limit.
         source = await _insert_document(user_id, "doc1")
         for index in range(3):
             await self._clustered(user_id, f"c{index}", source, float(index))

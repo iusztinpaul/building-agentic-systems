@@ -94,9 +94,14 @@ _SLUG_MAX_LEN = 80
 def slugify(text: str, *, max_len: int = _SLUG_MAX_LEN) -> str:
     """Return a deterministic kebab-case slug for ``text``.
 
-    Lowercases, strips diacritics, collapses non-alphanumeric runs to a
-    single ``-``, and trims to ``max_len`` characters (cutting on a
-    word boundary when possible).
+    Lowercases, strips diacritics from Latin letters, collapses ASCII
+    non-alphanumeric runs to a single ``-``, and trims to ``max_len``
+    characters (cutting on a word boundary when possible).
+
+    Non-ASCII letters, marks, digits and symbols (emoji) are KEPT: the slug
+    is the row's ``_id``, so dropping them would let "любит dark mode" and
+    "ненавидит dark mode" overwrite each other. Non-ASCII punctuation,
+    spaces and unencodable characters are dropped.
 
     Empty / whitespace-only input returns ``""``. Callers should treat
     an empty result as "no slug available".
@@ -106,16 +111,22 @@ def slugify(text: str, *, max_len: int = _SLUG_MAX_LEN) -> str:
         'prefers-dark-mode-for-editors'
         >>> slugify("I really love café !!")
         'i-really-love-cafe'
+        >>> slugify("Любит dark mode")
+        'любит-dark-mode'
         >>> slugify("   ")
         ''
     """
 
     if not text:
         return ""
-    normalised = unicodedata.normalize("NFKD", text)
-    ascii_text = normalised.encode("ascii", "ignore").decode("ascii")
-    lowered = ascii_text.lower()
-    slug = re.sub(r"[^a-z0-9]+", "-", lowered).strip("-")
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    unaccented = re.sub(r"([\x00-\x7f])[\u0300-\u036f]+", r"\1", decomposed)
+    kept = "".join(
+        char
+        for char in unicodedata.normalize("NFC", unaccented)
+        if char.isascii() or unicodedata.category(char)[0] in "LMNS"
+    ).lower()
+    slug = re.sub(r"[\x00-\x2f\x3a-\x60\x7b-\x7f]+", "-", kept).strip("-")
     if not slug:
         return ""
     if len(slug) <= max_len:

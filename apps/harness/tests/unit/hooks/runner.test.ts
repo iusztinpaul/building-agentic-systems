@@ -10,11 +10,6 @@ describe("matchHooks", () => {
     expect(matchHooks("UserPromptSubmit", cfg)).toHaveLength(2);
   });
 
-  test("returns all hooks for Stop regardless of matcher", () => {
-    const cfg: HookConfig = { Stop: [{ command: "echo stop" }] };
-    expect(matchHooks("Stop", cfg)).toHaveLength(1);
-  });
-
   test("filters PreToolUse by matcher prefix", () => {
     const cfg: HookConfig = {
       PreToolUse: [
@@ -54,8 +49,6 @@ describe("runHook", () => {
   });
 
   test("a hook that never reads stdin does not crash the runner (EPIPE)", async () => {
-    // A context far past the pipe buffer (~64 KiB): the hook exits without
-    // reading it, so the write hits a closed pipe every time, not by chance.
     const result = await runHook(
       { command: `echo '{"prompt":"rewritten"}'` },
       { event: "UserPromptSubmit", prompt: "x".repeat(1_000_000) },

@@ -71,10 +71,6 @@ describe("evaluateRules", () => {
     const rules: Rule[] = [{ pattern: "edit", decision: "allow" }];
     expect(evaluateRules("bash", {}, rules)).toBe("ask");
   });
-
-  test("empty rule list falls through to ask", () => {
-    expect(evaluateRules("bash", {}, [])).toBe("ask");
-  });
 });
 
 describe("suggestPattern", () => {

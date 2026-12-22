@@ -103,24 +103,6 @@ logger = logging.getLogger(__name__)
 # The **Tool error envelope** — ONE failure shape, every tool, both modes
 # ---------------------------------------------------------------------------
 
-#: The shared docstring line: tools describe their OWN codes (the full list
-#: lives on :class:`ToolErrorEnvelope`), this sentence describes the shape. It
-#: is a TEST ANCHOR, not the source of the prose — every envelope-answering
-#: tool's docstring must CONTAIN it verbatim (modulo line wrapping), asserted in
-#: ``test_error_envelope.py``.
-#:
-#: The wording is FROZEN BY DESIGN, and the verbatim assertion is the freeze:
-#: the model reads 13 docstrings from one server, and 13 paraphrases of "how to
-#: read an error" is exactly the drift the envelope exists to prevent. So a
-#: reworded tool paragraph SHOULD turn the test red — rewording is a decision
-#: about all 13, taken here first. (Interpolation cannot do the job instead:
-#: FastMCP reads ``__doc__`` at import time, so editing this string does not
-#: edit the docstrings.)
-ERROR_CONTRACT = (
-    "Errors answer ``{error_type, retryable, message}`` — retry only when "
-    "``retryable`` is true."
-)
-
 #: What "retrieval is DOWN" looks like, as opposed to "retrieval found
 #: nothing": the search legs gave up (:class:`SearchUnavailableError`), Mongo is
 #: unreachable (:class:`PyMongoError`), or the embedding provider failed
@@ -626,7 +608,10 @@ async def visualize_memory_embeddings(
     if query:
         return await _visualize_query_embeddings(ctx, query, top_k, user_id=user_id)
 
-    embedding_map = await load_embedding_map(lc["client"], lc["database"], user_id)
+    try:
+        embedding_map = await load_embedding_map(lc["client"], lc["database"], user_id)
+    except Exception as exc:  # noqa: BLE001
+        return _retrieval_error("visualize_memory_embeddings", exc)
     # Never an empty canvas (ADR-007 §8): no embedded chunk → say so; nothing
     # placed yet (no clustering run) → the missing-2D warning IS the answer. A
     # plain ``str`` either way — there is no payload to deliver.

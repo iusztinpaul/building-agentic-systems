@@ -253,7 +253,7 @@ async def _vector_search(
                 "queryVector": query_vector,
                 "numCandidates": limit * 10,
                 "limit": limit,
-                "filter": {"user_id": user_id, "kind": "node", **node_filter},
+                "filter": {**node_filter, "user_id": user_id, "kind": "node"},
             }
         },
         {"$addFields": {"_search_score": {"$meta": "vectorSearchScore"}}},

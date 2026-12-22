@@ -30,8 +30,6 @@ from tree.entities.users import find_user_by_identifier, normalize_identifier
 ACTOR_EMAIL_HEADER = "horizon-actor-email"
 USER_ENV_VAR = "TREE_USER_IDENTIFIER"
 
-#: Test anchors (the ``ERROR_CONTRACT`` pattern): asserted verbatim, so a
-#: reworded message is a deliberate decision, not drift.
 MISSING_HEADER_MESSAGE = (
     "No horizon-actor-email header on this request. On Prefect Horizon the "
     "gateway adds it when Horizon authentication is enabled for this server "

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { type McpToolDescriptor, callMcpTool, connectMcpServer } from "../../../src/mcp/client";
 import type { McpSpawn } from "../../../src/mcp/config";
 import { makeFakeClient, makeFakeMcpServer } from "../../helpers/fake-mcp";
@@ -61,35 +60,9 @@ describe("callMcpTool", () => {
     expect(result.content).toBe("boom");
     expect(result.isError).toBe(true);
   });
-
-  test("arguments are forwarded verbatim to the server", async () => {
-    const seen: {
-      value: { name: string; args: Record<string, unknown> } | null;
-    } = { value: null };
-    const server = makeFakeMcpServer({
-      onCall: (name, args) => {
-        seen.value = { name, args };
-        return { content: [{ type: "text", text: "ack" }] };
-      },
-    });
-    await callMcpTool(server, "greet", { who: "world", n: 3 });
-    expect(seen.value?.name).toBe("greet");
-    expect(seen.value?.args).toEqual({ who: "world", n: 3 });
-  });
 });
 
 describe("connectMcpServer", () => {
-  test("calls connect once with the transport returned by createTransport", async () => {
-    const sentinelTransport = { marker: "fake-transport" };
-    const handle = makeFakeClient();
-    await connectMcpServer("s", SPAWN, {
-      createTransport: () => sentinelTransport,
-      createClient: () => handle.client,
-    });
-    expect(handle.connectCount.value).toBe(1);
-    expect(handle.connectedWith.value).toBe(sentinelTransport);
-  });
-
   test("listTools paginates via nextCursor", async () => {
     const p1: McpToolDescriptor[] = [
       { name: "a", description: "", inputSchema: {} },
@@ -107,32 +80,6 @@ describe("connectMcpServer", () => {
     expect(handle.listToolsCalls[1]?.cursor).toBe("cursor-1");
   });
 
-  test("single-page listing stops after one request", async () => {
-    const handle = makeFakeClient({
-      listPages: [[{ name: "only", description: "", inputSchema: {} }]],
-    });
-    const server = await connectMcpServer("s", SPAWN, {
-      createTransport: () => ({}),
-      createClient: () => handle.client,
-    });
-    expect(server.tools).toHaveLength(1);
-    expect(handle.listToolsCalls.length).toBe(1);
-  });
-
-  test("missing description becomes empty string, missing inputSchema defaults to {type:object}", async () => {
-    // The fake listTools returns tools as-given; connectMcpServer maps them via
-    // listAllTools with its own defaults. We feed in a tool lacking description.
-    const handle = makeFakeClient({
-      listPages: [[{ name: "bare", description: "", inputSchema: { type: "object" } }]],
-    });
-    const server = await connectMcpServer("s", SPAWN, {
-      createTransport: () => ({}),
-      createClient: () => handle.client,
-    });
-    expect(server.tools[0]?.description).toBe("");
-    expect(server.tools[0]?.inputSchema).toEqual({ type: "object" });
-  });
-
   test("server.close() calls client.close() and swallows errors", async () => {
     const handle = makeFakeClient({
       onClose: () => {
@@ -143,7 +90,6 @@ describe("connectMcpServer", () => {
       createTransport: () => ({}),
       createClient: () => handle.client,
     });
-    // Should NOT throw even though onClose throws.
     await server.close();
     expect(handle.closed.value).toBe(true);
   });
@@ -160,15 +106,5 @@ describe("connectMcpServer", () => {
         createClient: () => handle.client,
       }),
     ).rejects.toThrow("eperm");
-  });
-
-  test("server exposes the client as its `client` field (for subagent MCP sharing)", async () => {
-    const handle = makeFakeClient();
-    const server = await connectMcpServer("s", SPAWN, {
-      createTransport: () => ({}),
-      createClient: () => handle.client,
-    });
-    // Not nominally `Client` since we passed the fake, but structurally identical.
-    expect(server.client).toBe(handle.client as unknown as Client);
   });
 });

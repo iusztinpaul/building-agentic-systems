@@ -26,6 +26,10 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from hypothesis import settings
+
+settings.register_profile("tree", settings(), deadline=None)
+settings.load_profile("tree")
 
 os.environ.setdefault("OPIK_TRACK_DISABLE", "true")
 

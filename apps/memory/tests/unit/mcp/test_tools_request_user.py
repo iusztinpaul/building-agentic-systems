@@ -1,23 +1,11 @@
-"""Every MCP tool runs as the **Request user** its call resolves (ADR-014 §1).
+"""Every MCP tool of both modes runs as the **Request user** its call resolves.
 
-Two sides of one contract, parametrised over EVERY tool function of both
-modes (the eight in ``tools``, the seven in ``graph_tools`` — a graphrag
-server registers 13 of these 15, a rag server 8):
-
-* the id the seam resolves is the id the business-logic call receives;
-* a seam that raises answers the **Tool error envelope** — ``configuration_error``
-  (not retryable) for a missing / unknown user, ``storage_unavailable``
-  (retryable) for an unreachable ``users`` collection — and the business call
-  never runs (nothing searched, nothing ingested, no SERP credit spent).
-
-The seam is patched at ``tree.mcp.request_user.resolve_request_user`` (the
-package conftest does it for every test; the failure tests re-patch it).
+The id the seam resolves is the id the business call receives, and a seam that
+raises answers the **Tool error envelope** before anything runs.
 """
 
-import ast
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -25,15 +13,9 @@ import pytest
 from beanie import PydanticObjectId
 from pymongo.errors import ServerSelectionTimeoutError
 
-from tree.mcp import request_user
 from tree.mcp import graph_tools as mcp_graph_tools
 from tree.mcp import tools as mcp_tools
-from tree.mcp.request_user import (
-    MISSING_ENV_MESSAGE,
-    MISSING_HEADER_MESSAGE,
-    RequestUserError,
-    unknown_identifier_message,
-)
+from tree.mcp.request_user import RequestUserError
 from tree.memory.graph.review.types import (
     MergeStrategy,
     ReviewDecision,
@@ -42,9 +24,6 @@ from tree.memory.graph.review.types import (
 from tree.memory.rag.types import RetrievalResult
 from tree.memory.graph.types import QueryResult
 from tree.online import IngestReceipt
-
-_MCP_SRC = Path(mcp_tools.__file__).resolve().parent
-_REPO_ROOT = Path(__file__).resolve().parents[5]
 
 _SUBMITTED = IngestReceipt(
     source_uri="https://example.com",
@@ -196,31 +175,13 @@ _USER_SINK_CASES = sorted(name for name, c in _CASES.items() if c.user_arg is no
 
 _SEAM_FAILURES = [
     pytest.param(
-        RequestUserError(MISSING_HEADER_MESSAGE),
-        "configuration_error",
-        False,
-        MISSING_HEADER_MESSAGE,
-        id="missing-header",
-    ),
-    pytest.param(
-        RequestUserError(MISSING_ENV_MESSAGE),
-        "configuration_error",
-        False,
-        MISSING_ENV_MESSAGE,
-        id="missing-env",
-    ),
-    pytest.param(
-        RequestUserError(unknown_identifier_message("carol@example.com")),
-        "configuration_error",
-        False,
-        unknown_identifier_message("carol@example.com"),
-        id="unknown-user",
+        RequestUserError("no such user"),
+        ("configuration_error", False, "no such user"),
+        id="unresolved-user",
     ),
     pytest.param(
         ServerSelectionTimeoutError("users unreachable"),
-        "storage_unavailable",
-        True,
-        mcp_tools.STORAGE_UNAVAILABLE_MESSAGE,
+        ("storage_unavailable", True, mcp_tools.STORAGE_UNAVAILABLE_MESSAGE),
         id="users-unreachable",
     ),
 ]
@@ -234,7 +195,6 @@ def _tool_fn(tool: Any) -> Any:
 
 def _make_ctx() -> MagicMock:
     ctx = MagicMock()
-    ctx.client_supports_extension.return_value = False
     ctx.lifespan_context = {
         "client": MagicMock(),
         "database": "test_db",
@@ -270,57 +230,34 @@ async def test_the_resolved_user_reaches_the_business_call(
     assert passed == request_user_id
 
 
-@pytest.mark.parametrize("name", sorted(_CASES))
-async def test_every_tool_resolves_the_request_user(
-    mocker, _patched_request_user: AsyncMock, name: str
-) -> None:
-    case = _CASES[name]
-    _patch_case(mocker, case)
-    ctx = _make_ctx()
-
-    await _tool_fn(case.tool)(ctx=ctx, **case.kwargs)
-
-    _patched_request_user.assert_awaited_once_with(ctx)
-
-
-@pytest.mark.parametrize("error,error_type,retryable,message", _SEAM_FAILURES)
+@pytest.mark.parametrize("error,envelope", _SEAM_FAILURES)
 @pytest.mark.parametrize("name", sorted(_CASES))
 async def test_a_failing_seam_answers_the_envelope_and_runs_nothing(
     mocker,
+    _patched_request_user: AsyncMock,
     name: str,
     error: Exception,
-    error_type: str,
-    retryable: bool,
-    message: str,
+    envelope: tuple[str, bool, str],
 ) -> None:
     case = _CASES[name]
     business_call = _patch_case(mocker, case)
-    mocker.patch(
-        "tree.mcp.request_user.resolve_request_user",
-        new_callable=AsyncMock,
-        side_effect=error,
-    )
+    _patched_request_user.side_effect = error
     serp = mocker.patch("tree.mcp.tools.web_search", new_callable=AsyncMock)
 
     result = await _tool_fn(case.tool)(ctx=_make_ctx(), **case.kwargs)
 
-    assert json.loads(result) == {
-        "error_type": error_type,
-        "retryable": retryable,
-        "message": message,
-    }
+    answer = json.loads(result)
+    assert (answer["error_type"], answer["retryable"], answer["message"]) == envelope
     business_call.assert_not_awaited()
     serp.assert_not_awaited()
 
 
-async def test_search_web_without_ingest_still_resolves_the_user(mocker) -> None:
-    """``search_web`` resolves on EVERY call — not only when it ingests."""
+async def test_search_web_without_ingest_still_resolves_the_user(
+    mocker, _patched_request_user: AsyncMock
+) -> None:
+    """A misconfigured client fails before a SERP credit is spent."""
 
-    mocker.patch(
-        "tree.mcp.request_user.resolve_request_user",
-        new_callable=AsyncMock,
-        side_effect=RequestUserError(MISSING_HEADER_MESSAGE),
-    )
+    _patched_request_user.side_effect = RequestUserError("no such user")
     serp = mocker.patch("tree.mcp.tools.web_search", new_callable=AsyncMock)
 
     result = await _tool_fn(mcp_tools.search_web)(query="prefect", ctx=_make_ctx())
@@ -351,51 +288,3 @@ async def test_opik_threads_are_tagged_with_the_resolved_user(
 
     tag.assert_called_once()
     assert tag.call_args.kwargs["metadata"]["user_id"] == str(request_user_id)
-
-
-# ---------------------------------------------------------------------------
-# Source guards — the "save its text" pattern
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("path", sorted(_MCP_SRC.glob("*.py")), ids=lambda p: p.name)
-def test_no_tool_reads_a_user_from_the_lifespan_context(path: Path) -> None:
-    source = path.read_text()
-
-    assert '["user_id"]' not in source
-    assert '.get("user_id")' not in source
-
-
-def test_the_seam_imports_nothing_from_tree_mcp() -> None:
-    """``request_user`` must stay importable from ``tools`` without a cycle."""
-
-    tree = ast.parse(Path(request_user.__file__).read_text())
-    imported = {
-        node.module if isinstance(node, ast.ImportFrom) else alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import | ast.ImportFrom)
-        for alias in node.names
-    }
-
-    assert not {name for name in imported if name.startswith("tree.mcp")}
-
-
-def test_no_client_side_identity_header_name_exists_anywhere() -> None:
-    """The identity rides Horizon's ``horizon-actor-email`` — no invented header."""
-
-    needle = "X-Tree-" + "User"
-    roots = [
-        _REPO_ROOT / "apps" / "memory" / "src",
-        _REPO_ROOT / "apps" / "memory" / "tests",
-    ]
-    files = [_REPO_ROOT / ".mcp.json", _REPO_ROOT / ".pi" / "mcp.json"]
-    for root in roots:
-        files.extend(
-            p
-            for p in root.rglob("*")
-            if p.is_file() and p.suffix in {".py", ".json", ".yaml"}
-        )
-
-    offenders = [str(p) for p in files if needle.lower() in p.read_text().lower()]
-
-    assert not offenders

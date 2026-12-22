@@ -16,7 +16,7 @@ from typing import Any
 from beanie import Document as BeanieDocument
 from beanie import PydanticObjectId
 from bson.binary import Binary, BinaryVectorDtype
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 from pymongo import IndexModel
 
 from tree.config.app_config import MemoryMode, app_config
@@ -39,8 +39,7 @@ from tree.config.app_config import MemoryMode, app_config
 # from the registry at import time) to avoid an import cycle:
 # ``tree.entities.ontology`` imports ``NodeType`` / ``EdgeType``
 # from this module, and a registry-driven definition would have to
-# live downstream of that import. A drift check is asserted as a unit
-# test (``test_ontology.py::TestEnumShim``).
+# live downstream of that import. A unit test checks for drift.
 
 
 class NodeType(StrEnum):
@@ -473,7 +472,7 @@ class MemoryEntry(BeanieDocument):
     aliases: list[str] = Field(default_factory=list)
     confidence: float = 1.0
     merged_into: str | None = None
-    merged_at: datetime | None = None
+    merged_at: AwareDatetime | None = None
 
     # Edge fields
     source_node_id: str | None = None
@@ -489,8 +488,8 @@ class MemoryEntry(BeanieDocument):
     sources: list[PydanticObjectId] = Field(default_factory=list)
 
     # Timestamps
-    created_at: datetime
-    updated_at: datetime
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
 
     # --- Phase-3 #030: common columns added by the validator + provenance task ---
     #

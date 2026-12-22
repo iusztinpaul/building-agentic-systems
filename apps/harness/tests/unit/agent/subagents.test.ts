@@ -118,16 +118,13 @@ describe("makeSpawnSubagent", () => {
       parentSignal: new AbortController().signal,
     });
     const names = capturedToolNames(calls[0]?.config);
-    expect(names).toContain("read");
-    expect(names).toContain("glob");
-    expect(names).toContain("grep");
-    expect(names).toContain("todo");
-    expect(names).toContain("mcp__tree-memory__search_memory");
-    expect(names).not.toContain("write");
-    expect(names).not.toContain("edit");
-    expect(names).not.toContain("bash");
-    expect(names).not.toContain("task");
-    expect(names).not.toContain("mcp__tree-memory__ingest_conversation");
+    expect(names.sort()).toEqual([
+      "glob",
+      "grep",
+      "mcp__tree-memory__search_memory",
+      "read",
+      "todo",
+    ]);
   });
 
   test("plan filter exposes only read/glob/grep", async () => {
@@ -159,7 +156,6 @@ describe("makeSpawnSubagent", () => {
 
   test("general filter drops task when depth is already at MAX_DEPTH", async () => {
     const { spawn, calls } = makeSpawnContext([{ text: "ok" }]);
-    // parentDepth = MAX_DEPTH - 1 ⇒ sub's depth = MAX_DEPTH, no task allowed.
     await spawn({
       type: "general",
       description: "at max",
@@ -173,7 +169,7 @@ describe("makeSpawnSubagent", () => {
   });
 
   test("exceeding MAX_DEPTH refuses the spawn and doesn't call Gemini", async () => {
-    const { spawn, calls } = makeSpawnContext([]); // no turns scripted — if the loop fires, the fake throws
+    const { spawn, calls } = makeSpawnContext([]);
     const result = await spawn({
       type: "general",
       description: "too deep",
@@ -200,27 +196,6 @@ describe("makeSpawnSubagent", () => {
     expect(result.summary).toContain("unknown subagent_type");
   });
 
-  test("onProgress emits start → end for a trivial text-only sub-agent", async () => {
-    const { spawn, events } = makeSpawnContext([{ text: "hello" }]);
-    await spawn({
-      type: "general",
-      description: "greet",
-      prompt: "hi",
-      parentDepth: 0,
-      parentSignal: new AbortController().signal,
-    });
-
-    const kinds = events.map((e) => e.kind);
-    expect(kinds[0]).toBe("start");
-    expect(kinds.at(-1)).toBe("end");
-    expect(kinds).toContain("assistant_text");
-    const start = events[0];
-    if (start?.kind !== "start") throw new Error("first event not start");
-    expect(start.description).toBe("greet");
-    expect(start.type).toBe("general");
-    expect(start.depth).toBe(1);
-  });
-
   test("onProgress carries tool_use → tool_result for a call made inside the sub-agent", async () => {
     const { spawn, events } = makeSpawnContext([
       { functionCalls: [{ name: "read", args: { file_path: "/x" } }] },
@@ -235,5 +210,6 @@ describe("makeSpawnSubagent", () => {
     });
     const kinds = events.map((e) => e.kind);
     expect(kinds).toEqual(["start", "tool_use", "tool_result", "assistant_text", "end"]);
+    expect(events[0]).toMatchObject({ type: "general", description: "read x", depth: 1 });
   });
 });

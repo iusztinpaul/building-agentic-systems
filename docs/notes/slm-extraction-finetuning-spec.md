@@ -9,8 +9,7 @@ Source of truth in the repo:
 
 - System prompt + model call: `apps/memory/src/tree/memory/graph/extraction.py`
 - Ontology (single source of truth): `apps/memory/src/tree/entities/ontology.py`
-- **Exact ontology JSON the model receives:**
-  `apps/memory/tests/unit/entities/snapshots/ontology_schema.json`
+- **Exact ontology JSON the model receives:** the output of `get_ontology_schema()`
 
 ---
 
@@ -19,8 +18,7 @@ Source of truth in the repo:
 Two parts:
 
 - **System prompt** — fixed instructions **+ the full ontology JSON** spliced in. Built as
-  `_SYSTEM_PROMPT.format(ontology=json.dumps(get_ontology_schema(), indent=2))` and frozen in
-  `ontology_schema.json` (see appendix). It tells the model the node/edge types, subtypes, the 16
+  `_SYSTEM_PROMPT.format(ontology=json.dumps(get_ontology_schema(), indent=2))` (see appendix). It tells the model the node/edge types, subtypes, the 16
   relationship semantics, their allowed type-pairs, and the per-type property schemas.
 - **User message** — the raw chunk text. Nothing else: no IDs, no metadata, no prior graph state.
   The model sees one chunk in isolation.
@@ -399,13 +397,10 @@ From the live graph (793 model-extracted rows): node types are dominated by `obj
 
 ---
 
-## Appendix — the ontology JSON file
+## Appendix — the ontology JSON
 
-The model receives this verbatim inside the system prompt's `## Ontology` section:
-
-```
-apps/memory/tests/unit/entities/snapshots/ontology_schema.json
-```
+The model receives the output of `get_ontology_schema()` verbatim inside the system prompt's
+`## Ontology` section.
 
 Three top-level keys: `node_types` (the 7 types with full JSON-Schema `properties`, `required`,
 `subtypes`), `edge_types` (`related_to` with the 16 `semantic_types`, their `allowed_pairs` and

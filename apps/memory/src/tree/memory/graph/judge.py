@@ -156,7 +156,11 @@ async def judge_contradiction(
 
     is_contradiction_raw = raw.get("is_contradiction")
     confidence_raw = raw.get("confidence", 0.0)
-    is_contradiction = bool(is_contradiction_raw)
+    is_contradiction = (
+        is_contradiction_raw.strip().lower() == "true"
+        if isinstance(is_contradiction_raw, str)
+        else bool(is_contradiction_raw)
+    )
     try:
         confidence = float(confidence_raw)
     except TypeError, ValueError:

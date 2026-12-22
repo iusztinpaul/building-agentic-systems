@@ -1,10 +1,3 @@
-"""Unit tests for the contradiction judge (#032).
-
-Exercises both branches (contradiction / no contradiction) via a
-mocked :class:`BaseLLM` so the test doesn't need a Gemini API key
-or a live network connection.
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -16,131 +9,58 @@ from tree.models.base import BaseLLM
 
 
 class _StubLLM(BaseLLM):
-    """LLM stub that always returns a canned JSON payload."""
+    """Returns or raises a canned reply and records the prompts."""
 
-    def __init__(self, payload: Any) -> None:
-        self.payload = payload
+    def __init__(self, reply: Any) -> None:
+        self._reply = reply
         self.prompts: list[str] = []
-        self.systems: list[str | None] = []
 
     async def generate_json(
         self, prompt: str, *, system: str | None = None
     ) -> dict[str, Any]:
         self.prompts.append(prompt)
-        self.systems.append(system)
-        return self.payload
+        if isinstance(self._reply, Exception):
+            raise self._reply
+        return self._reply
 
 
-class _FailingLLM(BaseLLM):
-    """LLM stub that raises on every call (used for the safe-default branch)."""
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ({"is_contradiction": True, "confidence": 0.92}, (True, 0.92)),
+        ({"is_contradiction": False, "confidence": 0.10}, (False, 0.10)),
+        ('{"is_contradiction": true, "confidence": 0.5}', (True, 0.5)),
+        ({"is_contradiction": "false", "confidence": 0.9}, (False, 0.9)),
+        ({"is_contradiction": "True", "confidence": 0.9}, (True, 0.9)),
+        ({"is_contradiction": True, "confidence": 1.5}, (True, 1.0)),
+        ({"is_contradiction": True, "confidence": -0.5}, (True, 0.0)),
+        ({"is_contradiction": True, "confidence": "high"}, (True, 0.0)),
+    ],
+)
+async def test_verdict_is_parsed_and_confidence_clamped(
+    reply: Any, expected: tuple[bool, float]
+) -> None:
+    llm = _StubLLM(reply)
 
-    async def generate_json(
-        self, prompt: str, *, system: str | None = None
-    ) -> dict[str, Any]:
-        raise RuntimeError("simulated LLM outage")
+    verdict = await judge_contradiction(
+        llm=llm,
+        new_statement="prefers light mode",
+        old_statement="prefers dark mode",
+    )
 
-
-class TestJudgeContradictionBranches:
-    async def test_contradiction_branch_returns_true_and_confidence(self) -> None:
-        llm = _StubLLM(
-            {
-                "is_contradiction": True,
-                "confidence": 0.92,
-                "reasoning": "Opposing UI preferences.",
-            }
-        )
-
-        is_contradiction, confidence = await judge_contradiction(
-            llm=llm,
-            new_statement="prefers light mode",
-            old_statement="prefers dark mode",
-        )
-
-        assert is_contradiction is True
-        assert confidence == pytest.approx(0.92)
-        # The judge call carries both statements in the prompt
-        assert "prefers light mode" in llm.prompts[0]
-        assert "prefers dark mode" in llm.prompts[0]
-
-    async def test_paraphrase_branch_returns_false_and_low_confidence(self) -> None:
-        llm = _StubLLM(
-            {
-                "is_contradiction": False,
-                "confidence": 0.10,
-                "reasoning": "Same preference paraphrased.",
-            }
-        )
-
-        is_contradiction, confidence = await judge_contradiction(
-            llm=llm,
-            new_statement="really likes python",
-            old_statement="prefers python",
-        )
-
-        assert is_contradiction is False
-        assert confidence == pytest.approx(0.10)
+    assert verdict == expected
+    assert "prefers light mode" in llm.prompts[0]
+    assert "prefers dark mode" in llm.prompts[0]
 
 
-class TestJudgeContradictionDefensiveParsing:
-    """Malformed LLM responses degrade safely to (False, 0.0)."""
+@pytest.mark.parametrize(
+    "reply", ["clearly not a dict", ["a list"], {}, RuntimeError("outage")]
+)
+async def test_unusable_reply_never_reports_a_contradiction(reply: Any) -> None:
+    """A false positive would write a permanent ``superseded_by`` edge."""
 
-    async def test_non_dict_response_defaults_to_no_contradiction(self) -> None:
-        llm = _StubLLM("clearly not a dict")  # type: ignore[arg-type]
+    verdict = await judge_contradiction(
+        llm=_StubLLM(reply), new_statement="a", old_statement="b"
+    )
 
-        result = await judge_contradiction(
-            llm=llm,
-            new_statement="a",
-            old_statement="b",
-        )
-
-        # Non-JSON string is normalised; if it's not parseable we get
-        # the safe default.
-        assert result == (False, 0.0)
-
-    async def test_missing_keys_defaults(self) -> None:
-        llm = _StubLLM({})
-
-        result = await judge_contradiction(
-            llm=llm,
-            new_statement="a",
-            old_statement="b",
-        )
-
-        assert result == (False, 0.0)
-
-    async def test_confidence_clamped_above_one(self) -> None:
-        llm = _StubLLM({"is_contradiction": True, "confidence": 1.5})
-
-        is_contradiction, confidence = await judge_contradiction(
-            llm=llm,
-            new_statement="a",
-            old_statement="b",
-        )
-
-        assert is_contradiction is True
-        assert confidence == 1.0
-
-    async def test_confidence_clamped_below_zero(self) -> None:
-        llm = _StubLLM({"is_contradiction": True, "confidence": -0.5})
-
-        is_contradiction, confidence = await judge_contradiction(
-            llm=llm,
-            new_statement="a",
-            old_statement="b",
-        )
-
-        assert is_contradiction is True
-        assert confidence == 0.0
-
-    async def test_llm_exception_falls_back_to_no_contradiction(self) -> None:
-        # When the LLM call itself raises (timeout / network error /
-        # API outage), the judge must NEVER write a spurious
-        # ``superseded_by`` edge - the safe default is "not a
-        # contradiction".
-        result = await judge_contradiction(
-            llm=_FailingLLM(),
-            new_statement="prefers dark mode",
-            old_statement="prefers light mode",
-        )
-
-        assert result == (False, 0.0)
+    assert verdict == (False, 0.0)

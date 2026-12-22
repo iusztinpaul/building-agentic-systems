@@ -1,11 +1,10 @@
-from datetime import datetime
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from beanie import Document as BeanieDocument
 from beanie import Link, PydanticObjectId
-from pydantic import Field, field_validator
+from pydantic import AwareDatetime, Field, field_validator
 from pymongo import IndexModel
 
 # Query keys that only track how a link was shared, never which page it is.
@@ -66,7 +65,7 @@ class Document(BeanieDocument):
     summary: str | None = None
     content: str | None = None
     authors: list[str] = []
-    date: datetime | None = None
+    date: AwareDatetime | None = None
     references: list[Link["Document"]] = []
     # Per-source free-form metadata. Phase-2 conversation ingestion stores
     # ``session_started_at`` (tz-aware UTC ``datetime``) here when the

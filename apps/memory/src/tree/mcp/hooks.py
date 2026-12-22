@@ -1,9 +1,8 @@
 """**Session-end hook** logic — persist a finished Claude Code session over MCP.
 
 MCP is the ONLY harness↔memory interface (ADR-008 §5), so this module is a PURE
-client: stdlib + ``fastmcp`` + ``pydantic``, nothing else (enforced by
-``tests/unit/mcp/test_hooks.py::TestModulePurity``). It reads Claude Code's
-``SessionEnd`` JSON on stdin, turns the transcript into ONE
+client: stdlib + ``fastmcp`` + ``pydantic``, nothing else. It reads Claude
+Code's ``SessionEnd`` JSON on stdin, turns the transcript into ONE
 ``ingest_conversation`` call against the repo-root ``.mcp.json`` entry for one
 server, and ALWAYS returns 0 — a memory hiccup must never block leaving a
 session.

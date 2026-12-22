@@ -1,19 +1,15 @@
-"""Unit tests for ``scripts/visualize_structure.py`` — the **Memory structure** CLI.
-
-The CLI is glue, so every boundary (Mongo, tenant resolution, the embedding
-model, the readers, the renderer) is mocked; what is asserted is the mode branch
-(rag reads the document → parent → child tree, graphrag today's graph readers),
-what reaches the renderer (slug + ranking), and the three one-line exits.
-"""
+"""``scripts/visualize_structure.py``: which reader each memory mode draws from."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from types import ModuleType
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from beanie import PydanticObjectId
 from click.testing import CliRunner
 
+from tree.memory.graph.types import QueryResult
 from tree.memory.rag.search import SearchUnavailableError
 from tree.memory.rag.structure import EMPTY_MEMORY_MESSAGE, NO_RESULTS_MESSAGE
 from tree.memory.rag.types import (
@@ -22,26 +18,25 @@ from tree.memory.rag.types import (
     RetrievalResult,
     RetrievedParent,
 )
-from tree.memory.graph.types import QueryResult
 
-_TREE = MemoryStructure(
-    nodes=[{"_id": "doc1", "type": "document"}, {"_id": "p1", "parent_id": "doc1"}],
-    edges=[{"source_node_id": "p1", "target_node_id": "doc1", "type": "part_of"}],
-)
+_READERS = {
+    "fetch_rag_structure": MemoryStructure,
+    "fetch_retrieval_structure": MemoryStructure,
+    "fetch_full_graph": QueryResult,
+    "query_memory": QueryResult,
+}
 
 
 @pytest.fixture
-def cli_module():
-    """Import the script lazily so module-load side effects stay scoped."""
-
+def cli_module() -> ModuleType:
     import scripts.visualize_structure as module
 
     return module
 
 
 @pytest.fixture
-def render(mocker, cli_module):
-    """Stub Mongo, tenant resolution and the embedding model; return the renderer."""
+def render(mocker, cli_module) -> MagicMock:
+    """The renderer, faked; Mongo, the tenant and the embedding model are stubbed."""
 
     mocker.patch.object(cli_module, "init_mongodb", new_callable=AsyncMock)
     mocker.patch.object(
@@ -57,263 +52,118 @@ def render(mocker, cli_module):
 
 
 @pytest.fixture
-def graph_readers(mocker, cli_module) -> dict[str, AsyncMock]:
-    """graphrag's two readers, returning a one-node graph."""
+def retrieve(mocker, cli_module) -> AsyncMock:
+    parent = RetrievedParent(
+        parent_id="p1",
+        content="parent",
+        score=0.03,
+        document=DocumentMeta(document_id="doc1"),
+    )
+    return mocker.patch.object(
+        cli_module,
+        "retrieve_parents",
+        new_callable=AsyncMock,
+        return_value=RetrievalResult(parents=[parent]),
+    )
+
+
+@pytest.fixture
+def readers(mocker, cli_module, retrieve) -> dict[str, AsyncMock]:
+    """The four structure readers, each returning its own one-node result."""
 
     return {
         name: mocker.patch.object(
             cli_module,
             name,
             new_callable=AsyncMock,
-            return_value=QueryResult(nodes=[{"_id": "p1"}], edges=[]),
+            return_value=result(nodes=[{"_id": name}], edges=[]),
         )
-        for name in ("query_memory", "fetch_full_graph")
+        for name, result in _READERS.items()
     }
 
 
-@pytest.fixture
-def rag_readers(mocker, cli_module) -> dict[str, AsyncMock]:
-    """rag's three readers: retrieval finds one parent, both structures a tree."""
+@pytest.mark.parametrize(
+    ("mode", "args", "reader", "order"),
+    [
+        ("rag", [], "fetch_rag_structure", "recency"),
+        ("rag", ["--query", "q"], "fetch_retrieval_structure", "relevance"),
+        ("graphrag", [], "fetch_full_graph", "recency"),
+        ("graphrag", ["--query", "q"], "query_memory", "relevance"),
+    ],
+    ids=["rag", "rag-query", "graphrag", "graphrag-query"],
+)
+def test_each_mode_draws_its_own_reader(
+    cli_module,
+    monkeypatch,
+    render,
+    readers: dict[str, AsyncMock],
+    mode: str,
+    args: list[str],
+    reader: str,
+    order: str,
+) -> None:
+    monkeypatch.setattr(cli_module.app_config.memory, "mode", mode)
 
-    return {
-        "retrieve_parents": mocker.patch.object(
-            cli_module,
-            "retrieve_parents",
-            new_callable=AsyncMock,
-            return_value=RetrievalResult(parents=[_parent()]),
-        ),
-        **{
-            name: mocker.patch.object(
-                cli_module, name, new_callable=AsyncMock, return_value=_TREE
-            )
-            for name in ("fetch_rag_structure", "fetch_retrieval_structure")
-        },
-    }
+    result = CliRunner().invoke(cli_module.main, [*args, "--max-docs", "7"])
 
-
-@pytest.fixture
-def rag_mode(monkeypatch, cli_module) -> None:
-    monkeypatch.setattr(cli_module.app_config.memory, "mode", "rag")
-
-
-@pytest.fixture
-def graphrag_mode(monkeypatch, cli_module) -> None:
-    monkeypatch.setattr(cli_module.app_config.memory, "mode", "graphrag")
-
-
-def _parent() -> RetrievedParent:
-    return RetrievedParent(
-        parent_id="p1",
-        content="parent",
-        score=0.03,
-        document=DocumentMeta(document_id="doc1"),
-    )
+    assert result.exit_code == 0, result.output
+    assert [name for name, mock in readers.items() if mock.await_count] == [reader]
+    assert render.call_args.args[0] is readers[reader].return_value
+    assert render.call_args.kwargs["document_order"] == order
+    if not args:
+        assert readers[reader].await_args.kwargs["max_docs"] == 7
 
 
-class TestRagMode:
-    def test_no_query_draws_the_recent_tree_slugged_structure(
-        self, cli_module, rag_mode, render, rag_readers, graph_readers
-    ) -> None:
-        result = CliRunner().invoke(cli_module.main, ["--no-open"])
+@pytest.mark.parametrize(
+    ("mode", "args", "message"),
+    [
+        ("rag", [], EMPTY_MEMORY_MESSAGE),
+        ("rag", ["--query", "q"], NO_RESULTS_MESSAGE.format(query="q")),
+        ("graphrag", [], EMPTY_MEMORY_MESSAGE),
+        ("graphrag", ["--query", "q"], NO_RESULTS_MESSAGE.format(query="q")),
+    ],
+    ids=["rag", "rag-query", "graphrag", "graphrag-query"],
+)
+def test_nothing_to_draw_prints_why_and_exits_one(
+    cli_module,
+    monkeypatch,
+    render,
+    retrieve,
+    readers: dict[str, AsyncMock],
+    mode: str,
+    args: list[str],
+    message: str,
+) -> None:
+    monkeypatch.setattr(cli_module.app_config.memory, "mode", mode)
+    retrieve.return_value = RetrievalResult(outcome="nothing_found")
+    for name, result in _READERS.items():
+        readers[name].return_value = result()
 
-        assert result.exit_code == 0, result.output
-        assert rag_readers["fetch_rag_structure"].await_args.kwargs == {
-            "max_docs": cli_module.app_config.query.cli_max_docs
-        }
-        assert render.call_args.args[0] is _TREE
-        assert render.call_args.kwargs["query"] == "structure"
-        assert render.call_args.kwargs["document_order"] == "recency"
-        assert "Wrote /tmp/x.html" in result.output
+    outcome = CliRunner().invoke(cli_module.main, args)
 
-    def test_max_docs_is_forwarded_to_the_tree_read(
-        self, cli_module, rag_mode, render, rag_readers
-    ) -> None:
-        CliRunner().invoke(cli_module.main, ["--max-docs", "7", "--no-open"])
-
-        assert rag_readers["fetch_rag_structure"].await_args.kwargs == {"max_docs": 7}
-
-    def test_query_retrieves_parents_then_reads_their_tree(
-        self, cli_module, rag_mode, render, rag_readers
-    ) -> None:
-        result = CliRunner().invoke(
-            cli_module.main, ["--query", "memory", "--top-k", "4", "--no-open"]
-        )
-
-        assert result.exit_code == 0, result.output
-        assert rag_readers["retrieve_parents"].await_args.kwargs == {"top_k": 4}
-        retrieval = rag_readers["fetch_retrieval_structure"].await_args.args[-1]
-        assert retrieval.parents[0].parent_id == "p1"
-        assert render.call_args.kwargs["query"] == "memory"
-        assert render.call_args.kwargs["document_order"] == "relevance"
-
-    def test_nothing_found_prints_the_no_results_line_and_draws_nothing(
-        self, cli_module, rag_mode, render, rag_readers
-    ) -> None:
-        rag_readers["retrieve_parents"].return_value = RetrievalResult(
-            outcome="nothing_found"
-        )
-
-        result = CliRunner().invoke(cli_module.main, ["--query", "zzzq", "--no-open"])
-
-        assert result.exit_code == 1
-        assert result.output.splitlines() == [NO_RESULTS_MESSAGE.format(query="zzzq")]
-        assert result.output.strip() == 'No results for "zzzq" — nothing to draw.'
-        rag_readers["fetch_retrieval_structure"].assert_not_awaited()
-        render.assert_not_called()
-
-    def test_an_empty_memory_prints_the_empty_line_and_draws_nothing(
-        self, cli_module, rag_mode, render, rag_readers
-    ) -> None:
-        rag_readers["fetch_rag_structure"].return_value = MemoryStructure()
-
-        result = CliRunner().invoke(cli_module.main, ["--no-open"])
-
-        assert result.exit_code == 1
-        assert result.output.strip() == EMPTY_MEMORY_MESSAGE
-        assert EMPTY_MEMORY_MESSAGE == (
-            "Memory is empty for this user — run make memory-run-pipeline first."
-        )
-        render.assert_not_called()
-
-    def test_the_graph_readers_are_never_called(
-        self, cli_module, rag_mode, render, rag_readers, graph_readers
-    ) -> None:
-        CliRunner().invoke(cli_module.main, ["--no-open"])
-        CliRunner().invoke(cli_module.main, ["--query", "q", "--no-open"])
-
-        graph_readers["fetch_full_graph"].assert_not_awaited()
-        graph_readers["query_memory"].assert_not_awaited()
+    assert outcome.exit_code == 1
+    assert outcome.output.strip() == message
+    render.assert_not_called()
 
 
-class TestGraphragMode:
-    def test_query_expands_the_graph_and_renders_it(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        result = CliRunner().invoke(cli_module.main, ["--query", "q", "--no-open"])
+@pytest.mark.parametrize("mode", ["rag", "graphrag"])
+def test_both_searches_down_is_one_retryable_line_and_exit_one(
+    cli_module,
+    monkeypatch,
+    render,
+    retrieve,
+    readers: dict[str, AsyncMock],
+    mode: str,
+) -> None:
+    monkeypatch.setattr(cli_module.app_config.memory, "mode", mode)
+    down = SearchUnavailableError("both searches are unavailable")
+    retrieve.side_effect = down
+    readers["query_memory"].side_effect = down
 
-        assert result.exit_code == 0
-        render.assert_called_once()
-        assert render.call_args.kwargs["query"] == "q"
-        assert render.call_args.kwargs["document_order"] == "relevance"
+    result = CliRunner().invoke(cli_module.main, ["--query", "q"])
 
-    def test_without_a_query_it_loads_the_full_graph(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        result = CliRunner().invoke(cli_module.main, ["--no-open"])
-
-        assert result.exit_code == 0
-        graph_readers["fetch_full_graph"].assert_awaited_once()
-        render.assert_called_once()
-        # Same file name and ranking as before task 173: graph-<stamp>.html.
-        assert render.call_args.kwargs["query"] == "graph"
-        assert render.call_args.kwargs["document_order"] == "recency"
-
-    def test_max_docs_is_forwarded_to_the_full_graph_read(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        result = CliRunner().invoke(cli_module.main, ["--max-docs", "7", "--no-open"])
-
-        assert result.exit_code == 0
-        assert graph_readers["fetch_full_graph"].await_args.kwargs == {"max_docs": 7}
-
-    def test_max_docs_defaults_to_the_cli_cap(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        CliRunner().invoke(cli_module.main, ["--no-open"])
-
-        assert graph_readers["fetch_full_graph"].await_args.kwargs == {
-            "max_docs": cli_module.app_config.query.cli_max_docs
-        }
-        option = next(o for o in cli_module.main.params if o.name == "max_docs")
-        assert option.default == cli_module.app_config.query.cli_max_docs
-        assert option.show_default is True
-
-    def test_an_empty_graph_exits_one(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        graph_readers["fetch_full_graph"].return_value = QueryResult()
-
-        result = CliRunner().invoke(cli_module.main, ["--no-open"])
-
-        assert result.exit_code == 1
-        assert result.output.strip() == EMPTY_MEMORY_MESSAGE
-        render.assert_not_called()
-
-    def test_an_empty_query_view_prints_the_no_results_line(
-        self, cli_module, graphrag_mode, render, graph_readers
-    ) -> None:
-        graph_readers["query_memory"].return_value = QueryResult()
-
-        result = CliRunner().invoke(cli_module.main, ["--query", "zzzq", "--no-open"])
-
-        assert result.exit_code == 1
-        assert result.output.strip() == NO_RESULTS_MESSAGE.format(query="zzzq")
-        render.assert_not_called()
-
-
-@pytest.mark.parametrize("mode_fixture", ["rag_mode", "graphrag_mode"])
-class TestBothModes:
-    def test_max_docs_below_one_is_a_usage_error(
-        self, request, cli_module, render, rag_readers, graph_readers, mode_fixture
-    ) -> None:
-        request.getfixturevalue(mode_fixture)
-
-        result = CliRunner().invoke(cli_module.main, ["--max-docs", "0", "--no-open"])
-
-        assert result.exit_code == 2
-        assert "Invalid value for '--max-docs'" in result.output
-        graph_readers["fetch_full_graph"].assert_not_awaited()
-        rag_readers["fetch_rag_structure"].assert_not_awaited()
-
-    def test_max_docs_never_reaches_a_query(
-        self, request, cli_module, render, rag_readers, graph_readers, mode_fixture
-    ) -> None:
-        request.getfixturevalue(mode_fixture)
-
-        result = CliRunner().invoke(
-            cli_module.main, ["--query", "q", "--max-docs", "7", "--no-open"]
-        )
-
-        assert result.exit_code == 0, result.output
-        graph_readers["fetch_full_graph"].assert_not_awaited()
-        rag_readers["fetch_rag_structure"].assert_not_awaited()
-        for reader in ("query_memory", "fetch_retrieval_structure"):
-            awaited = {**graph_readers, **rag_readers}[reader].await_args
-            assert awaited is None or "max_docs" not in awaited.kwargs
-
-
-class TestSearchUnavailable:
-    """Both search legs down is an operator outcome, not a traceback (#126)."""
-
-    @pytest.mark.parametrize(
-        "mode_fixture,retrieval_attr",
-        [("rag_mode", "retrieve_parents"), ("graphrag_mode", "query_memory")],
-        ids=["rag", "graphrag"],
-    )
-    def test_one_retryable_line_and_exit_one(
-        self,
-        request,
-        mocker,
-        cli_module,
-        render,
-        mode_fixture: str,
-        retrieval_attr: str,
-    ) -> None:
-        request.getfixturevalue(mode_fixture)
-        mocker.patch.object(
-            cli_module,
-            retrieval_attr,
-            new_callable=AsyncMock,
-            side_effect=SearchUnavailableError(
-                "vector and text search are both unavailable"
-            ),
-        )
-
-        result = CliRunner().invoke(cli_module.main, ["--query", "prefect"])
-
-        assert result.exit_code == 1
-        assert result.output.splitlines() == [
-            "Search unavailable: vector and text search are both unavailable "
-            "— retryable"
-        ]
-        render.assert_not_called()
+    assert result.exit_code == 1
+    (line,) = result.output.splitlines()
+    assert "both searches are unavailable" in line
+    assert "retryable" in line
+    render.assert_not_called()

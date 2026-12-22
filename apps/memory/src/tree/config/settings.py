@@ -1,5 +1,6 @@
 import os
 from typing import Literal
+from urllib.parse import quote_plus
 
 from pydantic import SecretStr, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,8 +25,10 @@ class MongoSettings(BaseSettings):
     @computed_field
     @property
     def mongo_uri(self) -> SecretStr:
-        username = self.mongo_initdb_root_username
-        password = self.mongo_initdb_root_password.get_secret_value()
+        """Connection string; credentials are written raw in ``.env``, escaped here."""
+
+        username = quote_plus(self.mongo_initdb_root_username)
+        password = quote_plus(self.mongo_initdb_root_password.get_secret_value())
         if self.mongo_scheme == "mongodb+srv":
             return SecretStr(
                 f"mongodb+srv://{username}:{password}@{self.mongo_host}"

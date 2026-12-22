@@ -5,24 +5,25 @@ below reach every module in this package — and imported DIRECTLY by
 ``tests/unit/scripts/test_modal_model_script.py``, because a conftest only
 serves its own directory tree and that module lives in a sibling one. Same
 mechanism as ``tests/prefect_doubles.py``, already imported by four modules.
-
-What lives here is what was byte-identical in two places, or differed only in
-which MODULE it patches (``tree.models.modal_embedding`` vs
-``tree.models.modal_llm``) — hence the two ``patch_*`` factories rather than
-two fixtures. The doubles that differ in SHAPE (the embeddings recorder vs the
-chat one, the two wire stubs) stay in their own modules: one class serving both
-wire contracts reads worse than the two it replaces.
 """
 
 from __future__ import annotations
 
-import asyncio
+import json
+from collections.abc import Callable
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
+from openai import AsyncOpenAI
+from pytest_mock import MockerFixture
 
+from tree.config.app_config import (
+    ModalEmbeddingModelConfig,
+    ModalLLMModelConfig,
+    app_config,
+)
 from tree.models import modal_router
 
 
@@ -133,50 +134,79 @@ def patch_server(
     )
 
 
-class SuspendingServer:
-    """The three coroutines of the warm body — counting, and yielding.
+EMBEDDING = ModalEmbeddingModelConfig(
+    repo_id="acme/embed",
+    native_dimensions=4,
+    matryoshka_dimensions=[2, 4],
+    query_prompt="Query: ",
+    document_prompt="Doc: ",
+)
+PLAIN_EMBEDDING = ModalEmbeddingModelConfig(
+    repo_id="acme/plain-embed", native_dimensions=3
+)
+LLM = ModalLLMModelConfig(repo_id="acme/llm")
+THINKING_LLM = ModalLLMModelConfig(
+    repo_id="acme/thinking-llm",
+    max_tokens=64,
+    chat_template_kwargs={"enable_thinking": False},
+)
 
-    An ``AsyncMock`` completes without ever suspending, so a ``gather`` over it
-    runs each coroutine to completion in turn and a check-then-act race cannot
-    even appear. The real ones hold a network round trip (the poll holds up to
-    600 s of them); these hold the smallest thing that reschedules,
-    ``asyncio.sleep(0)``.
+
+def install_catalog(mocker: MockerFixture) -> None:
+    """Replace the shipped **Modal catalog** with the four entries above."""
+
+    mocker.patch.object(
+        app_config.modal, "embedding_models", [EMBEDDING, PLAIN_EMBEDDING]
+    )
+    mocker.patch.object(app_config.modal, "llm_models", [LLM, THINKING_LLM])
+
+
+class WireStub:
+    """An OpenAI-compatible server the REAL ``AsyncOpenAI`` talks to.
+
+    Only the SDK's transport is replaced, so its timeout, its retry budget and
+    the body it builds are the production ones. ``failures`` are served one per
+    request before ``respond`` takes over: a status to fail with, or an
+    exception the transport raises.
     """
 
-    def __init__(self, url: str) -> None:
-        self._url = url
-        self.resolve_calls = 0
-        self.poll_calls = 0
-        self.models_calls = 0
-        self.poll_error: Exception | None = None
+    def __init__(self, respond: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
+        self.respond = respond
+        self.requests: list[httpx.Request] = []
+        self.failures: list[int | Exception] = []
+        self.clients: list[AsyncOpenAI] = []
 
-    async def resolve(self, entry: Any) -> str:
-        self.resolve_calls += 1
-        await asyncio.sleep(0)
-        return self._url
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.failures:
+            failure = self.failures.pop(0)
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx.Response(failure, json={"error": {"message": "nope"}})
+        return httpx.Response(200, json=self.respond(json.loads(request.content)))
 
-    async def poll(
-        self, url: str, headers: dict[str, str], *, deadline_s: float
-    ) -> float:
-        self.poll_calls += 1
-        await asyncio.sleep(0)
-        if self.poll_error is not None:
-            raise self.poll_error
-        return 1.5
+    def build(self, **kwargs: Any) -> AsyncOpenAI:
+        transport = httpx.MockTransport(self._handle)
+        client = AsyncOpenAI(
+            **kwargs, http_client=httpx.AsyncClient(transport=transport)
+        )
+        self.clients.append(client)
+        return client
 
-    async def served(self, url: str, bearer: str, default: str) -> str:
-        self.models_calls += 1
-        await asyncio.sleep(0)
-        return default
+    @property
+    def bodies(self) -> list[dict[str, Any]]:
+        """The JSON body of every request, as the server would parse it."""
+
+        return [json.loads(request.content) for request in self.requests]
 
 
-def patch_suspending_server(
-    mocker, module: ModuleType, *, url: str
-) -> SuspendingServer:
-    """Patch the warm body's three coroutines with suspending doubles."""
+def patch_wire(
+    mocker: MockerFixture,
+    module: ModuleType,
+    respond: Callable[[dict[str, Any]], dict[str, Any]],
+) -> WireStub:
+    """Point the ``AsyncOpenAI`` of ``module`` at an in-process server."""
 
-    helpers = SuspendingServer(url)
-    mocker.patch.object(module, "resolve_server_url", helpers.resolve)
-    mocker.patch.object(module, "poll_health", helpers.poll)
-    mocker.patch.object(module, "served_model_id", helpers.served)
-    return helpers
+    stub = WireStub(respond)
+    mocker.patch.object(module, "AsyncOpenAI", stub.build)
+    return stub

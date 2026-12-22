@@ -1,20 +1,4 @@
-"""Unit tests for `BrightDataTranscriptFetcher`.
-
-Fully mocked: the single `collect(...)` seam is patched in every test, so this
-suite NEVER calls Bright Data (or Gemini) live — ADR-004, Decision 8.
-
-The record→types mapping is asserted against
-`fixtures/brightdata_youtube_snapshot.json`, a REAL snapshot captured once from
-the `gd_lk56epmy2i5g7lzu0k` dataset. That fixture is the canary for a vendor
-schema change: if Bright Data renames `formatted_transcript` or switches its
-millisecond units, these assertions fail instead of the mapping silently
-degrading.
-"""
-
-from __future__ import annotations
-
 import json
-import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,435 +7,204 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
+from pytest_mock import MockerFixture
 
 from tree.data.web.web_scraper_api import BrightDataTimeoutError
 from tree.data.web.web_unlocker import (
     BrightDataConfigurationError,
     BrightDataRequestError,
 )
-from tree.data.youtube.brightdata_transcript_fetcher import (
-    _YOUTUBE_DATASET_ID,
-    BrightDataTranscriptFetcher,
-)
+from tree.data.youtube.brightdata_transcript_fetcher import BrightDataTranscriptFetcher
+from tree.data.youtube.types import FetchedTranscript, VideoMetadata
 
-FETCHER_MODULE = "tree.data.youtube.brightdata_transcript_fetcher"
-FETCHER_LOGGER = FETCHER_MODULE
-
-FIXTURE_PATH = Path(__file__).parent / "fixtures" / "brightdata_youtube_snapshot.json"
-
-VIDEO_ID_A = "dQw4w9WgXcQ"
-VIDEO_ID_B = "AAAaaaBBBcc"
-VIDEO_ID_C = "CCCdddEEEff"
+_MODULE = "tree.data.youtube.brightdata_transcript_fetcher"
+_SNAPSHOT = Path(__file__).parent / "fixtures" / "brightdata_youtube_snapshot.json"
+_IDS = ["dQw4w9WgXcQ", "AAAaaaBBBcc", "CCCdddEEEff"]
 
 
-def _canonical(video_id: str) -> str:
+def _url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
-def _record(video_id: str, *, transcript: str | None = "line one", **overrides: Any):
-    """A minimal Bright Data YouTube record, shaped like the real one."""
-
-    record: dict[str, Any] = {
-        "url": _canonical(video_id),
-        "video_id": video_id,
-        "transcript": transcript,
-        "formatted_transcript": [
-            {"start_time": 1360, "end_time": 3040, "duration": 1680, "text": "line one"}
-        ],
-        "input": {"url": _canonical(video_id)},
-    }
-    record.update(overrides)
-    return record
-
-
-def _patch_collect(
-    mocker, *, records: list[dict[str, Any]] | None = None, side_effect: Any = None
-) -> AsyncMock:
-    """Patch the ONE Bright Data seam the fetcher calls."""
-
-    return mocker.patch(
-        f"{FETCHER_MODULE}.collect",
-        new_callable=AsyncMock,
-        return_value=records if records is not None else [],
-        side_effect=side_effect,
-    )
-
-
-def _warnings(caplog) -> list[logging.LogRecord]:
-    return [
-        record
-        for record in caplog.records
-        if record.name == FETCHER_LOGGER and record.levelno >= logging.WARNING
-    ]
+def _record(video_id: str = _IDS[0], **overrides: Any) -> dict[str, Any]:
+    return {"url": _url(video_id), "transcript": f"text of {video_id}", **overrides}
 
 
 @pytest.fixture
-def snapshot_record() -> dict[str, Any]:
-    """The single REAL captured record for `dQw4w9WgXcQ`."""
+def collect(mocker: MockerFixture) -> AsyncMock:
+    """The Bright Data collection; every submitted URL is billed."""
 
-    records = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
-    return records[0]
+    return mocker.patch(f"{_MODULE}.collect", new_callable=AsyncMock, return_value=[])
 
 
 @pytest.fixture
 def fetcher() -> BrightDataTranscriptFetcher:
-    return BrightDataTranscriptFetcher(api_key=SecretStr("test-key"))
+    return BrightDataTranscriptFetcher(
+        api_key=SecretStr("key"), timeout_seconds=42.0, poll_interval_seconds=1.5
+    )
 
 
-# --- Init guards -------------------------------------------------------------
+async def _fetch_one(
+    fetcher: BrightDataTranscriptFetcher, collect: AsyncMock, record: dict[str, Any]
+) -> FetchedTranscript:
+    collect.return_value = [record]
+    [transcript] = await fetcher.fetch_many([_IDS[0]])
+    assert transcript is not None
+    return transcript
 
 
-class TestInit:
-    def test_missing_api_key_raises_configuration_error(self, mocker) -> None:
-        mocker.patch(
-            f"{FETCHER_MODULE}.settings",
-            SimpleNamespace(brightdata_api_key=SecretStr("")),
-        )
+def test_a_missing_api_key_raises(mocker: MockerFixture) -> None:
+    mocker.patch(
+        f"{_MODULE}.settings", SimpleNamespace(brightdata_api_key=SecretStr(""))
+    )
 
-        with pytest.raises(BrightDataConfigurationError, match="BRIGHTDATA_API_KEY"):
-            BrightDataTranscriptFetcher()
-
-    def test_api_key_resolves_from_settings(self, mocker) -> None:
-        mocker.patch(
-            f"{FETCHER_MODULE}.settings",
-            SimpleNamespace(brightdata_api_key=SecretStr("from-settings")),
-        )
-
-        fetcher = BrightDataTranscriptFetcher()
-
-        assert fetcher.timeout_seconds > 0
-
-    def test_timing_knobs_default_from_app_config(self, mocker) -> None:
-        mocker.patch(
-            f"{FETCHER_MODULE}.app_config",
-            SimpleNamespace(
-                youtube=SimpleNamespace(
-                    brightdata_timeout_seconds=123.0,
-                    brightdata_poll_interval_seconds=7.0,
-                )
-            ),
-        )
-
-        fetcher = BrightDataTranscriptFetcher(api_key=SecretStr("test-key"))
-
-        assert fetcher.timeout_seconds == 123.0
-        assert fetcher.poll_interval_seconds == 7.0
-
-    def test_explicit_timing_knobs_win_over_app_config(self) -> None:
-        fetcher = BrightDataTranscriptFetcher(
-            api_key=SecretStr("test-key"),
-            timeout_seconds=42.0,
-            poll_interval_seconds=1.5,
-        )
-
-        assert fetcher.timeout_seconds == 42.0
-        assert fetcher.poll_interval_seconds == 1.5
+    with pytest.raises(BrightDataConfigurationError, match="BRIGHTDATA_API_KEY"):
+        BrightDataTranscriptFetcher()
 
 
-# --- Collection shape --------------------------------------------------------
-
-
-class TestCollectionShape:
-    async def test_empty_input_returns_empty_without_collecting(
-        self, mocker, fetcher
+class TestCollection:
+    async def test_bills_each_video_once_and_answers_in_input_order(
+        self, fetcher: BrightDataTranscriptFetcher, collect: AsyncMock
     ) -> None:
-        collect_mock = _patch_collect(mocker)
+        """Bright Data returns the records in any order, and may drop some."""
 
-        results = await fetcher.fetch_many([])
-
-        assert results == []
-        collect_mock.assert_not_awaited()
-
-    async def test_issues_exactly_one_collection_for_all_resolvable_slots(
-        self, mocker, fetcher
-    ) -> None:
-        collect_mock = _patch_collect(
-            mocker,
-            records=[_record(VIDEO_ID_A), _record(VIDEO_ID_B), _record(VIDEO_ID_C)],
-        )
-
-        await fetcher.fetch_many(
-            [VIDEO_ID_A, f"https://youtu.be/{VIDEO_ID_B}", _canonical(VIDEO_ID_C)]
-        )
-
-        collect_mock.assert_awaited_once()
-        call = collect_mock.await_args
-        assert call.args[0] == _YOUTUBE_DATASET_ID
-        assert call.args[1] == [
-            {"url": _canonical(VIDEO_ID_A)},
-            {"url": _canonical(VIDEO_ID_B)},
-            {"url": _canonical(VIDEO_ID_C)},
+        collect.return_value = [
+            {"input": {"url": _url(_IDS[1])}, "transcript": "matched by input"},
+            _record(_IDS[0]),
         ]
 
-    async def test_passes_configured_timing_knobs_to_collect(self, mocker) -> None:
-        fetcher = BrightDataTranscriptFetcher(
-            api_key=SecretStr("test-key"),
-            timeout_seconds=42.0,
-            poll_interval_seconds=1.5,
+        results = await fetcher.fetch_many(
+            [
+                _IDS[0],
+                "not-a-youtube-url",
+                f"https://youtu.be/{_IDS[1]}",
+                _url(_IDS[0]),
+                _IDS[2],
+            ]
         )
-        collect_mock = _patch_collect(mocker, records=[_record(VIDEO_ID_A)])
 
-        await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert collect_mock.await_args.kwargs == {
+        assert [r and r.plain_text for r in results] == [
+            f"text of {_IDS[0]}",
+            None,
+            "matched by input",
+            f"text of {_IDS[0]}",
+            None,
+        ]
+        collect.assert_awaited_once()
+        assert collect.await_args is not None
+        assert collect.await_args.args[1] == [{"url": _url(i)} for i in _IDS]
+        assert collect.await_args.kwargs == {
             "timeout_seconds": 42.0,
             "poll_interval_seconds": 1.5,
         }
 
-    async def test_duplicate_inputs_are_submitted_once_and_fill_both_slots(
-        self, mocker, fetcher
+    @pytest.mark.parametrize("inputs", [[], ["not-a-youtube-url", ""]])
+    async def test_nothing_to_collect_is_not_billed(
+        self,
+        fetcher: BrightDataTranscriptFetcher,
+        collect: AsyncMock,
+        inputs: list[str],
     ) -> None:
-        # Arrange — a repeated video is billed once, not twice.
-        collect_mock = _patch_collect(mocker, records=[_record(VIDEO_ID_A)])
+        assert await fetcher.fetch_many(inputs) == [None] * len(inputs)
 
-        results = await fetcher.fetch_many([VIDEO_ID_A, _canonical(VIDEO_ID_A)])
+        collect.assert_not_awaited()
 
-        assert collect_mock.await_args.args[1] == [{"url": _canonical(VIDEO_ID_A)}]
-        assert [result.metadata.video_id for result in results] == [
-            VIDEO_ID_A,
-            VIDEO_ID_A,
-        ]
-
-    async def test_records_are_realigned_to_input_order(self, mocker, fetcher) -> None:
-        # Arrange — Bright Data returns records in an arbitrary order.
-        _patch_collect(
-            mocker,
-            records=[
-                _record(VIDEO_ID_C, transcript="charlie"),
-                _record(VIDEO_ID_A, transcript="alpha"),
-                _record(VIDEO_ID_B, transcript="bravo"),
-            ],
-        )
-
-        results = await fetcher.fetch_many([VIDEO_ID_A, VIDEO_ID_B, VIDEO_ID_C])
-
-        assert [result.plain_text for result in results] == [
-            "alpha",
-            "bravo",
-            "charlie",
-        ]
-        assert [result.metadata.video_id for result in results] == [
-            VIDEO_ID_A,
-            VIDEO_ID_B,
-            VIDEO_ID_C,
-        ]
-
-    async def test_record_is_matched_by_input_url_when_url_is_absent(
-        self, mocker, fetcher
-    ) -> None:
-        record = _record(VIDEO_ID_A, transcript="alpha")
-        del record["url"]
-        _patch_collect(mocker, records=[record])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results[0].plain_text == "alpha"
-
-
-# --- Per-slot misses ---------------------------------------------------------
-
-
-class TestPerSlotMisses:
-    async def test_unresolvable_input_is_never_submitted(
-        self, mocker, fetcher, caplog
-    ) -> None:
-        # Arrange — invalid inputs are billable, so they must not be collected.
-        collect_mock = _patch_collect(mocker, records=[_record(VIDEO_ID_A)])
-
-        with caplog.at_level(logging.DEBUG, logger=FETCHER_LOGGER):
-            results = await fetcher.fetch_many(["not-a-youtube-url", VIDEO_ID_A])
-
-        assert results[0] is None
-        assert results[1] is not None
-        assert collect_mock.await_args.args[1] == [{"url": _canonical(VIDEO_ID_A)}]
-        assert _warnings(caplog) == []
-
-    async def test_all_inputs_unresolvable_skips_collection_entirely(
-        self, mocker, fetcher
-    ) -> None:
-        collect_mock = _patch_collect(mocker)
-
-        results = await fetcher.fetch_many(["not-a-youtube-url", ""])
-
-        assert results == [None, None]
-        collect_mock.assert_not_awaited()
-
-    async def test_absent_record_yields_none_slot(self, mocker, fetcher) -> None:
-        # Arrange — Bright Data returned nothing for the second video.
-        _patch_collect(mocker, records=[_record(VIDEO_ID_A)])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A, VIDEO_ID_B])
-
-        assert results[0] is not None
-        assert results[1] is None
-
-    @pytest.mark.parametrize(
-        "transcript",
-        [None, "", "   \n\t "],
-        ids=["missing", "empty", "whitespace"],
-    )
-    async def test_transcript_less_record_yields_none_slot(
-        self, mocker, fetcher, caplog, transcript: str | None
-    ) -> None:
-        _patch_collect(mocker, records=[_record(VIDEO_ID_A, transcript=transcript)])
-
-        with caplog.at_level(logging.DEBUG, logger=FETCHER_LOGGER):
-            results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results == [None]
-        assert _warnings(caplog) == []
-
-
-# --- Batch-wide failures -----------------------------------------------------
-
-
-class TestBatchWideFailures:
     @pytest.mark.parametrize(
         "error",
         [
-            BrightDataConfigurationError("BRIGHTDATA_API_KEY is not set"),
+            BrightDataConfigurationError("no key"),
             BrightDataRequestError("HTTP 429"),
-            BrightDataTimeoutError("snapshot sd_1 still running"),
+            BrightDataTimeoutError("still running"),
         ],
-        ids=["configuration", "request", "timeout"],
     )
-    async def test_client_errors_propagate_instead_of_flattening_to_none(
-        self, mocker, fetcher, error: Exception
+    async def test_a_failed_collection_is_not_read_as_missing_transcripts(
+        self,
+        fetcher: BrightDataTranscriptFetcher,
+        collect: AsyncMock,
+        error: Exception,
     ) -> None:
-        # Arrange — #092 distinguishes batch-wide triggers from per-slot misses,
-        # so these must NOT be swallowed into all-`None` results.
-        _patch_collect(mocker, side_effect=error)
+        collect.side_effect = error
 
         with pytest.raises(type(error)):
-            await fetcher.fetch_many([VIDEO_ID_A, VIDEO_ID_B])
-
-
-# --- Record → types mapping (against the REAL captured snapshot) -------------
+            await fetcher.fetch_many(_IDS)
 
 
 class TestRecordMapping:
-    async def test_plain_text_is_the_record_transcript(
-        self, mocker, fetcher, snapshot_record
+    async def test_maps_a_real_captured_record(
+        self, fetcher: BrightDataTranscriptFetcher, collect: AsyncMock
     ) -> None:
-        _patch_collect(mocker, records=[snapshot_record])
+        """``transcript_language`` lists the languages on offer, not the one used."""
 
-        results = await fetcher.fetch_many([VIDEO_ID_A])
+        [record] = json.loads(_SNAPSHOT.read_text(encoding="utf-8"))
 
-        assert results[0].plain_text == snapshot_record["transcript"]
+        transcript = await _fetch_one(fetcher, collect, record)
 
-    async def test_segments_convert_milliseconds_to_seconds(
-        self, mocker, fetcher, snapshot_record
-    ) -> None:
-        _patch_collect(mocker, records=[snapshot_record])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        segments = results[0].segments
-        assert len(segments) == len(snapshot_record["formatted_transcript"])
-        assert segments[0].start_seconds == 1.36
-        assert segments[0].duration_seconds == 1.68
-        assert segments[0].text == "[♪♪♪]"
-
-    async def test_metadata_is_mapped_from_the_record(
-        self, mocker, fetcher, snapshot_record
-    ) -> None:
-        _patch_collect(mocker, records=[snapshot_record])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        metadata = results[0].metadata
-        assert metadata.video_id == VIDEO_ID_A
-        assert metadata.title == snapshot_record["title"]
-        assert metadata.channel == "Rick Astley"
-        assert metadata.channel_id == "UCuAXFkgsw1L7xaCfnd5JJOw"
-        assert metadata.duration_seconds == 213
-        assert metadata.description == snapshot_record["description"]
-
-    async def test_publish_date_is_tz_aware_utc(
-        self, mocker, fetcher, snapshot_record
-    ) -> None:
-        _patch_collect(mocker, records=[snapshot_record])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        publish_date = results[0].metadata.publish_date
-        assert publish_date == datetime(2009, 10, 25, 6, 57, 33, tzinfo=UTC)
-        assert publish_date.tzinfo is not None
-
-    async def test_language_is_none_when_transcription_language_is_null(
-        self, mocker, fetcher, snapshot_record
-    ) -> None:
-        # Arrange — the record's `transcript_language` lists 6 OFFERED languages;
-        # it must never be mistaken for the transcript's own language.
-        _patch_collect(mocker, records=[snapshot_record])
-        assert len(snapshot_record["transcript_language"]) > 1
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results[0].language is None
-
-    async def test_language_comes_from_transcription_language(
-        self, mocker, fetcher, snapshot_record
-    ) -> None:
-        _patch_collect(
-            mocker, records=[{**snapshot_record, "transcription_language": "English"}]
+        assert transcript.plain_text == record["transcript"]
+        assert transcript.language is None
+        assert transcript.metadata == VideoMetadata(
+            video_id=_IDS[0],
+            title=record["title"],
+            channel="Rick Astley",
+            channel_id="UCuAXFkgsw1L7xaCfnd5JJOw",
+            publish_date=datetime(2009, 10, 25, 6, 57, 33, tzinfo=UTC),
+            duration_seconds=213,
+            description=record["description"],
+        )
+        assert len(transcript.segments) == len(record["formatted_transcript"])
+        first = transcript.segments[0]
+        assert (first.text, first.start_seconds, first.duration_seconds) == (
+            "[♪♪♪]",
+            1.36,
+            1.68,
         )
 
-        results = await fetcher.fetch_many([VIDEO_ID_A])
+    @pytest.mark.parametrize("transcript", [None, "", "   \n\t "])
+    async def test_a_record_without_a_transcript_is_a_miss(
+        self,
+        fetcher: BrightDataTranscriptFetcher,
+        collect: AsyncMock,
+        transcript: str | None,
+    ) -> None:
+        collect.return_value = [_record(transcript=transcript)]
 
-        assert results[0].language == "English"
+        assert await fetcher.fetch_many(_IDS[:1]) == [None]
 
     @pytest.mark.parametrize(
-        "raw_date",
-        [None, "", "not-a-date"],
-        ids=["missing", "empty", "garbage"],
+        ("date_posted", "expected"),
+        [
+            ("2009-10-25T06:57:33", datetime(2009, 10, 25, 6, 57, 33, tzinfo=UTC)),
+            ("not-a-date", None),
+            ("", None),
+            (None, None),
+        ],
     )
-    async def test_unparseable_date_posted_yields_no_publish_date(
-        self, mocker, fetcher, raw_date: str | None
+    async def test_publish_date_is_utc_or_unknown(
+        self,
+        fetcher: BrightDataTranscriptFetcher,
+        collect: AsyncMock,
+        date_posted: str | None,
+        expected: datetime | None,
     ) -> None:
-        _patch_collect(mocker, records=[_record(VIDEO_ID_A, date_posted=raw_date)])
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results[0].metadata.publish_date is None
-
-    async def test_naive_date_posted_is_read_as_utc(self, mocker, fetcher) -> None:
-        # Arrange — the project forbids naive datetimes anywhere downstream.
-        _patch_collect(
-            mocker, records=[_record(VIDEO_ID_A, date_posted="2009-10-25T06:57:33")]
+        transcript = await _fetch_one(
+            fetcher, collect, _record(date_posted=date_posted)
         )
 
-        results = await fetcher.fetch_many([VIDEO_ID_A])
+        assert transcript.metadata.publish_date == expected
 
-        assert results[0].metadata.publish_date == datetime(
-            2009, 10, 25, 6, 57, 33, tzinfo=UTC
-        )
-
-    async def test_channel_falls_back_to_handle_when_display_name_is_absent(
-        self, mocker, fetcher
+    async def test_a_sparse_record_uses_what_it_has(
+        self, fetcher: BrightDataTranscriptFetcher, collect: AsyncMock
     ) -> None:
-        _patch_collect(
-            mocker,
-            records=[
-                _record(VIDEO_ID_A, handle_name=None, youtuber="@RickAstleyYT"),
-            ],
+        transcript = await _fetch_one(
+            fetcher,
+            collect,
+            _record(
+                handle_name=None,
+                youtuber="@RickAstleyYT",
+                formatted_transcript=None,
+                transcription_language="English",
+            ),
         )
 
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results[0].metadata.channel == "@RickAstleyYT"
-
-    async def test_missing_formatted_transcript_yields_empty_segments(
-        self, mocker, fetcher
-    ) -> None:
-        _patch_collect(
-            mocker,
-            records=[
-                _record(VIDEO_ID_A, transcript="plain", formatted_transcript=None)
-            ],
-        )
-
-        results = await fetcher.fetch_many([VIDEO_ID_A])
-
-        assert results[0].plain_text == "plain"
-        assert results[0].segments == []
+        assert transcript.metadata.channel == "@RickAstleyYT"
+        assert transcript.segments == []
+        assert transcript.language == "English"

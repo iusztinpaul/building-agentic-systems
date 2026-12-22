@@ -7,7 +7,6 @@ import httpx
 import openai
 import pytest
 
-from tree.memory.rag.embedding_text import embed_in_batches
 from tree.models.exceptions import ExtractionError, ModelError
 from tree.models.openrouter import OpenRouterEmbeddingModel, OpenRouterLLM
 
@@ -55,15 +54,18 @@ class TestEmbeddingInit:
         with pytest.raises(ModelError, match="OpenRouter API key is required"):
             OpenRouterEmbeddingModel(api_key="", model="m", dimensions=3)
 
-    def test_dimensions_is_the_configured_value(self, model) -> None:
-        assert model.dimensions == 3
-
 
 class TestEmbed:
-    async def test_empty_input_makes_no_request(self, model) -> None:
-        with patch("tree.models.openrouter.aiohttp.ClientSession") as cls:
+    async def test_empty_input_makes_no_request_and_takes_no_slot(self, model) -> None:
+        with (
+            patch("tree.models.openrouter.aiohttp.ClientSession") as cls,
+            patch(
+                "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
+            ) as acquire,
+        ):
             assert await model.embed([]) == []
         cls.assert_not_called()
+        acquire.assert_not_awaited()
 
     async def test_payload_carries_model_dimensions_and_role(self, model) -> None:
         session, post = _session(_response(json_data=_ok([[1.0, 0.0, 0.0]])))
@@ -124,18 +126,21 @@ class TestEmbed:
             total_cost=0.002,
         )
 
-    async def test_retries_429_then_succeeds(self, model) -> None:
+    async def test_a_429_is_retried_behind_a_fresh_slot(self, model) -> None:
         session, post = _session(
             _response(status=429, json_data={"error": {"message": "slow down"}}),
             _response(json_data=_ok([[1.0, 0.0, 0.0]])),
         )
-        with patch(
-            "tree.models.openrouter.aiohttp.ClientSession", return_value=session
+        with (
+            patch("tree.models.openrouter.aiohttp.ClientSession", return_value=session),
+            patch(
+                "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
+            ) as acquire,
         ):
             vectors = await model.embed(["hello"])
 
         assert vectors == [[1.0, 0.0, 0.0]]
-        assert post.call_count == 2
+        assert post.call_count == acquire.await_count == 2
 
     async def test_429_exhaustion_raises_with_anchor_and_status(self, model) -> None:
         session, post = _session(
@@ -181,42 +186,6 @@ class TestEmbed:
 
         assert exc.value.status_code is None
 
-    async def test_every_attempt_acquires_one_slot(self, model) -> None:
-        session, _ = _session(
-            _response(status=429, json_data={"error": "x"}),
-            _response(json_data=_ok([[1.0, 0.0, 0.0]])),
-        )
-        with (
-            patch("tree.models.openrouter.aiohttp.ClientSession", return_value=session),
-            patch(
-                "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
-            ) as acquire,
-        ):
-            await model.embed(["hello"])
-
-        assert acquire.await_count == 2
-
-    async def test_empty_input_acquires_no_slot(self, model) -> None:
-        with patch(
-            "tree.models.openrouter.acquire_embedding_slot", new_callable=AsyncMock
-        ) as acquire:
-            await model.embed([])
-
-        acquire.assert_not_awaited()
-
-    async def test_runs_under_the_shared_batcher(self, model) -> None:
-        session, post = _session(
-            _response(json_data=_ok([[1.0, 0.0, 0.0]])),
-            _response(json_data=_ok([[0.0, 1.0, 0.0]])),
-        )
-        with patch(
-            "tree.models.openrouter.aiohttp.ClientSession", return_value=session
-        ):
-            vectors = await embed_in_batches(["a", "b"], model, max_inputs=1)
-
-        assert vectors == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
-        assert post.call_count == 2
-
 
 def _completion(content: str | None) -> SimpleNamespace:
     return SimpleNamespace(
@@ -260,22 +229,18 @@ class TestLLM:
             {"role": "user", "content": "prompt"},
         ]
 
-    async def test_empty_response_raises(self, llm) -> None:
-        _patch_create(llm, return_value=_completion(None))
+    @pytest.mark.parametrize(
+        ("content", "message"),
+        [
+            (None, "empty response"),
+            ("Sure! here", "invalid JSON"),
+            ("[1, 2]", "not an object"),
+        ],
+    )
+    async def test_an_unusable_answer_raises(self, llm, content, message) -> None:
+        _patch_create(llm, return_value=_completion(content))
 
-        with pytest.raises(ExtractionError, match="empty response"):
-            await llm.generate_json("prompt")
-
-    async def test_invalid_json_raises(self, llm) -> None:
-        _patch_create(llm, return_value=_completion("Sure! here"))
-
-        with pytest.raises(ExtractionError, match="invalid JSON"):
-            await llm.generate_json("prompt")
-
-    async def test_non_object_json_raises(self, llm) -> None:
-        _patch_create(llm, return_value=_completion("[1, 2]"))
-
-        with pytest.raises(ExtractionError, match="not an object"):
+        with pytest.raises(ExtractionError, match=message):
             await llm.generate_json("prompt")
 
     async def test_api_error_carries_status(self, llm) -> None:

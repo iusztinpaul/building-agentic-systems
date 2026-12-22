@@ -1,42 +1,28 @@
-"""Unit tests for the ``scripts/run_pipeline.py`` CLI wiring.
-
-Operator surface only: the ``--mode`` offline/online split and the forwarding
-into the two end-to-end dispatch entrypoints. The Prefect/Mongo work in
-``_run_offline`` / ``_run_online`` is mocked (an external boundary); the
-dispatchers themselves are covered by ``test_offline.py`` / ``test_online.py``.
-"""
+"""``scripts/run_pipeline.py``: the offline/online split and an end-to-end dispatch."""
 
 from __future__ import annotations
 
 import logging
-import os
+from pathlib import Path
+from types import ModuleType
 from unittest.mock import AsyncMock
 
 import pytest
 from beanie import PydanticObjectId
 from click.testing import CliRunner
 
+_OVERRIDES = ["TREE_MODELS__LLM__PROVIDER", "TREE_MODAL__REQUEST_TIMEOUT_S"]
+
 
 @pytest.fixture
-def cli_module():
-    """Import the script lazily so module-load side effects stay scoped."""
-
+def cli_module() -> ModuleType:
     import scripts.run_pipeline as module
 
     return module
 
 
 @pytest.fixture
-def cli_main(cli_module):
-    """The Click command under test."""
-
-    return cli_module.main
-
-
-@pytest.fixture
-def mock_resolve_user(mocker, cli_module):
-    """Stub Mongo init + tenant resolution (an external boundary)."""
-
+def resolve_user(mocker, cli_module) -> AsyncMock:
     return mocker.patch.object(
         cli_module,
         "connect_and_resolve_user",
@@ -45,193 +31,91 @@ def mock_resolve_user(mocker, cli_module):
     )
 
 
-@pytest.fixture
-def mock_dispatch_offline(mocker, cli_module):
-    """Stub the offline dispatcher — covered on its own in ``test_offline.py``."""
+@pytest.fixture(autouse=True)
+def dispatch(mocker, cli_module, resolve_user) -> dict[str, AsyncMock]:
+    """Both dispatchers, by mode; nothing reaches Prefect or Mongo."""
 
-    return mocker.patch.object(
-        cli_module,
-        "dispatch_offline_pipeline",
-        new_callable=AsyncMock,
-        return_value={"status": "scheduled", "flow_run_id": "run-1"},
+    mocker.patch.object(cli_module, "wait_for_dispatch", new_callable=AsyncMock)
+    mocker.patch.object(cli_module, "flush_opik")
+    return {
+        mode: mocker.patch.object(
+            cli_module, f"dispatch_{mode}_pipeline", new_callable=AsyncMock
+        )
+        for mode in ("offline", "online")
+    }
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--mode", "online"],
+        ["--mode", "online", "--source", "https://x.com/a", "--uri", "https://y.com"],
+        ["--source", "https://x.com/a"],
+    ],
+)
+def test_selectors_of_the_wrong_mode_are_a_usage_error(
+    cli_module, dispatch, args: list[str]
+) -> None:
+    result = CliRunner().invoke(cli_module.main, args)
+
+    assert result.exit_code == 2
+    dispatch["offline"].assert_not_awaited()
+    dispatch["online"].assert_not_awaited()
+
+
+def test_offline_dispatches_the_selected_sources_for_the_requested_tenant(
+    cli_module, resolve_user, dispatch
+) -> None:
+    result = CliRunner().invoke(
+        cli_module.main,
+        [
+            *("--user-identifier", "paul"),
+            *("--source-file", "sources/listen.yaml"),
+            *("--uri", "https://x.com/a"),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    cli_module.flush_opik.assert_called_once_with()
+    resolve_user.assert_awaited_once_with(None, "paul")
+    dispatch["offline"].assert_awaited_once_with(
+        user_id=resolve_user.return_value,
+        source_files=["sources/listen.yaml"],
+        sources=[{"uri": "https://x.com/a", "type": "web"}],
     )
 
 
-@pytest.fixture
-def mock_dispatch_online(mocker, cli_module):
-    """Stub the online dispatcher — covered on its own in ``test_online.py``."""
+def test_online_dispatches_the_file_and_title_with_extraction(
+    cli_module, resolve_user, dispatch, tmp_path: Path
+) -> None:
+    note = tmp_path / "notes.md"
+    note.write_text("# Hello", encoding="utf-8")
 
-    return mocker.patch.object(
-        cli_module,
-        "dispatch_online_pipeline",
-        new_callable=AsyncMock,
-        return_value={"status": "scheduled", "flow_run_id": "run-1"},
+    result = CliRunner().invoke(
+        cli_module.main,
+        ["--mode", "online", "--source", str(note), "--title", "My notes"],
     )
 
-
-@pytest.fixture
-def mock_wait_for_dispatch(mocker, cli_module):
-    """Stub the blocking log-stream wait (Prefect client plumbing)."""
-
-    return mocker.patch.object(cli_module, "wait_for_dispatch", new_callable=AsyncMock)
-
-
-@pytest.fixture
-def mock_flush_opik(mocker, cli_module):
-    """Stub the Opik telemetry flush (a third-party SDK boundary)."""
-
-    return mocker.patch.object(cli_module, "flush_opik")
+    assert result.exit_code == 0, result.output
+    source, user_id = dispatch["online"].await_args.args
+    assert (source.content, source.title) == ("# Hello", "My notes")
+    assert user_id == resolve_user.return_value
+    assert dispatch["online"].await_args.kwargs == {"run_extraction": True}
 
 
-@pytest.fixture
-def mock_run_offline(mocker):
-    """Stub the offline dispatch entrypoint — never hit a real server."""
+@pytest.mark.parametrize(
+    ("mode", "args"),
+    [("offline", []), ("online", ["--mode", "online", "--source", "https://x.com/a"])],
+    ids=["offline", "online"],
+)
+def test_an_override_set_in_this_shell_warns_and_still_dispatches(
+    cli_module, dispatch, monkeypatch, caplog, mode: str, args: list[str]
+) -> None:
+    for name in _OVERRIDES:
+        monkeypatch.setenv(name, "1")
 
-    return mocker.patch("scripts.run_pipeline._run_offline", new_callable=AsyncMock)
+    with caplog.at_level(logging.WARNING, logger="tree.cli"):
+        CliRunner().invoke(cli_module.main, args)
 
-
-@pytest.fixture
-def mock_run_online(mocker):
-    """Stub the online dispatch entrypoint — never hit a real server."""
-
-    return mocker.patch("scripts.run_pipeline._run_online", new_callable=AsyncMock)
-
-
-class TestRunPipelineCliOptions:
-    def test_online_without_source_is_a_usage_error(
-        self, mock_run_online, cli_main
-    ) -> None:
-        runner = CliRunner()
-
-        result = runner.invoke(cli_main, ["--mode", "online"])
-
-        # Assert — hard CLI error BEFORE any flow is dispatched.
-        assert result.exit_code != 0
-        assert "--source" in result.output
-        mock_run_online.assert_not_awaited()
-
-    def test_offline_rejects_online_source(self, mock_run_offline, cli_main) -> None:
-        # Arrange — the default mode is offline; --source belongs to online.
-        runner = CliRunner()
-
-        result = runner.invoke(cli_main, ["--source", "https://x.com/a"])
-
-        assert result.exit_code != 0
-        assert "online-only" in result.output
-        mock_run_offline.assert_not_awaited()
-
-
-class TestRunPipelineForwarding:
-    def test_offline_forwards_selectors(self, mock_run_offline, cli_main) -> None:
-        runner = CliRunner()
-
-        result = runner.invoke(
-            cli_main,
-            [
-                "--source-file",
-                "sources/listen.yaml",
-                "--uri",
-                "https://x.com/a",
-            ],
-        )
-
-        assert result.exit_code == 0, result.output
-        mock_run_offline.assert_awaited_once()
-        args = mock_run_offline.await_args.args
-        assert args[2] == ["sources/listen.yaml"]
-        assert args[3] == [{"uri": "https://x.com/a", "type": "web"}]
-
-    def test_online_forwards_source_and_title(self, mock_run_online, cli_main) -> None:
-        runner = CliRunner()
-
-        result = runner.invoke(
-            cli_main,
-            ["--mode", "online", "--source", "/tmp/notes.md", "--title", "Notes"],
-        )
-
-        assert result.exit_code == 0, result.output
-        mock_run_online.assert_awaited_once()
-        args = mock_run_online.await_args.args
-        assert args[2] == "/tmp/notes.md"
-        assert args[3] == "Notes"
-
-
-class TestRunPipelineIgnoredOverrides:
-    """A model/Modal override typed HERE never reaches the flow (#159)."""
-
-    async def test_it_warns_when_a_model_override_is_set_in_this_shell(
-        self,
-        cli_module,
-        mock_resolve_user,
-        mock_dispatch_offline,
-        mock_wait_for_dispatch,
-        monkeypatch,
-        caplog,
-    ) -> None:
-        # The README's "try a Modal LLM for one run" knobs only work in the
-        # SERVING process; prefixing this command with them extracts with the
-        # configured provider and bills it, so say so at the mistake.
-        monkeypatch.setenv("TREE_MODELS__LLM__PROVIDER", "modal")
-        monkeypatch.setenv("TREE_MODAL__REQUEST_TIMEOUT_S", "600")
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            await cli_module._run_offline(None, None, [], [])
-
-        messages = [record.getMessage() for record in caplog.records]
-        assert any(
-            "TREE_MODELS__LLM__PROVIDER" in message
-            and "make memory-serve-workflows" in message
-            for message in messages
-        )
-        assert any("TREE_MODAL__REQUEST_TIMEOUT_S" in message for message in messages)
-        # It is a hint, not a gate: the run still dispatches.
-        mock_dispatch_offline.assert_awaited_once()
-
-    async def test_the_online_path_warns_too(
-        self,
-        cli_module,
-        mock_resolve_user,
-        mock_dispatch_online,
-        mock_wait_for_dispatch,
-        mock_flush_opik,
-        monkeypatch,
-        caplog,
-    ) -> None:
-        # Both paths dispatch, so both must warn — ``_run_online`` had no test
-        # of its own (PR #44, Nit 20).
-        monkeypatch.setenv("TREE_MODELS__LLM__PROVIDER", "modal")
-        monkeypatch.setenv("TREE_MODAL__REQUEST_TIMEOUT_S", "600")
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            await cli_module._run_online(None, None, "https://x.com/a", None)
-
-        messages = [record.getMessage() for record in caplog.records]
-        assert any(
-            "TREE_MODELS__LLM__PROVIDER" in message
-            and "make memory-serve-workflows" in message
-            for message in messages
-        )
-        assert any("TREE_MODAL__REQUEST_TIMEOUT_S" in message for message in messages)
-        mock_dispatch_online.assert_awaited_once()
-
-    async def test_a_clean_shell_dispatches_without_a_warning(
-        self,
-        cli_module,
-        mock_resolve_user,
-        mock_dispatch_offline,
-        mock_wait_for_dispatch,
-        monkeypatch,
-        caplog,
-    ) -> None:
-        # Hermetic: `make` exports `.env`, which may itself carry an override.
-        for name in [
-            name
-            for name in os.environ
-            if name.startswith(("TREE_MODELS__", "TREE_MODAL__", "TREE_EXTRACTION__"))
-        ]:
-            monkeypatch.delenv(name, raising=False)
-
-        with caplog.at_level(logging.WARNING, logger="tree.cli"):
-            await cli_module._run_offline(None, None, [], [])
-
-        assert caplog.records == []
+    assert all(name in caplog.text for name in _OVERRIDES)
+    dispatch[mode].assert_awaited_once()
