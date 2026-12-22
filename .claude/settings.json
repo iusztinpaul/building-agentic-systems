@@ -29,7 +29,7 @@
     ]
   },
   "enabledPlugins": {
-    "mongodb@claude-plugins-official": true,
-    "mongodb-atlas@claude-plugins-official": true
+    "mongodb@claude-plugins-official": false,
+    "mongodb-atlas@claude-plugins-official": false
   }
 }
