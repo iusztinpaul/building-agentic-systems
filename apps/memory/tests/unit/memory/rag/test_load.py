@@ -11,7 +11,6 @@ import pytest
 from beanie import PydanticObjectId
 from hypothesis import given
 from hypothesis import strategies as st
-from pymongo import UpdateOne
 from pymongo.errors import AutoReconnect
 from pytest_mock import MockerFixture
 
@@ -22,6 +21,7 @@ from tree.entities.memory import MEMORY_COLLECTION, from_stored_vector
 from tree.memory.rag.embedding import child_embedding_text
 from tree.memory.rag.load import (
     LOAD_RETRIES,
+    RagRowOp,
     batch_document_ops,
     build_rag_row_ops,
     child_row_id,
@@ -44,10 +44,13 @@ _METADATA = {
 
 
 def _ops(
-    *children_per_parent: int, child_vectors: dict[str, list[float]] | None = None
-) -> list[UpdateOne]:
+    *children_per_parent: int,
+    child_vectors: dict[str, list[float]] | None = None,
+    source_uri: str = _URI,
+    user_id: PydanticObjectId = _USER_ID,
+) -> list[RagRowOp]:
     return build_rag_row_ops(
-        user_id=_USER_ID,
+        user_id=user_id,
         document_id=_DOCUMENT_ID,
         parents=[
             ParentChunk(
@@ -61,7 +64,7 @@ def _ops(
             for i, count in enumerate(children_per_parent)
         ],
         child_vectors=child_vectors or {},
-        **_METADATA,
+        **{**_METADATA, "source_uri": source_uri},
     )
 
 
@@ -180,6 +183,58 @@ class TestStoredRows:
         assert row["created_at"] == created_at
         assert row["updated_at"] > created_at
         assert set(row["sources"]) == {earlier_source, PydanticObjectId(_DOCUMENT_ID)}
+
+
+class TestReloadingAShorterDocument:
+    async def test_only_the_chunks_it_no_longer_has_are_removed(
+        self, database: Any
+    ) -> None:
+        """A longer URI that starts like this one belongs to another document."""
+
+        neighbours = [f"{_URI}:p1", f"{_URI}/2"]
+        others = [
+            _ops(2, 2, source_uri=uri, user_id=user_id)
+            for uri, user_id in [
+                *((uri, _USER_ID) for uri in neighbours),
+                (_URI, PydanticObjectId()),
+            ]
+        ]
+        await load_rag_rows(database=database, documents_ops=others)
+        kept = set(await _rows(database))
+        await load_rag_rows(database=database, documents_ops=[_ops(3, 2)])
+
+        written = await load_rag_rows(database=database, documents_ops=[_ops(1)])
+
+        assert written == 3
+        assert set(await _rows(database)) - kept == {
+            document_row_id(_USER_ID, _URI),
+            parent_row_id(_USER_ID, _URI, 0),
+            child_row_id(_USER_ID, _URI, 0, 0),
+        }
+        assert kept < set(await _rows(database))
+
+    async def test_the_edges_of_a_removed_chunk_go_with_it(self, database: Any) -> None:
+        await load_rag_rows(database=database, documents_ops=[_ops(1, 1)])
+        document = document_row_id(_USER_ID, _URI)
+        first, second = (parent_row_id(_USER_ID, _URI, i) for i in range(2))
+        edges = [(first, document), (second, document), (first, second)]
+        await database[MEMORY_COLLECTION].insert_many(
+            {
+                "_id": f"{source}|part_of|{target}",
+                "user_id": _USER_ID,
+                "kind": "edge",
+                "source_node_id": source,
+                "target_node_id": target,
+            }
+            for source, target in edges
+        )
+
+        await load_rag_rows(database=database, documents_ops=[_ops(1)])
+
+        rows = await _rows(database)
+        assert [i for i, row in rows.items() if row["kind"] == "edge"] == [
+            f"{first}|part_of|{document}"
+        ]
 
 
 @given(

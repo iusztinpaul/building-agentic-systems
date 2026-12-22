@@ -76,6 +76,7 @@ async def _run_offline(
         sources=inline_sources or None,
     )
     await wait_for_dispatch(result)
+    flush_opik()
 
 
 async def _run_online(

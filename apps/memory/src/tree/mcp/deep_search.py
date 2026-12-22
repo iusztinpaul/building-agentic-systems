@@ -7,6 +7,7 @@ summaries first and selectively read full details.
 """
 
 import logging
+import hashlib
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,25 +41,20 @@ _MAX_SLUG_LEN = 120
 def slugify(text: str) -> str:
     """Convert an ``_id`` string to a filename-safe slug.
 
-    Long slugs are truncated and suffixed with a short hash for uniqueness.
+    Always suffixed with a short hash of ``text``: two ids may differ only in
+    characters a filename cannot hold, and their files must not overwrite each
+    other.
 
-    Examples:
-        >>> slugify("person:alice")
-        'person-alice'
+    Example:
         >>> slugify("person:alice|related_to|person:bob")
-        'person-alice--related_to--person-bob'
+        'person-alice--related_to--person-bob-e77e4884'
     """
 
     s = text.replace("|", "--").replace(":", "-").replace(" ", "_")
     s = re.sub(r"[^a-zA-Z0-9._\-]", "", s)
 
-    if len(s) > _MAX_SLUG_LEN:
-        import hashlib
-
-        suffix = hashlib.sha256(text.encode()).hexdigest()[:8]
-        s = s[: _MAX_SLUG_LEN - 9] + "-" + suffix
-
-    return s
+    suffix = hashlib.sha256(text.encode()).hexdigest()[:8]
+    return f"{s[: _MAX_SLUG_LEN - 9]}-{suffix}"
 
 
 def _truncate(text: str, max_len: int = _CONTEXT_MAX_LEN) -> str:

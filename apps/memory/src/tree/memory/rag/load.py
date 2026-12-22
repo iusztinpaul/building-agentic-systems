@@ -44,11 +44,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
 from beanie import PydanticObjectId
-from pymongo import UpdateOne
+from pymongo import DeleteMany, UpdateOne
 from pymongo.errors import AutoReconnect, NetworkTimeout
 
 from tree.entities.memory import (
@@ -61,6 +62,8 @@ from tree.memory.rag.embedding import child_embedding_text
 from tree.memory.rag.types import ParentChunk
 
 logger = logging.getLogger(__name__)
+
+type RagRowOp = UpdateOne | DeleteMany
 
 LOAD_BATCH_OPS = 500
 """Target ops per ``bulk_write`` (~3 MB at ~5.7 KB a child row). One write per
@@ -119,8 +122,9 @@ def build_rag_row_ops(
     date: str | None,
     parents: list[ParentChunk],
     child_vectors: dict[str, list[float]],
-) -> list[UpdateOne]:
-    """Build every upsert op for ONE split document, parents before children.
+) -> list[RagRowOp]:
+    """Build every op for ONE split document: its upserts, parents before
+    children, then the removal of the chunks it no longer has.
 
     ``child_vectors`` maps the **Contextual header** text (the key task ②
     embedded) to its vector; a child whose text is absent from the map is
@@ -134,7 +138,8 @@ def build_rag_row_ops(
 
     now = datetime.now(tz=UTC)
     doc_id = document_row_id(user_id, source_uri)
-    ops = [
+    chunk_ids: list[str] = []
+    ops: list[RagRowOp] = [
         _build_node_op(
             user_id=user_id,
             node_id=doc_id,
@@ -156,6 +161,7 @@ def build_rag_row_ops(
 
     for parent in parents:
         pid = parent_row_id(user_id, source_uri, parent.index)
+        chunk_ids.append(pid)
         ops.append(
             _build_node_op(
                 user_id=user_id,
@@ -183,12 +189,12 @@ def build_rag_row_ops(
                 heading_path=parent.heading_path,
                 content=child.content,
             )
+            cid = child_row_id(user_id, source_uri, parent.index, child.index)
+            chunk_ids.append(cid)
             ops.append(
                 _build_node_op(
                     user_id=user_id,
-                    node_id=child_row_id(
-                        user_id, source_uri, parent.index, child.index
-                    ),
+                    node_id=cid,
                     node_type="chunk",
                     subtype="child",
                     parent_id=pid,
@@ -207,7 +213,28 @@ def build_rag_row_ops(
                 )
             )
 
-    return ops
+    return ops + _stale_chunk_ops(user_id, source_uri, chunk_ids)
+
+
+def _stale_chunk_ops(
+    user_id: PydanticObjectId, source_uri: str, chunk_ids: list[str]
+) -> list[RagRowOp]:
+    """Delete the document's chunk rows outside ``chunk_ids``, and their edges.
+
+    Chunk ``_id``s are positional, so upserts alone leave the tail of a document
+    that now splits into fewer chunks searchable forever. The pattern spells out
+    the whole position suffix, so a document whose URI starts with this one keeps
+    its rows. In ``rag`` mode there are no edges and the last two match nothing.
+    """
+
+    prefix = re.escape(build_rag_row_id(user_id, "chunk", source_uri))
+    stale = {"$regex": rf"^{prefix}:p\d+(:c\d+)?$", "$nin": chunk_ids}
+    scope = {"user_id": user_id}
+    return [
+        DeleteMany({**scope, "kind": "node", "_id": stale}),
+        DeleteMany({**scope, "kind": "edge", "source_node_id": stale}),
+        DeleteMany({**scope, "kind": "edge", "target_node_id": stale}),
+    ]
 
 
 def _chunk_properties(
@@ -313,8 +340,8 @@ def _build_node_op(
 
 
 def batch_document_ops(
-    documents_ops: list[list[UpdateOne]], batch_ops: int = LOAD_BATCH_OPS
-) -> list[list[UpdateOne]]:
+    documents_ops: list[list[RagRowOp]], batch_ops: int = LOAD_BATCH_OPS
+) -> list[list[RagRowOp]]:
     """Pack per-document op lists into batches of about ``batch_ops`` ops.
 
     A document is NEVER split across batches: a document counts as ingested as
@@ -324,8 +351,8 @@ def batch_document_ops(
     gets a batch of its own.
     """
 
-    batches: list[list[UpdateOne]] = []
-    current: list[UpdateOne] = []
+    batches: list[list[RagRowOp]] = []
+    current: list[RagRowOp] = []
     for ops in documents_ops:
         if current and len(current) + len(ops) > batch_ops:
             batches.append(current)
@@ -336,10 +363,11 @@ def batch_document_ops(
     return batches
 
 
-async def _write_batch(collection: Any, ops: list[UpdateOne]) -> None:
+async def _write_batch(collection: Any, ops: list[RagRowOp]) -> None:
     """One ``bulk_write``, retried with backoff on a dropped connection.
 
-    Safe to retry: every op is an upsert on a deterministic ``_id``, so a batch
+    Safe to retry, and to apply in any order: every op is an upsert on a
+    deterministic ``_id`` or a delete that excludes the upserted ones, so a batch
     the server partly applied before the drop is rewritten, not duplicated.
     """
 
@@ -366,7 +394,7 @@ async def _write_batch(collection: Any, ops: list[UpdateOne]) -> None:
 async def load_rag_rows(
     *,
     database: Any,
-    documents_ops: list[list[UpdateOne]],
+    documents_ops: list[list[RagRowOp]],
     batch_ops: int = LOAD_BATCH_OPS,
 ) -> int:
     """Flush the RAG rows of a run in batches of WHOLE documents.
@@ -376,9 +404,8 @@ async def load_rag_rows(
     connection (:func:`_write_batch`); the batches run in sequence so a failure
     leaves every earlier batch written and every later document pending.
 
-    Returns the number of ops issued (== rows written, since every op is an
-    upsert on a distinct deterministic ``_id``). No ops skips the round-trip
-    entirely — ``bulk_write([])`` raises.
+    Returns the number of rows written (one per upsert, as each has a distinct
+    ``_id``). No ops skips the round-trip entirely — ``bulk_write([])`` raises.
     """
 
     batches = batch_document_ops(documents_ops, batch_ops)
@@ -386,7 +413,7 @@ async def load_rag_rows(
     written = 0
     for index, ops in enumerate(batches, start=1):
         await _write_batch(collection, ops)
-        written += len(ops)
+        written += sum(isinstance(op, UpdateOne) for op in ops)
         logger.info(
             "load_rag_rows: batch %d/%d written (%d rows so far)",
             index,

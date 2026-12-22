@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import pytest
+from beanie import PydanticObjectId
+from pydantic import ValidationError
 
-from tree.entities.extraction_audit import truncate_raw_row, truncate_raw_value
+from tree.entities.extraction_audit import (
+    ExtractionDroppedField,
+    ExtractionRejection,
+    truncate_raw_row,
+    truncate_raw_value,
+)
 
 
 @pytest.mark.parametrize("value", ["alice", 42, None, ["bad"], {"role": "cto"}])
@@ -31,3 +39,22 @@ def test_a_row_keeps_every_key_and_its_small_values() -> None:
     assert truncated["name"] == "alice"
     assert "truncated" in truncated["huge"]
     assert len(truncated["huge"]) < 10_000
+
+
+@pytest.mark.parametrize(
+    ("audit", "fields"),
+    [
+        (ExtractionRejection, {"rejection_reason": "unknown_type"}),
+        (
+            ExtractionDroppedField,
+            {"row_type": "person", "dropped_field": "x", "reason": "unknown_field"},
+        ),
+    ],
+)
+async def test_a_naive_timestamp_is_rejected(
+    audit: Any, fields: dict[str, str]
+) -> None:
+    with pytest.raises(ValidationError, match="timezone") as caught:
+        audit(user_id=PydanticObjectId(), timestamp=datetime(2026, 1, 1), **fields)
+
+    assert [error["loc"] for error in caught.value.errors()] == [("timestamp",)]

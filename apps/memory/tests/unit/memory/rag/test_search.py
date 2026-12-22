@@ -153,17 +153,19 @@ class TestSeedRows:
         ],
         ids=["user-id", "kind"],
     )
-    async def test_a_colliding_filter_cannot_widen_the_text_leg(
+    @pytest.mark.parametrize("other_leg", [_TEXT_STAGE, _VECTOR_STAGE])
+    async def test_a_colliding_filter_cannot_widen_either_leg(
         self,
         make_collection: MakeCollection,
         make_child_row: MakeRow,
         node_filter: dict[str, Any],
         row_user: PydanticObjectId,
         row_kind: str,
+        other_leg: str,
     ) -> None:
         row = {**make_child_row(row_user, content="alpha"), "kind": row_kind}
         collection = make_collection([row])
-        _break_leg(collection, _VECTOR_STAGE)
+        _break_leg(collection, other_leg)
 
         result = await _search(collection, "alpha", node_filter=node_filter)
 

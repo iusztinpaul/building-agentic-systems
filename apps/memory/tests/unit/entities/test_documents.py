@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
 from beanie import PydanticObjectId
 from hypothesis import given
 from hypothesis import strategies as st
+from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
 from tree.entities.documents import Document, SourceType, clean_source_uri
@@ -87,3 +89,13 @@ async def test_a_uri_is_stored_once_per_user_whatever_its_source_type() -> None:
             await _document(owner, SourceType.WEB).insert()
     finally:
         await Document.find({"source_uri": uri}).delete()
+
+
+async def test_a_naive_date_is_rejected() -> None:
+    with pytest.raises(ValidationError, match="timezone"):
+        Document(
+            source_type=SourceType.WEB,
+            source_uri="https://example.com",
+            user_id=PydanticObjectId(),
+            date=datetime(2026, 1, 1),
+        )

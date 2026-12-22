@@ -1,5 +1,8 @@
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 from pydantic import SecretStr
+from pymongo.uri_parser import parse_uri
 
 from tree.config.settings import MongoSettings, Settings
 
@@ -55,3 +58,24 @@ def test_each_scheme_builds_its_uri_and_a_target_without_credentials(
 
     assert mongo.mongo_uri.get_secret_value() == uri
     assert mongo.redacted_target() == redacted
+
+
+@given(
+    username=st.text(alphabet="ab@:/?#%+ é", min_size=1, max_size=8),
+    password=st.text(alphabet="ab@:/?#%+ é", min_size=1, max_size=8),
+)
+def test_any_credentials_reach_the_driver_unchanged(
+    username: str, password: str
+) -> None:
+    mongo = MongoSettings(
+        mongo_scheme="mongodb",
+        mongo_host="localhost",
+        mongo_port=27017,
+        mongo_initdb_root_username=username,
+        mongo_initdb_root_password=SecretStr(password),
+    )
+
+    parsed = parse_uri(mongo.mongo_uri.get_secret_value())
+
+    assert (parsed["username"], parsed["password"]) == (username, password)
+    assert parsed["nodelist"] == [("localhost", 27017)]

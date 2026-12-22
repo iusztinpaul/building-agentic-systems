@@ -78,6 +78,11 @@ def _prefect_http_error(status_code: int) -> PrefectHTTPStatusError:
         (graph_tools.search_memory, {"query": "\n\t "}, "invalid_input"),
         (graph_tools.query_memory, {"query": "\n\t "}, "invalid_input"),
         (graph_tools.deep_search_memory, {"query": "\n\t "}, "invalid_input"),
+        (
+            graph_tools.visualize_memory_structure,
+            {"query": "prefect", "top_k": 0},
+            "invalid_input",
+        ),
     ],
     ids=[
         "ingest_url:scheme",
@@ -88,6 +93,7 @@ def _prefect_http_error(status_code: int) -> PrefectHTTPStatusError:
         "graphrag:search_memory:blank",
         "query_memory:blank",
         "deep_search_memory:blank",
+        "graphrag:visualize_memory_structure:top-k",
     ],
 )
 async def test_bad_input_is_not_retryable(
@@ -252,6 +258,16 @@ _FIRST_AWAIT = {
         tools.visualize_memory_structure,
         {"query": "prefect"},
         "tree.mcp.tools.retrieve_parents",
+    ),
+    "visualize_memory_embeddings": (
+        tools.visualize_memory_embeddings,
+        {},
+        "tree.mcp.tools.load_embedding_map",
+    ),
+    "graphrag:visualize_memory_structure:blank-query": (
+        graph_tools.visualize_memory_structure,
+        {"query": " \n"},
+        "tree.mcp.graph_tools.fetch_full_graph",
     ),
     "ingest_url": (
         tools.ingest_url,

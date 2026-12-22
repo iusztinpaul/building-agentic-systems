@@ -30,6 +30,8 @@ class _StubLLM(BaseLLM):
         ({"is_contradiction": True, "confidence": 0.92}, (True, 0.92)),
         ({"is_contradiction": False, "confidence": 0.10}, (False, 0.10)),
         ('{"is_contradiction": true, "confidence": 0.5}', (True, 0.5)),
+        ({"is_contradiction": "false", "confidence": 0.9}, (False, 0.9)),
+        ({"is_contradiction": "True", "confidence": 0.9}, (True, 0.9)),
         ({"is_contradiction": True, "confidence": 1.5}, (True, 1.0)),
         ({"is_contradiction": True, "confidence": -0.5}, (True, 0.0)),
         ({"is_contradiction": True, "confidence": "high"}, (True, 0.0)),

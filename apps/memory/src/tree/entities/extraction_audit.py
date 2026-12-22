@@ -25,12 +25,11 @@ retention policy attached today.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 from beanie import Document as BeanieDocument
 from beanie import PydanticObjectId
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 from pymongo import IndexModel
 
 from tree.entities.memory import ExtractorInfo
@@ -92,7 +91,7 @@ class ExtractionRejection(BeanieDocument):
         default=None,
         description="ID of the parent document, when known.",
     )
-    timestamp: datetime = Field(
+    timestamp: AwareDatetime = Field(
         description="UTC wall-time the rejection was recorded.",
     )
     rejected_at_stage: str = Field(
@@ -149,7 +148,7 @@ class ExtractionDroppedField(BeanieDocument):
         default=None,
         description="ID of the parent document, when known.",
     )
-    timestamp: datetime = Field(
+    timestamp: AwareDatetime = Field(
         description="UTC wall-time the drop was recorded.",
     )
     row_type: str = Field(

@@ -300,14 +300,17 @@ def test_truncated_text_fits_and_short_text_is_unchanged(
         assert result.endswith("...")
 
 
-def test_a_label_cannot_close_the_inline_script() -> None:
-    row = _node(_ALICE, "person", properties={"canonical_name": "</script>evil"})
+@pytest.mark.parametrize("label", ["</script>evil", "<!--<script>evil"])
+def test_a_label_cannot_change_the_page_around_it(label: str) -> None:
+    row = _node(_ALICE, "person", properties={"canonical_name": label})
     payload = to_graph_payload(QueryResult(nodes=[row], edges=[]))
 
     html = render_graph_html(payload)
 
-    assert "</script>evil" not in html
-    assert "<\\/script>evil" in html
+    assert label not in html
+    data = html.split("const DATA = ", 1)[1].split(";\n", 1)[0]
+    assert "<" not in data
+    assert json.loads(data) == payload
 
 
 def test_the_written_file_is_the_rendered_page(tmp_path: Path) -> None:

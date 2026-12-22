@@ -6,7 +6,12 @@ from google import genai
 from google.genai.types import GenerateContentConfig
 
 from tree.config.app_config import app_config
-from tree.models.base import BaseLLM, BaseEmbeddingModel, EmbeddingRole
+from tree.models.base import (
+    BaseEmbeddingModel,
+    BaseLLM,
+    EmbeddingRole,
+    vectors_in_input_order,
+)
 from tree.models.exceptions import ExtractionError
 from tree.observability import track_genai_client
 
@@ -127,4 +132,8 @@ class GeminiEmbeddingModel(BaseEmbeddingModel):
         except Exception as exc:
             raise ExtractionError(f"Gemini embedding call failed: {exc}") from exc
 
-        return [e.values or [] for e in response.embeddings]
+        return vectors_in_input_order(
+            [(i, e.values or []) for i, e in enumerate(response.embeddings or [])],
+            len(texts),
+            provider="Gemini embeddings API",
+        )

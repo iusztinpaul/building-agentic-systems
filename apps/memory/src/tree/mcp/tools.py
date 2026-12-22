@@ -608,7 +608,10 @@ async def visualize_memory_embeddings(
     if query:
         return await _visualize_query_embeddings(ctx, query, top_k, user_id=user_id)
 
-    embedding_map = await load_embedding_map(lc["client"], lc["database"], user_id)
+    try:
+        embedding_map = await load_embedding_map(lc["client"], lc["database"], user_id)
+    except Exception as exc:  # noqa: BLE001
+        return _retrieval_error("visualize_memory_embeddings", exc)
     # Never an empty canvas (ADR-007 §8): no embedded chunk → say so; nothing
     # placed yet (no clustering run) → the missing-2D warning IS the answer. A
     # plain ``str`` either way — there is no payload to deliver.

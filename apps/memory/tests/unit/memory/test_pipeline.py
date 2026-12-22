@@ -19,6 +19,7 @@ from beanie import PydanticObjectId
 from hypothesis import given
 from hypothesis import strategies as st
 from prefect import Task
+from prefect.serializers import JSONSerializer
 from pytest_mock import MockerFixture
 
 from tests.unit.conftest import TEST_DATABASE
@@ -445,6 +446,31 @@ class TestWorkerReruns:
 
         old, new = (call.kwargs["llm_identity"] for call in extract.await_args_list)
         assert old != new
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "clean_and_chunk",
+            "embed_children",
+            "llm_extract_entities",
+            "embed_entities",
+        ],
+    )
+    async def test_every_cached_input_has_a_json_form(
+        self, mocker: MockerFixture, worker: _Worker, name: str
+    ) -> None:
+        """Without one Prefect hashes a pickle, whose bytes differ per process."""
+
+        cached = mocker.patch.object(
+            pipeline,
+            f"{name}_task",
+            new=AsyncMock(side_effect=getattr(pipeline, f"_{name}")),
+        )
+
+        await worker.run("graphrag")
+
+        call = cached.await_args
+        assert JSONSerializer().dumps((call.args, call.kwargs))
 
     @pytest.mark.parametrize(
         ("cached_task", "changed_input"),

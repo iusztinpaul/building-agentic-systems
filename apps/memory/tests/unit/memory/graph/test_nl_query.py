@@ -131,6 +131,27 @@ def test_writes_and_sub_pipelines_are_rejected(stage: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
+    "stage",
+    [
+        {"$match": {"$where": "sleep(1000)"}},
+        {"$match": {"$or": [{"kind": "node"}, {"$where": "true"}]}},
+        {"$match": {"$expr": {"$function": {"body": "f", "args": [], "lang": "js"}}}},
+        {"$project": {"x": {"$function": {"body": "f", "args": [], "lang": "js"}}}},
+        {"$group": {"_id": None, "x": {"$accumulator": {"lang": "js"}}}},
+        {
+            "$graphLookup": {
+                "from": MEMORY_COLLECTION,
+                "restrictSearchWithMatch": {"$where": "true"},
+            }
+        },
+    ],
+)
+def test_server_side_javascript_is_rejected_at_any_depth(stage: dict[str, Any]) -> None:
+    with pytest.raises(PipelineValidationError, match="not allowed"):
+        validate_pipeline([_MATCH, stage], _USER_ID)
+
+
+@pytest.mark.parametrize(
     "pipeline",
     [
         [],

@@ -65,6 +65,8 @@ _ALLOWED_STAGES = frozenset(
     }
 )
 
+_JAVASCRIPT_OPERATORS = frozenset({"$where", "$function", "$accumulator"})
+
 
 # ---------------------------------------------------------------------------
 # System prompt builder
@@ -248,6 +250,8 @@ def validate_pipeline(
     if not pipeline:
         raise PipelineValidationError("Pipeline is empty")
 
+    _reject_javascript(pipeline)
+
     has_limit = False
     for idx, stage in enumerate(pipeline):
         stage_keys = list(stage.keys())
@@ -291,6 +295,23 @@ def validate_pipeline(
     safe_pipeline.append({"$project": {"embedding": 0}})
 
     return safe_pipeline
+
+
+def _reject_javascript(value: Any) -> None:
+    """Refuse operators that run JavaScript on the server, at any depth.
+
+    They nest inside allowed stages (``$match``, ``$project``, ``$group``), where
+    the stage allow-list cannot see them.
+    """
+
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            if key in _JAVASCRIPT_OPERATORS:
+                raise PipelineValidationError(f"Operator '{key}' is not allowed.")
+            _reject_javascript(nested)
+    elif isinstance(value, list):
+        for nested in value:
+            _reject_javascript(nested)
 
 
 def _inject_user_id(

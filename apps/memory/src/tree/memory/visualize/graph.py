@@ -390,11 +390,12 @@ def render_graph_html(payload: dict[str, Any]) -> str:
     :func:`_render_graph_file` (the CLI and the local stdio server write it to
     disk) and the MCP **Graph download** (which stores its gzip as a **Graph
     file**).
+
+    Every ``<`` in the data is escaped, so a label holding ``</script>`` or
+    ``<!--<script>`` cannot change how the page around it is parsed.
     """
 
-    # Guard against ``</script>`` (or ``</`` generally) appearing inside a
-    # label and prematurely closing the inline <script> block.
-    data_json = json.dumps(payload).replace("</", "<\\/")
+    data_json = json.dumps(payload).replace("<", "\\u003c")
     return _FILE_HTML_BASE.replace("__DATA__", data_json)
 
 

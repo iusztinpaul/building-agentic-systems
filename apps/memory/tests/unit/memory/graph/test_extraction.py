@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from bson import BSON
 
 from tree.entities.memory import EdgeType, NodeType
 from tree.memory.graph.extraction import (
@@ -176,3 +177,29 @@ def test_merge_keeps_the_output_of_both_chunks() -> None:
         raw_rejections=[*first.raw_rejections, *second.raw_rejections],
     )
     assert len(merged.raw_rejections) == 2
+
+
+async def test_characters_mongodb_cannot_store_are_removed_at_any_depth() -> None:
+    llm = FakeLLM(
+        responses=[
+            {
+                "nodes": [
+                    {
+                        "name": "ali\ud800ce",
+                        "type": "person",
+                        "properties": {"aliases": ["al\udfff", "b\x00ob"], "age": 3},
+                    }
+                ],
+                "edges": [{"type": "nope\ud800"}],
+            }
+        ]
+    )
+
+    result = await extract_entities(llm, "text", chunk_id="chunk-42")
+
+    (node,) = result.nodes
+    assert (node.name, node.properties) == (
+        "alice",
+        {"aliases": ["al", "bob"], "age": 3},
+    )
+    BSON.encode(result.model_dump(mode="json"))

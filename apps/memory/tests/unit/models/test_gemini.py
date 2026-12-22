@@ -89,6 +89,12 @@ class TestGeminiEmbeddingModel:
             "config": {"output_dimensionality": 256},
         }
 
+    async def test_a_missing_embedding_is_an_error_not_a_shifted_row(
+        self, models_api: MagicMock
+    ) -> None:
+        with pytest.raises(ExtractionError):
+            await self._embed(models_api, [[0.1]], ["hello", "world"])
+
     async def test_an_embedding_without_values_is_an_empty_row(
         self, models_api: MagicMock
     ) -> None:

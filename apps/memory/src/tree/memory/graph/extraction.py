@@ -32,6 +32,7 @@ from tree.entities.ontology import (
     RELATION_SEMANTICS,
     get_ontology_schema,
 )
+from tree.memory.rag.cleaning import strip_invalid_chars
 from tree.memory.rag.load import child_chunk_name, parent_chunk_name
 from tree.memory.rag.types import ParentChunk
 from tree.memory.graph.types import (
@@ -189,6 +190,24 @@ _LEGACY_NODE_TYPE_REWRITES: dict[str, tuple[NodeType, str]] = {
 }
 
 
+def _strip_invalid(value: Any) -> Any:
+    """``value`` without control characters and lone surrogates, at any depth.
+
+    An LLM can emit either as a JSON escape, and MongoDB refuses to store a lone
+    surrogate.
+    """
+
+    if isinstance(value, str):
+        return strip_invalid_chars(value)
+    if isinstance(value, dict):
+        return {
+            _strip_invalid(key): _strip_invalid(item) for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_strip_invalid(item) for item in value]
+    return value
+
+
 def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
     """Validate and filter the raw LLM output against the ontology.
 
@@ -202,6 +221,7 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
     rather than lost to ``logger.warning``.
     """
 
+    raw = _strip_invalid(raw)
     nodes: list[ExtractedNode] = []
     raw_rejections: list[RawRejection] = []
     for n in raw.get("nodes", []):

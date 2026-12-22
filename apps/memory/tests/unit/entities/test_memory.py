@@ -196,9 +196,11 @@ def _accepted_pairs(edge_type: str, **overrides: Any) -> set[tuple[str, str]]:
     return accepted
 
 
-@pytest.mark.parametrize("field", ["valid_from", "valid_until"])
-async def test_a_naive_validity_date_is_rejected(field: str) -> None:
-    with pytest.raises(ValidationError, match="timezone-aware"):
+@pytest.mark.parametrize(
+    "field", ["valid_from", "valid_until", "created_at", "updated_at", "merged_at"]
+)
+async def test_a_naive_date_is_rejected(field: str) -> None:
+    with pytest.raises(ValidationError, match="timezone"):
         _node(**{field: datetime(2026, 1, 1)})
 
 

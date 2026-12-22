@@ -70,7 +70,10 @@ class TestOnlineIngest:
             ("https://www.youtube.com/watch?v=eYaWxljC4sA", "youtube"),
             ("https://m.youtube.com/watch?v=eYaWxljC4sA", "youtube"),
             ("https://youtu.be/eYaWxljC4sA", "youtube"),
+            ("https://youtube.com:443/watch?v=eYaWxljC4sA", "youtube"),
             ("https://web-only.blog/other", "web"),
+            ("https://notsubstack.com/p/article", "web"),
+            ("https://youtube.com.example.org/watch?v=eYaWxljC4sA", "web"),
             ("https://github.com/anthropics/claude-code", "web"),
         ],
     )
@@ -150,6 +153,10 @@ class TestSourceUriFor:
                 UrlSource(uri="https://example.com/post?utm_source=x#top"),
                 "https://example.com/post",
             ),
+            (
+                UrlSource(uri="https://notyoutube.com/watch?v=abc123XYZ_-"),
+                "https://notyoutube.com/watch?v=abc123XYZ_-",
+            ),
             (FileSource(path="/tmp/a.md", content="body"), "file:///tmp/a.md"),
             (
                 ConversationSource(text="hi", session_uri="claude-session://abc"),
@@ -161,6 +168,7 @@ class TestSourceUriFor:
             "youtube-mobile",
             "youtube-without-video-id",
             "web-tracked-link",
+            "youtube-lookalike",
             "file",
             "conversation-session",
         ],

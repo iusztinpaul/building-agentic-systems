@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from tree.memory.rag.cleaning import (
@@ -35,6 +35,8 @@ _lines = st.one_of(
             "#Heading",
             "## Heading",
             "Subscribe",
+            "sign  in",
+            "Copyright  ACME 2026!!",
             "Thanks for reading!",
             "  Menu  ",
             "- item",
@@ -131,6 +133,8 @@ class TestCollapseWhitespace:
 
 class TestCleanText:
     @given(raw=_raw_documents)
+    @example(raw="text\n" + "# Copyright ACME 2026!!\n=====\n\n" * 3)
+    @example(raw="=\u2028```\n =\n==")
     @settings(max_examples=300)
     def test_is_idempotent(self, raw: str) -> None:
         once = clean_text(raw)

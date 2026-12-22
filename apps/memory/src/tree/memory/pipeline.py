@@ -575,7 +575,7 @@ load_rag_rows_task = task(
 
 async def _llm_extract_entities(
     chunked: ChunkedDocument,
-    user_id: PydanticObjectId,
+    user_id: str,
     llm: BaseLLM | None = None,
     *,
     llm_identity: str,
@@ -587,7 +587,9 @@ async def _llm_extract_entities(
     ~8x fewer, larger calls than the pre-ADR-006 512-token window, and each call
     sees a whole section instead of a sentence fragment. Each emission is
     stamped with the parent ROW ``_id`` as its ``chunk_id`` provenance — needs
-    ``user_id`` because that id is tenant-scoped.
+    ``user_id`` because that id is tenant-scoped. It is a ``str`` because an
+    ObjectId has no JSON form: Prefect would hash a pickle of the inputs instead,
+    which differs per process, and a rerun would pay for the same LLM calls again.
 
     ``llm`` is optional so a caller that already holds a handle can inject it.
     When omitted the flow uses the default ``get_llm()`` factory.
@@ -628,7 +630,9 @@ async def _llm_extract_entities(
                 return await extract_entities(
                     llm,
                     parent.content,
-                    chunk_id=parent_row_id(user_id, chunked.source_uri, parent.index),
+                    chunk_id=parent_row_id(
+                        PydanticObjectId(user_id), chunked.source_uri, parent.index
+                    ),
                 )
 
         per_parent = await asyncio.gather(*[_one(parent) for parent in chunked.parents])
@@ -2119,7 +2123,7 @@ async def _run_extraction_worker_body(
         raws.append(
             await llm_extract_entities_task(
                 chunked,
-                user_id,
+                str(user_id),
                 llm_identity=extraction_llm_identity,
                 opik_trace_headers=headers,
             )

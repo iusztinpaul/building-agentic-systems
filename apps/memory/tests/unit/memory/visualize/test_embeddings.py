@@ -218,4 +218,4 @@ def test_a_label_cannot_close_the_inline_script_of_the_written_file(
     html = path.read_text(encoding="utf-8")
     assert path == out
     assert "</script>evil" not in html
-    assert "<\\/script>evil" in html
+    assert "\\u003c/script>evil" in html

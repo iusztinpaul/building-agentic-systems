@@ -65,8 +65,11 @@ def test_extract_references_keeps_unique_web_links_in_order() -> None:
 
 
 class TestParseDate:
-    def test_reads_the_feed_s_publication_date(self) -> None:
-        parsed = parse_date({"published": "Tue, 24 Feb 2026 12:02:13 GMT"})
+    @pytest.mark.parametrize("zone", ["GMT", "+0000", "-0000"])
+    def test_reads_the_feed_s_publication_date(self, zone: str) -> None:
+        """``-0000`` is UTC too, but the standard parser returns it naive."""
+
+        parsed = parse_date({"published": f"Tue, 24 Feb 2026 12:02:13 {zone}"})
 
         assert parsed == datetime(2026, 2, 24, 12, 2, 13, tzinfo=UTC)
 

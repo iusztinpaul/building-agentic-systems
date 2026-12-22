@@ -328,10 +328,26 @@ def test_slug_is_short_stable_kebab_case(text: str, max_len: int) -> None:
 
     assert len(slug) <= max_len
     assert slugify(slug, max_len=max_len) == slug
-    assert slug == "" or all(
-        word and word.isascii() and word.isalnum() and word == word.lower()
-        for word in slug.split("-")
-    )
+    assert slug == "" or all(word and "_" not in word for word in slug.split("-"))
+    slug.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("любит dark mode", "ненавидит dark mode"),
+        ("喜欢深色模式", "喜欢浅色模式"),
+        ("か", "が"),
+        ("की", "कु"),
+        ("loves 🍎", "loves 🍊"),
+    ],
+)
+def test_statements_that_differ_outside_ascii_get_different_slugs(
+    one: str, other: str
+) -> None:
+    """The slug is the row's ``_id``, so equal slugs overwrite each other."""
+
+    assert slugify(one) != slugify(other)
 
 
 @pytest.mark.parametrize(
@@ -339,6 +355,9 @@ def test_slug_is_short_stable_kebab_case(text: str, max_len: int) -> None:
     [
         ("Prefers DARK   Mode, for editors!", 80, "prefers-dark-mode-for-editors"),
         ("--I love café--", 80, "i-love-cafe"),
+        ("don’t use em—dashes", 80, "dont-use-emdashes"),
+        ("Любит DARK mode", 80, "любит-dark-mode"),
+        ("lone \ud800 surrogate", 80, "lone-surrogate"),
         ("prefers extremely long words", 20, "prefers-extremely"),
     ],
 )

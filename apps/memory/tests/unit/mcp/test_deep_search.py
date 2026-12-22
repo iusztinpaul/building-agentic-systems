@@ -62,3 +62,14 @@ def test_internal_fields_reach_no_file(memory_dir: Path) -> None:
     assert len(written) == 3
     for field in _INTERNAL_FIELDS:
         assert all(field not in text for text in written), field
+
+
+def test_rows_whose_ids_look_alike_get_their_own_files() -> None:
+    ids = ["person:a b", "person:a_b", "person:a?b", "person:ab", "person:Ab"]
+    result = QueryResult(nodes=[_node(row_id) for row_id in ids], edges=[])
+
+    directory, index_yaml = write_deep_search_results("q", result, "s1")
+
+    files = [entry["file"] for entry in yaml.safe_load(index_yaml)["results"]]
+    assert len({file.lower() for file in files}) == len(ids)
+    assert all((directory / file).is_file() for file in files)

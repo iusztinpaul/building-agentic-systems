@@ -76,6 +76,7 @@ def test_offline_dispatches_the_selected_sources_for_the_requested_tenant(
     )
 
     assert result.exit_code == 0, result.output
+    cli_module.flush_opik.assert_called_once_with()
     resolve_user.assert_awaited_once_with(None, "paul")
     dispatch["offline"].assert_awaited_once_with(
         user_id=resolve_user.return_value,
