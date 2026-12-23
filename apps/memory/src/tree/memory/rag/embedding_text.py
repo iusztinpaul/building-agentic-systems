@@ -35,28 +35,8 @@ from tree.models.exceptions import ExtractionError
 
 logger = logging.getLogger(__name__)
 
-# Batching packs many texts into fewer synchronous /v1/multimodalembeddings
-# requests, bounded by ``models.embedding_batch`` — set at or under the Voyage
-# voyage-multimodal-3 hard caps (max 1,000 inputs; each input ≤ 32,000 tokens;
-# ≤ 320,000 tokens total) and, by default, the 10K-TPM free-tier window. Not
-# Voyage's async Batch API: it has a ~12h completion window (too slow for
-# mid-flow dedup) and doesn't support /v1/multimodalembeddings (our endpoint).
-
-# Conservative chars/token bound (3 vs the ~4 typical for English) so the
-# estimate over-counts and requests stay under the Voyage token cap. Voyage
-# sends truncation=True, so an oversized input is truncated server-side; a
-# Modal (vLLM) server 400s on one over its max_model_len instead, and
-# `_embed_chunk_resilient` skips that input.
 _CHARS_PER_TOKEN: float = 3.0
 
-# How many HTTP-400 rejections, with NOTHING embedded yet, end one request's
-# bisect as a REQUEST error instead of skipping inputs. A 400 on every input
-# (a wrong model id, an unsupported parameter) is configuration, not content:
-# skipping would turn it into rows without vectors — cached for a day by the
-# inline embed tasks — instead of a failed run. Content poison is rare
-# (``strip_invalid_chars`` runs upstream), so 3 bad inputs in a row with no
-# good one is the config signal; it also bounds the bisect to ~log2(N) + 4
-# calls instead of 2N.
 _CONFIG_REJECTION_THRESHOLD: int = 3
 
 
@@ -101,8 +81,6 @@ def _chunk_indices_by_caps(
         tokens = min(estimate_tokens(text), max_input_tokens)
 
         would_exceed_count = cur_count + 1 > max_inputs
-        # Roll over on the token cap only when the chunk is non-empty, so a lone
-        # oversized text still goes out as its own request.
         would_exceed_tokens = cur_count > 0 and cur_tokens + tokens > max_total_tokens
 
         if would_exceed_count or would_exceed_tokens:
@@ -147,7 +125,6 @@ async def embed_in_batches(
     if not texts:
         return []
 
-    # Imported lazily so caps reflect any env-var override applied since import.
     from tree.config.app_config import app_config
 
     batch_cfg = app_config.models.embedding_batch
@@ -158,8 +135,6 @@ async def embed_in_batches(
     max_input_tokens = (
         batch_cfg.max_input_tokens if max_input_tokens is None else max_input_tokens
     )
-    # A cap below 1 would emit an empty first request (max_inputs=0) or one
-    # request per text with a misleading budget; refuse it loudly instead.
     for name, cap in (
         ("max_inputs", max_inputs),
         ("max_total_tokens", max_total_tokens),
@@ -235,18 +210,8 @@ async def _embed_chunk_resilient(
     if rejections is None:
         rejections = _RequestRejections(size=len(chunk))
     try:
-        # ADR-002 §1: the shared ``embedding-requests`` rate limit lives at the
-        # real network POST inside the Voyage provider clients, NOT here. Routing
-        # the inline dedup embed through this function still earns the HTTP-400
-        # bisect-and-skip resilience, but a ``_CachedSingleEmbedding`` cache hit
-        # (extraction hot path) never reaches a Voyage client, so it acquires no
-        # slot — that was the timeout this relocation fixes. Fail-open: an
-        # unreachable limiter warns and the call proceeds (task 178).
         vectors = await embedding_model.embed(chunk, input_type=input_type)
     except ExtractionError as exc:
-        # Only a structured HTTP 400 is a content rejection we skip; everything
-        # else (429, 5xx, or a status-less ExtractionError) is transient/unknown
-        # and must re-raise — never silently drop data.
         if getattr(exc, "status_code", None) != 400:
             raise
         if len(chunk) <= 1:
@@ -350,10 +315,6 @@ def entity_embedding_text(node: dict[str, Any]) -> str:
     return node_to_embedding_text(node)
 
 
-# ``aliases`` and ``confidence`` are promoted to TOP-LEVEL columns by
-# ``add_entity._upsert_node`` and never live under ``properties`` on the stored
-# row, so the prospective shape strips them: otherwise the dedup-time text would
-# carry properties the backfill's text (built from the stored row) does not.
 _TOP_LEVEL_ONLY_PROPERTIES = frozenset({"aliases", "confidence"})
 
 

@@ -34,57 +34,33 @@ import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 
-# Voyage's embeddings endpoint 400s on control characters and unpaired
-# surrogates (common in HTML->markdown-scraped chunk content). Strip the C0
-# controls (except tab/newline/carriage-return), DEL + C1 range, and the
-# surrogate range. THE one definition — ``tree.memory.rag.embedding_text`` imports
-# ``strip_invalid_chars`` rather than keeping a second copy of this regex.
 _INVALID_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
 
-# ATX heading: 1-6 hashes plus its text, however sloppily spaced ("#Heading").
 _ATX_RE = re.compile(r"^(#{1,6})[ \t]*(.*)$")
-# Setext underlines. 2+ chars so a lone "-" list bullet is never an underline.
 _SETEXT_H1_RE = re.compile(r"^={2,}$")
 _SETEXT_H2_RE = re.compile(r"^-{2,}$")
-# 3+ newlines (2+ blank lines) collapse to one blank line.
 _BLANK_RUN_RE = re.compile(r"\n{3,}")
-# Runs of spaces/tabs INSIDE a line; newlines are never touched — paragraph
-# structure is what the recursive splitter keys on.
 _INTRA_LINE_WS_RE = re.compile(r"[ \t]+")
 
-# Closed pattern list, matched case-insensitively against the WHOLE trimmed
-# line (minus trailing punctuation) — never as a substring. Good: a standalone
-# "Subscribe" line between paragraphs is dropped. Bad: "You should subscribe
-# to good newsletters." must survive untouched.
 _BOILERPLATE_PHRASES = frozenset(
     {
-        # Cookie / consent banners.
         "accept all cookies",
         "we use cookies",
-        # Navigation residue.
         "home",
         "menu",
         "subscribe",
         "share",
         "sign in",
         "log in",
-        # Substack residue.
         "thanks for reading",
         "share this post",
     }
 )
-# Trailing punctuation ignored when matching a phrase ("Thanks for reading!").
 _TRAILING_PUNCT = "!.,:;…"
 
-# A line repeated this many times or more is a header/footer, not content —
-# but only above the length floor, so "OK" or a repeated list marker is safe.
 _REPEAT_MIN_COUNT = 3
 _REPEAT_MIN_LENGTH = 20
 
-# Opening / closing marker of a fenced code block. A "#comment" line inside a
-# fence is Python or shell syntax, not a sloppy heading, and its indentation is
-# load-bearing — the corpus this repo ingests is code-heavy, and a cleaned
-# sample is what ``search_memory`` hands an agent to quote.
 _CODE_FENCE_MARKERS = ("```", "~~~")
 
 
@@ -196,10 +172,6 @@ def normalize_markdown(text: str) -> str:
             previous_fenced = True
             continue
         previous = out[-1] if out else ""
-        # A setext underline retitles the line ABOVE it — but only when that
-        # line is plain text (a blank line means a thematic break, a line
-        # already starting with "#" is a heading, not a setext title, and a
-        # fenced line is code).
         if previous and not previous_fenced and not previous.startswith("#"):
             if _SETEXT_H1_RE.match(line):
                 out[-1] = f"# {previous}"
@@ -240,9 +212,6 @@ def drop_boilerplate_lines(text: str) -> str:
         for line, s, in_fence in zip(lines, stripped, fenced, strict=True)
         if in_fence or (not _is_boilerplate_phrase(s) and s not in repeated)
     ]
-    # Dropping a line between two blank ones would otherwise leave a 3+ newline
-    # run that ``normalize_markdown`` already forbids — collapsing here is what
-    # keeps ``clean_text`` idempotent.
     return _collapse_blank_runs("\n".join(kept))
 
 

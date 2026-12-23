@@ -53,29 +53,14 @@ from tree.models.base import BaseEmbeddingModel
 logger = logging.getLogger(__name__)
 
 
-# Index names (shared with query module).
 VECTOR_INDEX_NAME = "vector_index"
 TEXT_SEARCH_INDEX_NAME = "text_search_index"
 
-# The classic ``$text`` index ``text_search_index`` replaced (ADR-015 §1).
-# Beanie no longer declares it and never drops, so ``ensure_indexes`` retires
-# it once per database.
 _LEGACY_TEXT_INDEX_NAME = "text_index"
-# MongoDB's ``IndexNotFound`` error code: a drop of an index that is not there.
 _INDEX_NOT_FOUND = 27
 
-# How long ``_wait_for_search_index_ready`` waits for a created or updated mongot
-# index (either of the two) to answer queries, and how long it sleeps between
-# two catalogue reads. Constants, not YAML knobs: a measured need would promote
-# them (ADR-008 grooming). 300 s is the fail-OPEN cap — past it the index is
-# not "broken", just slow, and retrieval already reports the index's leg as
-# unavailable (``text_only`` / ``vector_only``) until it is queryable.
 _SEARCH_INDEX_READY_TIMEOUT_S = 300
 _SEARCH_INDEX_POLL_S = 5
-
-# ---------------------------------------------------------------------------
-# 1. Embed nodes
-# ---------------------------------------------------------------------------
 
 
 async def embed_nodes(
@@ -122,9 +107,6 @@ async def embed_nodes(
 
     embedded_count = await _embed_batch(collection, docs, embedding_model)
 
-    # A node fetched but not persisted was skipped as un-embeddable (an HTTP 400
-    # content rejection -> empty placeholder); surface the gap so operators know
-    # a backfill retry is pending rather than reading the count as "all done".
     skipped = len(docs) - embedded_count
     skipped_note = f" ({skipped} skipped, will retry)" if skipped else ""
     logger.info(
@@ -159,8 +141,6 @@ def _backfill_filter(user_id: PydanticObjectId) -> dict[str, Any]:
     return {
         "user_id": user_id,
         "kind": "node",
-        # Absent OR null: a row without a vector never stores an empty one
-        # (task 175 — vectors are float32 ``binData``).
         "embedding": None,
         "$or": _embeddable_row_clause(app_config.memory.mode),
     }
@@ -215,8 +195,6 @@ async def _embed_batch(
         input_type="document",
     )
 
-    # Skip inputs the batcher could not embed (empty placeholder from a Voyage
-    # content rejection) — leave the node unembedded so a later run retries it.
     ops = [
         UpdateOne(
             {"_id": doc["_id"]}, {"$set": {"embedding": to_stored_vector(vector)}}
@@ -228,11 +206,6 @@ async def _embed_batch(
         await collection.bulk_write(ops)
 
     return len(ops)
-
-
-# ---------------------------------------------------------------------------
-# 2. Embedding reset
-# ---------------------------------------------------------------------------
 
 
 def _reset_filter(user_id: PydanticObjectId) -> dict[str, Any]:
@@ -293,8 +266,6 @@ async def reset_embeddings(
     collection = client[database][MEMORY_COLLECTION]
 
     reset_filter = _reset_filter(user_id)
-    # Projected id reads rather than ``distinct``, whose result must fit in one
-    # 16 MB BSON document (~300k ids) — a cap a large tenant could reach.
     ids = [
         row["_id"] for row in await collection.find(reset_filter, {"_id": 1}).to_list()
     ]
@@ -330,19 +301,6 @@ async def reset_embeddings(
     return len(ids)
 
 
-# ---------------------------------------------------------------------------
-# 3. Ensure search indexes
-# ---------------------------------------------------------------------------
-
-
-# Filter paths the vector-search index must expose so $vectorSearch
-# queries can prune candidates server-side. ``user_id`` is first — every
-# tenant-scoped $vectorSearch carries a ``user_id`` filter; ``merged_into``
-# lets dedup exclude tombstones without a post-aggregation $match; ``subtype``
-# (ADR-006 decision 2) is what restricts the seed search to CHILD chunks. Adding
-# ``subtype`` makes the live index miss a required path once per environment,
-# which the quiet in-place update branch in ``_ensure_vector_index`` heals on
-# the next indexing run.
 _VECTOR_INDEX_FILTER_PATHS: tuple[str, ...] = (
     "user_id",
     "kind",
@@ -395,8 +353,6 @@ async def ensure_indexes(
     configuration is already in place.
     """
 
-    # The indexes are global to the collection (one index covers every tenant),
-    # so ``user_id`` only tells the operator what triggered this reconcile.
     trigger = f"tenant user_id={user_id}" if user_id is not None else "server boot"
     logger.info(
         "Ensuring indexes on %s (triggered by %s; indexes themselves are global "
@@ -408,16 +364,10 @@ async def ensure_indexes(
     db = client[database]
     collection = db[MEMORY_COLLECTION]
 
-    # Snapshot the live model's output dimension once so the reconcile
-    # logic and the index definition agree even if the model is swapped
-    # under us mid-call.
     target_dimensions = embedding_model.dimensions
 
-    # --- 1. Vector search index (for $vectorSearch) ---
     await _ensure_vector_index(collection, target_dimensions)
-    # --- 2. Text search index (for $search) ---
     await _ensure_text_search_index(collection)
-    # --- 3. Retire the classic $text index it replaced ---
     await _drop_legacy_text_index(collection)
 
 
@@ -575,11 +525,6 @@ async def _ensure_vector_index(collection: Any, target_dimensions: int) -> None:
     await _wait_for_search_index_ready(collection, VECTOR_INDEX_NAME)
 
 
-# Atlas Search text paths of the **Text search index** — the four fields the
-# retired classic ``$text`` index covered, so the lexical leg reads the same
-# text. Declared DOTTED here (the form ``$search`` queries
-# use); :func:`_build_text_search_index_definition` nests ``properties.*``
-# through a ``document`` field, the Atlas static-mapping syntax.
 TEXT_INDEX_TEXT_PATHS: tuple[str, ...] = (
     "name",
     "aliases",
@@ -587,17 +532,8 @@ TEXT_INDEX_TEXT_PATHS: tuple[str, ...] = (
     "properties.aliases",
 )
 
-# ``lucene.english``: stemming on the corpus side (``agent`` matches
-# ``agents``) and Lucene's English stop words dropped at index AND query time —
-# verified live in task 190's spike (``the`` / ``in`` / ``a`` clauses match
-# nothing even on a row that contains them).
 _TEXT_INDEX_ANALYZER = "lucene.english"
 
-# Filter paths of the **Text search index** → their Atlas Search field type,
-# for the ``equals`` clauses of ``compound.filter`` / ``mustNot``. ``user_id``
-# is first (every query is tenant-scoped); ``token`` carries no
-# ``normalizer`` because the values are already lower-case literals.
-# ``merged_into`` is deliberately ABSENT (ADR-015 §6 — no reader needs it).
 TEXT_INDEX_FILTER_PATHS: dict[str, str] = {
     "user_id": "objectId",
     "kind": "token",
@@ -935,11 +871,6 @@ async def _wait_for_search_index_ready(collection: Any, index_name: str) -> None
         _SEARCH_INDEX_READY_TIMEOUT_S,
         last_status,
     )
-
-
-# ---------------------------------------------------------------------------
-# 4. Startup-time settings vs. live vector index check
-# ---------------------------------------------------------------------------
 
 
 async def assert_settings_match_live_vector_index(

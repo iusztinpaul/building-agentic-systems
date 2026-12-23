@@ -64,11 +64,6 @@ class ParentChunk(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Retrieval shapes
-# ---------------------------------------------------------------------------
-
-
 class ScoredHit(BaseModel):
     """One fused hit of :func:`tree.memory.rag.search.hybrid_search`.
 

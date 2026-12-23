@@ -48,16 +48,8 @@ from tree.observability import track
 
 logger = logging.getLogger(__name__)
 
-# How many child hits to fetch per requested parent. A constant, not a knob
-# (ADR-006 "bias to least"): with 256-token children under 4096-token parents a
-# parent holds ~16 children, so a query that hits one section repeatedly would
-# otherwise return 2-3 distinct parents for top_k=10. A MEASURED recall gap is
-# what would justify promoting this to config.
 _CHILD_HITS_PER_PARENT = 4
 
-# The rows hybrid search is allowed to seed from in rag mode. Both keys are
-# declared filter paths on the vector index, so this narrows the ANN stage
-# server-side rather than post-filtering.
 _CHILD_NODE_FILTER: dict[str, Any] = {"type": "chunk", "subtype": "child"}
 
 
@@ -107,9 +99,6 @@ async def retrieve_parents(
         node_filter=_CHILD_NODE_FILTER,
     )
     hits = result.hits
-    # The **Retrieval outcome** is read off the HITS, not off the parents: a hit
-    # whose parent row is missing is a data problem (logged and dropped below),
-    # not "nothing in memory matched".
     outcome: RetrievalOutcome = "found" if hits else "nothing_found"
     grouped = group_children_by_parent(hits)
     if not grouped:
@@ -128,8 +117,6 @@ async def retrieve_parents(
     document_rows = await _fetch_nodes(collection, user_id, document_ids)
 
     parents: list[RetrievedParent] = []
-    # ``grouped`` is already ordered by best-child score, so the parents come out
-    # ranked; dropping orphans keeps that order.
     for parent_id, children in grouped.items():
         row = parent_rows.get(parent_id)
         if row is None:

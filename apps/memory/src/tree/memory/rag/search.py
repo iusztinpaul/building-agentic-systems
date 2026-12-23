@@ -63,7 +63,6 @@ from tree.observability import track
 
 logger = logging.getLogger(__name__)
 
-# The one row shape that must never be a search seed (ADR-006 decision 2).
 _PARENT_ROW: dict[str, Any] = {"type": "chunk", "subtype": "parent"}
 
 TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+(?:\.\w+)*")
@@ -80,18 +79,12 @@ terms match any row with stray digits. ``bread.`` → ``bread`` and
 ``$search`` tokenises row text with this same pattern.
 """
 
-# Lucene's 33 English stop words, verbatim: what ``lucene.english`` (the
-# **Text search index** analyzer) drops at index time, so a clause on one of
-# them can never match (task 190's spike).
 _LUCENE_ENGLISH_STOP_WORDS = frozenset(
     "a an and are as at be but by for if in into is it no not of on or such "
     "that the their then there these they this to was will with".split()
 )
 
 STOP_WORDS: frozenset[str] = _LUCENE_ENGLISH_STOP_WORDS | frozenset(
-    # Question / pronoun / auxiliary / function words — roughly NLTK's English
-    # list, split the way :data:`TOKEN_PATTERN` splits contractions ("don't" →
-    # "don", "t").
     "i me my myself we our ours ourselves you your yours yourself yourselves "
     "he him his himself she her hers herself its itself them theirs themselves "
     "what which who whom whose those am were been being have has had having "
@@ -116,9 +109,6 @@ dropping ``"vector"`` would make "vector database" match every "database" row.
 """
 
 
-# Distinct content terms one text leg sends. mongot caps a query at 1024
-# Lucene clauses (``maxClauseCount``) and each term is 4 (one per text path),
-# so 256 terms kill the leg; 64 keeps a 4x margin over any real question.
 _MAX_QUERY_TERMS = 64
 
 
@@ -229,10 +219,6 @@ async def _vector_search(
     Candidates that ran clear :func:`_gate_vector_candidates` before fusion.
     """
 
-    # ``query`` is the user's question — the QUERY side of retrieval, searched
-    # against a corpus of ``document`` vectors (ADR-009 §5).
-    # ``except Exception`` like the aggregate below: an error inside ``embed``
-    # also reads as ``text_only``, and the WARNING keeps its traceback.
     try:
         vectors = await asyncio.wait_for(
             embedding_model.embed([query], input_type="query"),
@@ -460,9 +446,6 @@ async def _text_search(
         return []
     k = min_should_match(len(terms), app_config.query.text_min_match_ratio)
 
-    # The tenant / kind pins come FIRST and are ANDed with the caller's keys,
-    # never merged: a ``node_filter`` naming ``user_id`` must narrow the leg
-    # (to nothing), not swap in another tenant.
     filters = [
         _equals("user_id", user_id),
         _equals("kind", "node"),
