@@ -80,7 +80,7 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
 ### Agent-facing
 
 - `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
-- `GLOSSARY.md`: the one name of each concept that is easy to confuse, as the code already explains the rest. Use that name in code, tests, docs, and issues.
+- `docs/agents/GLOSSARY.md`: the one name of each concept that is easy to confuse, as the code already explains the rest. Use that name in code, tests, docs, and issues.
   - Update it when two names compete for one concept or one name means two things. Propose the name to the user, as later sessions treat a row as fact, then change the row and every use of the name together. Good example: "Coordinator", because "orchestrator" means Prefect here. Bad example: "Graph file", which has one name and one meaning.
   - Qualify a generic noun with the concept that owns it, so that it cannot clash. Good example: "Memory mode" and "Search mode". Bad example: "mode".
   - A row says what the concept is and which name or concept it is not, in one or two sentences. Good example: the **Worker** row. Bad example: a row that explains how the concept works, which goes stale when the code changes.
