@@ -1,6 +1,9 @@
 """Shard helpers shared by the data and memory coordinators.
 
 They live outside both packages because neither may import the other.
+
+Only a coordinator may dispatch workers. A worker that waits for another worker
+holds a slot of the ``serve(limit)`` pool, so enough of them would deadlock it.
 """
 
 from __future__ import annotations

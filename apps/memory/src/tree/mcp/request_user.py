@@ -53,7 +53,8 @@ async def resolve_request_user(ctx: Context) -> PydanticObjectId:
     Each transport has one identifier source, and neither falls back to the other.
     The Horizon gateway sets the header after authentication and strips every
     ``horizon-*`` header that a client sends. A client of a local HTTP server sets
-    the header itself.
+    the header itself. So never expose the server without that gateway, or with its
+    authentication disabled, because any client could then act as any user.
 
     ``ctx.transport`` is ``None`` outside a server context. ``get_http_headers``
     returns lowercase names, and an empty dict when there is no HTTP request.
