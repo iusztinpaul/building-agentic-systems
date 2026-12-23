@@ -6,14 +6,14 @@
 
 ## Quick start
 
-Ingest ten Substack articles into MongoDB. No API keys needed. It assumes you went through [Base setup](../../setup/README.md). If you stopped the local stack since, bring it back with `make local-start`.
+Ingest ten Substack articles into MongoDB, with no API keys. It assumes you went through [Base setup](../../setup/README.md). If you stopped the local stack since, run `make local-start`.
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
 make memory-check-db
 ```
 
-Expected outcome: the run ends with `Done. Flow completed successfully.`, and the last command prints `tree.documents: 214 docs`. [Running the data pipeline](01_running_data_pipeline.md) goes through it step by step.
+Expected outcome: the run ends with `Done. Flow completed successfully.`, and the last command prints `tree.documents: 214 docs`.
 
 ## Guides
 

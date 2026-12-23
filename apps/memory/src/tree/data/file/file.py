@@ -1,11 +1,7 @@
-"""
-Core logic for file ingestion.
+"""File ingestion.
 
-Persists caller-read file text as Documents. The pipeline itself never
-touches the filesystem: files only exist on the CALLER's machine (CLI or
-MCP client), so content is read at that edge (via :func:`read_file`) and
-passed in as a payload — mirroring the conversation pipeline's
-``session_uri`` (identity) / ``conversation_text`` (payload) split.
+The file exists only on the caller's machine. The caller reads it with
+:func:`read_file` and passes the text to the pipeline, which never opens a file.
 """
 
 import logging
@@ -24,19 +20,6 @@ _SUPPORTED_EXTENSIONS = {".txt", ".md", ".html"}
 
 
 def read_file(file_path: str) -> str:
-    """Read content from a local file — EDGE helper, not called by the pipeline.
-
-    Call this where the file actually lives (CLI script, MCP client) and pass
-    the result to :func:`load_file_document` as ``content``.
-
-    Supports .txt, .md (read as-is) and .html (converted to plain text).
-
-    Raises:
-        FileNotFoundError: If the file does not exist.
-        IsADirectoryError: If the path points to a directory.
-        ValueError: If the file extension is not supported.
-    """
-
     path = Path(file_path).resolve()
 
     if not path.exists():
@@ -60,15 +43,10 @@ def read_file(file_path: str) -> str:
 
 
 def file_source_uri(file_path: str) -> str:
-    """Derive a file Document's ``source_uri`` — pure, the ONE derivation.
+    """Return the ``file://`` URI that identifies the file.
 
-    Called by BOTH :func:`load_file_document` (which inserts the row) and
-    :func:`tree.data.online_pipeline.source_uri_for` (which the dispatcher's
-    pre-flight duplicate lookup keys on), so the two can never disagree about
-    the natural key (ADR-008 §1).
-
-    ``file_path`` is NOT resolved or canonicalized — the file lives on the
-    CALLER's machine — so callers should pass absolute paths for stable keys.
+    The path is not resolved, because it belongs to the caller's machine. Pass an
+    absolute path to get a stable key.
     """
 
     return f"file://{Path(file_path)}"
@@ -80,21 +58,7 @@ async def load_file_document(
     user_id: PydanticObjectId,
     title: str | None = None,
 ) -> Document | None:
-    """Persist caller-read file ``content`` as a Document for ``user_id``.
-
-    ``file_path`` is identity only — it names the file on the CALLER's
-    machine (source_uri + default title) and is never opened here; the
-    server may not share a filesystem with the caller. It is NOT resolved
-    or canonicalized, so callers should pass absolute paths for stable
-    dedup keys.
-
-    Returns the Document, or None if a non-LATENT duplicate already exists.
-    Dedup and LATENT promotion are scoped to ``user_id`` so two users can
-    ingest the same path independently.
-
-    Raises:
-        ValueError: If ``content`` is empty / whitespace-only.
-    """
+    """Store the text of a file and return its document, or ``None`` for a duplicate."""
 
     if not content.strip():
         raise ValueError("File content must not be empty.")

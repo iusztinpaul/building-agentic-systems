@@ -1,39 +1,4 @@
-"""Human-review API for flagged SAME_AS pairs (#014).
-
-Three async functions form the entire review surface:
-
-* :func:`find_pending_duplicates` — list pending SAME_AS edges joined with
-  their endpoints.
-* :func:`review_duplicate` — confirm (merge) or reject a pending pair.
-* :func:`get_same_as_cluster` — single-hop SAME_AS neighborhood of a node.
-
-The confirm path **reuses** the same ``_apply_merge`` strategy dispatcher
-from :mod:`tree.memory.graph.add_entity` so the auto-merge surface
-(#011) and the human-merge surface (#014) cannot drift. After applying
-the strategy on the winner, the function:
-
-1. Transfers every non-SAME_AS edge whose source or target was the loser
-   to the winner. Edges that collide after re-keying (the winner already
-   has the same edge) are merged via ``$setUnion`` on ``sources``; the
-   original loser-keyed edge is then deleted.
-2. Tombstones the loser with ``merged_into`` + ``merged_at`` so the
-   dedup pipeline's ``$vectorSearch`` filter excludes it on future runs.
-3. Marks the SAME_AS audit edge ``status="confirmed"`` and stamps the
-   reviewer + timestamps.
-
-The reject path only writes ``status="rejected"`` on the audit edge;
-``dedupe_entity`` (#010) consumes that edge to skip the pair on future
-ingests.
-
-Confirm is **idempotent**: a second call with the same args observes
-``status="confirmed"`` and returns the persisted :class:`ReviewResult`
-without re-merging. Cross-decision transitions (confirm-after-reject or
-reject-after-confirm) raise :class:`ValueError` — accidental undo is
-impossible.
-
-``get_same_as_cluster`` is **single-hop only**; transitive
-``SAME_AS*1..3`` traversal is explicit out-of-scope.
-"""
+"""List, confirm and reject the duplicate pairs that dedup flagged."""
 
 from __future__ import annotations
 
@@ -64,11 +29,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# find_pending_duplicates
-# ---------------------------------------------------------------------------
-
-
 async def find_pending_duplicates(
     database: AsyncDatabase,
     *,
@@ -76,29 +36,10 @@ async def find_pending_duplicates(
     entity_type: NodeType | None = None,
     limit: int = 50,
 ) -> list[PendingDuplicate]:
-    """List SAME_AS edges with ``status="pending"`` for ``user_id``.
+    """List the pending SAME_AS pairs of a user, most similar first.
 
-    Sorts by similarity score (``properties.confidence``) descending so
-    the most-likely duplicates surface first. The optional ``entity_type``
-    filter is applied via a ``$lookup`` join onto the source node — only
-    pairs where the source node has that type are returned (callers can
-    rely on source/target type being equal because the dedup pipeline
-    only emits SAME_AS between same-typed nodes).
-
-    Tenant scoping:
-        Every ``$match`` (including the two ``$lookup`` pipelines that
-        hydrate source/target nodes) carries an explicit ``user_id``
-        predicate. Cross-tenant rows are invisible by construction.
-
-    Args:
-        database: ``AsyncDatabase`` handle.
-        user_id: The tenant whose pending pairs are returned. Required.
-        entity_type: Optional :class:`NodeType` filter. ``None`` returns
-            pending pairs of every type.
-        limit: Maximum number of pairs to return.
-
-    Returns:
-        A list of :class:`PendingDuplicate`, possibly empty.
+    ``entity_type`` is checked on the source node only, because dedup links
+    nodes of the same type.
     """
 
     if limit <= 0:
@@ -190,9 +131,7 @@ async def find_pending_duplicates(
                 target_name=str(target_node.get("name") or doc["target_node_id"]),
                 entity_type=node_type,
                 similarity_score=float(props.get("confidence", 0.0)),
-                match_type=cast(
-                    "Any", match_type
-                ),  # narrowed above; cast for the dataclass Literal.
+                match_type=cast("Any", match_type),
                 flagged_at=flagged_at,
                 edge_id=str(doc["_id"]),
             )
@@ -201,36 +140,15 @@ async def find_pending_duplicates(
     return rows
 
 
-# ---------------------------------------------------------------------------
-# get_same_as_cluster
-# ---------------------------------------------------------------------------
-
-
 async def get_same_as_cluster(
     database: AsyncDatabase,
     node_id: str,
     *,
     user_id: PydanticObjectId,
 ) -> set[str]:
-    """Return ``node_id`` plus every node it shares a SAME_AS edge with.
+    """Return ``node_id`` and every node one SAME_AS edge away from it.
 
-    Single-hop only. Status is ignored — confirmed, pending, and rejected
-    SAME_AS edges all contribute neighbors. The input node id is always
-    in the returned set so callers can pass the set directly to query
-    helpers without re-adding the seed.
-
-    Tenant scoping:
-        The ``find(...)`` over SAME_AS edges carries an explicit
-        ``user_id`` predicate. A cross-tenant ``node_id`` returns just
-        the seed (no edges visible under the bound tenant).
-
-    Args:
-        database: ``AsyncDatabase`` handle.
-        node_id: The ``_id`` of the node to centre the cluster on.
-        user_id: The tenant whose SAME_AS edges are traversed. Required.
-
-    Returns:
-        A set of node ``_id`` strings.
+    The status of the edge is ignored, so rejected pairs count too.
     """
 
     collection = database[MEMORY_COLLECTION]
@@ -259,11 +177,6 @@ async def get_same_as_cluster(
     return cluster
 
 
-# ---------------------------------------------------------------------------
-# review_duplicate
-# ---------------------------------------------------------------------------
-
-
 async def review_duplicate(
     database: AsyncDatabase,
     *,
@@ -274,64 +187,28 @@ async def review_duplicate(
     reviewed_by: str,
     merge_strategy: MergeStrategy = MergeStrategy.KEEP_PRIMARY,
 ) -> ReviewResult:
-    """Confirm or reject a pending SAME_AS pair belonging to ``user_id``.
+    """Confirm or reject the SAME_AS pair of two nodes, in either order.
 
-    Locates the SAME_AS edge between the two nodes (either direction). On
-    ``CONFIRM`` picks a winner via the tiebreaker rule (older
-    ``created_at`` wins → higher ``confidence`` wins → lexicographically
-    smaller ``_id`` wins), applies the merge strategy through the shared
-    :func:`tree.memory.graph.add_entity._apply_merge` dispatcher,
-    transfers every loser-keyed edge to the winner, tombstones the loser,
-    and stamps the audit edge ``status="confirmed"``.
+    A confirm treats the loser as an incoming entity, so it merges through the
+    same strategies as the write path. The loser stays in the collection with
+    ``merged_into`` set, which hides it from later dedup searches. A reject
+    only marks the edge, and ``dedupe_entity`` then skips the pair.
 
-    On ``REJECT`` only the audit edge is mutated (``status="rejected"``);
-    nodes and edges stay put. ``dedupe_entity`` (#010) consumes the
-    rejected audit edge on future runs to skip the pair.
-
-    Idempotency:
-
-    * A second ``CONFIRM`` after a successful ``CONFIRM`` returns the
-      persisted :class:`ReviewResult` without re-doing the merge. The
-      winner/loser identities are recovered from the loser's
-      ``merged_into`` tombstone.
-    * A second ``REJECT`` after a successful ``REJECT`` is a no-op that
-      refreshes ``reviewed_by``/``reviewed_at`` and returns.
-    * A cross-decision transition (confirm-after-reject or
-      reject-after-confirm) raises :class:`ValueError`.
-
-    Tenant scoping:
-        Every ``find_one`` / ``update_one`` carries an explicit
-        ``user_id`` predicate. Calling this with a pair whose SAME_AS
-        edge belongs to a different tenant raises ``ValueError`` (the
-        edge is invisible under ``user_id``).
+    Repeating a decision is safe. A second confirm returns the stored result
+    without merging again.
 
     Args:
-        database: ``AsyncDatabase`` handle.
-        user_id: The tenant the SAME_AS edge belongs to. Required.
-        source_node_id: One endpoint of the SAME_AS edge.
-        target_node_id: The other endpoint of the SAME_AS edge.
-        decision: :class:`ReviewDecision.CONFIRM` or
-            :class:`ReviewDecision.REJECT`.
-        reviewed_by: Free-form reviewer identifier (e.g. an email or an
-            agent handle); persisted on the audit edge.
-        merge_strategy: Which :class:`MergeStrategy` to dispatch on the
-            confirm path. Ignored on reject.
-
-    Returns:
-        A populated :class:`ReviewResult`.
+        reviewed_by: Free-form reviewer id, such as an email or an agent name.
+        merge_strategy: Ignored on a reject.
 
     Raises:
-        ValueError: When no SAME_AS edge exists between the two nodes
-            (under ``user_id``), either node is missing, or the
-            persisted status disagrees with ``decision`` (cross-decision
-            transition).
+        ValueError: The user has no such edge, a node is missing, or the pair
+            already has the opposite decision.
     """
 
     collection = database[MEMORY_COLLECTION]
     now = datetime.now(tz=UTC)
 
-    # 1. Locate the SAME_AS edge in either direction. We don't pre-compute
-    #    build_edge_id because we don't know which side is source vs target.
     edge_doc = await collection.find_one(
         {
             "user_id": user_id,
@@ -380,11 +257,6 @@ async def review_duplicate(
     )
 
 
-# ---------------------------------------------------------------------------
-# Internals — reject
-# ---------------------------------------------------------------------------
-
-
 async def _handle_reject(
     *,
     collection: Any,
@@ -423,11 +295,6 @@ async def _handle_reject(
     )
 
 
-# ---------------------------------------------------------------------------
-# Internals — confirm
-# ---------------------------------------------------------------------------
-
-
 async def _handle_confirm(
     *,
     collection: Any,
@@ -448,7 +315,6 @@ async def _handle_confirm(
     src_id = str(edge_doc["source_node_id"])
     tgt_id = str(edge_doc["target_node_id"])
 
-    # Idempotency: if already confirmed, recover state and return.
     if current_status == "confirmed":
         return _build_idempotent_confirm_result(edge_doc=edge_doc, edge_id=edge_id)
 
@@ -469,9 +335,6 @@ async def _handle_confirm(
     )
     entity_type = NodeType(winner_type_raw)
 
-    # Build the "incoming" view from the loser so the existing strategy
-    # handlers append the loser's name to aliases and copy in its
-    # properties for MERGE_PROPERTIES.
     loser_name = str(loser.get("name") or loser_id)
     loser_properties: dict[str, Any] = dict(loser.get("properties") or {})
     loser_sources = loser.get("sources") or []
@@ -479,24 +342,17 @@ async def _handle_confirm(
     if loser_confidence is not None and "confidence" not in loser_properties:
         loser_properties["confidence"] = loser_confidence
 
-    # ------------------------------------------------------------------
-    # Step 1 — apply merge strategy on winner.
-    # ------------------------------------------------------------------
     await _apply_merge(
         collection=collection,
         target_id=winner_id,
         entity_type=entity_type,
         incoming_name=loser_name,
         incoming_properties=loser_properties,
-        # A loser with no provenance adds none: ``sources`` only ever holds
-        # Document ObjectIds.
         source_id=loser_sources[0] if loser_sources else None,
         strategy=merge_strategy,
         now=now,
     )
 
-    # If the loser has additional sources, union them into the winner.
-    # This is a one-shot post-merge $set so we keep the audit trail.
     if len(loser_sources) > 1:
         await collection.update_one(
             {"_id": winner_id, "user_id": user_id},
@@ -515,9 +371,6 @@ async def _handle_confirm(
             ],
         )
 
-    # ------------------------------------------------------------------
-    # Step 2 — transfer edges from loser → winner.
-    # ------------------------------------------------------------------
     edges_transferred = await _transfer_edges(
         collection=collection,
         user_id=user_id,
@@ -527,9 +380,6 @@ async def _handle_confirm(
         now=now,
     )
 
-    # ------------------------------------------------------------------
-    # Step 3 — tombstone the loser.
-    # ------------------------------------------------------------------
     await collection.update_one(
         {"_id": loser_id, "user_id": user_id},
         {
@@ -541,9 +391,6 @@ async def _handle_confirm(
         },
     )
 
-    # ------------------------------------------------------------------
-    # Step 4 — stamp the audit edge.
-    # ------------------------------------------------------------------
     await collection.update_one(
         {"_id": edge_id, "user_id": user_id},
         {
@@ -574,12 +421,10 @@ async def _handle_confirm(
 def _build_idempotent_confirm_result(
     *, edge_doc: dict[str, Any], edge_id: str
 ) -> ReviewResult:
-    """Reconstruct the original confirm's :class:`ReviewResult` from disk.
+    """Rebuild the result of an earlier confirm from the SAME_AS edge.
 
-    Reads the audit fields the confirm stamped on the SAME_AS edge in the same
-    ``$set`` as ``status="confirmed"`` (``properties.winner_node_id``,
-    ``properties.loser_node_id``, ``properties.applied_strategy``,
-    ``properties.edges_transferred``).
+    The confirm writes these fields in the same update as the status, so a
+    confirmed edge without them is corrupt.
     """
 
     props = edge_doc.get("properties") or {}
@@ -609,12 +454,9 @@ def _build_idempotent_confirm_result(
 def _decide_winner(
     a: dict[str, Any], b: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Pick the winner between two node dicts.
+    """Return ``(winner, loser)``.
 
-    Tiebreaker:
-        1. Older ``created_at`` wins.
-        2. Higher ``confidence`` wins.
-        3. Lexicographically smaller ``_id`` wins (final, deterministic).
+    The older node wins. Confidence and then ``_id`` break ties.
     """
 
     a_created = a.get("created_at")
@@ -630,11 +472,6 @@ def _decide_winner(
     return (a, b) if str(a["_id"]) <= str(b["_id"]) else (b, a)
 
 
-# ---------------------------------------------------------------------------
-# Internals — edge transfer
-# ---------------------------------------------------------------------------
-
-
 async def _transfer_edges(
     *,
     collection: Any,
@@ -644,29 +481,12 @@ async def _transfer_edges(
     audit_edge_id: str,
     now: datetime,
 ) -> int:
-    """Re-key every loser-incident edge to the winner.
+    """Move every edge of the loser to the winner and return the count.
 
-    Walks every edge (excluding the SAME_AS audit edge being mutated)
-    whose ``source_node_id`` or ``target_node_id`` is the loser. For
-    each:
-
-    1. Compute the new ``_id`` by substituting ``winner_id`` for
-       ``loser_id`` on whichever endpoint matched.
-    2. If the new ``_id`` equals the audit edge id, skip — that edge
-       is the SAME_AS audit row itself (defensive; the audit-edge guard
-       above usually excludes it).
-    3. If the new edge would be a self-loop (winner→winner), drop the
-       loser-keyed row outright — self-edges are meaningless.
-    4. Upsert the winner-keyed row with ``$setOnInsert`` for identity
-       fields and ``$set`` for ``updated_at``. Existing winner-keyed
-       rows merge ``sources`` via ``$setUnion`` so provenance is
-       preserved without duplicates.
-    5. Delete the loser-keyed row.
-
-    Returns:
-        The number of loser-incident edges that were processed (transfer
-        + delete and direct delete count). The SAME_AS audit edge is not
-        counted.
+    The ``_id`` of an edge contains its endpoints, so a move is an upsert
+    under a new ``_id`` followed by a delete. When the winner already has the
+    edge, the sources are combined and the winner's properties take priority.
+    Edges that would link the winner to itself are dropped and counted.
     """
 
     transferred = 0
@@ -689,14 +509,12 @@ async def _transfer_edges(
         old_tgt = str(edge.get("target_node_id") or "")
         edge_type_raw = edge.get("type")
         if edge_type_raw is None:
-            # Defensive — skip malformed edges.
             await collection.delete_one({"_id": old_id, "user_id": user_id})
             continue
 
         new_src = winner_id if old_src == loser_id else old_src
         new_tgt = winner_id if old_tgt == loser_id else old_tgt
 
-        # Self-loop after substitution → drop without re-keying.
         if new_src == new_tgt:
             await collection.delete_one({"_id": old_id, "user_id": user_id})
             transferred += 1
@@ -706,16 +524,12 @@ async def _transfer_edges(
         new_id = build_edge_id(new_src, edge_type, new_tgt)
 
         if new_id == audit_edge_id:
-            # Defensive: never overwrite the audit edge.
             await collection.delete_one({"_id": old_id, "user_id": user_id})
             continue
 
         if new_id == old_id:
-            # No-op (already keyed on winner; should not happen because
-            # the find filter requires loser membership, but defensive).
             continue
 
-        # Carry the loser-edge sources forward via $setUnion on upsert.
         loser_sources = list(edge.get("sources") or [])
         loser_properties = edge.get("properties") or {}
 

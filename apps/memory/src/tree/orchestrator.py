@@ -1,27 +1,7 @@
-"""
-Prefect workflow orchestrator.
+"""The Prefect deployments of the memory app.
 
-Single source of truth for the workflow deployment topology (:data:`_DEPLOYMENT_SPECS`),
-consumed by two execution models that must never drift apart:
-
-* **Local serve** (``make memory-serve-workflows`` → :func:`serve_deployments`):
-  registers AND executes the deployments from LOCAL code via the in-process
-  Prefect runner, against whatever ``PREFECT_API_URL`` points at (the local
-  Prefect server in dev — ``make local-start``). Used for development.
-
-* **Cloud managed** (:func:`deploy_cloud_pipelines`): registers the deployments
-  on Prefect **Cloud** bound to a Prefect **Managed** work pool, with flow code
-  pulled from the GitHub repo at run time. Prefect hosts the workers, so
-  submitted runs execute without any self-hosted process. Provisioned by
-  ``deploy/prefect_pipelines_setup.py`` (``up``); kept in sync by the CD path
-  (``deploy/prefect_pipelines.py``), which only pushes code/spec updates.
-
-Every flow exposes ``user_id``: the worker deployments REQUIRE it, the end-to-end
-``online-pipeline`` / ``offline-pipeline`` default it to ``None`` (= every active
-user). Trigger a deployment with, e.g.::
-
-    prefect deployment run offline-pipeline/offline-pipeline \\
-        -p user_id=507f1f77bcf86cd799439011
+:data:`_DEPLOYMENT_SPECS` feeds both the local serve and the deploy to Prefect
+Cloud, so the two cannot drift apart.
 """
 
 import contextlib
@@ -54,32 +34,21 @@ from tree.observability import configure_opik
 
 logger = logging.getLogger(__name__)
 
-# Prefect Cloud managed-pool defaults (provisioned by deploy/prefect_pipelines_setup.py).
 MANAGED_WORK_POOL = "tree-managed"
-# Secret block holding the GitHub PAT Prefect uses to clone this private repo.
 PAT_BLOCK_NAME = "tree-github-pat"
-# The managed-run image. Pin Python 3.14 — the default (``3-latest``) is 3.12,
-# and ``tree-memory`` is ``requires-python >= 3.14`` so the per-run install fails
-# on anything older. ``prefect-client`` (slim) matches the pool's default flavor.
 MANAGED_IMAGE = "prefecthq/prefect-client:3-python3.14"
 
 
 class _GitRepoWithPipInstall(GitRepository):
-    """``GitRepository`` whose pull steps ALSO ``pip install`` the cloned package.
+    """``GitRepository`` whose pull steps also install the cloned package.
 
-    Prefect Managed loads the flow's entrypoint module after the pull steps but
-    before our code runs, and ``env``/``PYTHONPATH`` against the clone doesn't make
-    the src-layout ``tree`` package importable. So after the ``git_clone`` step we
-    add a ``pip install ./apps/memory`` step (run in the clone dir): it installs
-    ``tree`` + its now-slim ``[project.dependencies]`` (the heavy
-    ``modal`` SDK is in the opt-in ``modal``
-    extra, NOT pulled), so ``import tree`` works at flow load.
+    Prefect Managed imports the flow's entrypoint right after the pull steps, and a
+    ``PYTHONPATH`` into the clone does not make the src-layout ``tree`` package
+    importable. The install runs on the local clone, so the access token never
+    reaches a pip URL or a log.
 
-    Security: the clone authenticates via the :data:`PAT_BLOCK_NAME` Secret block
-    (a block REFERENCE in the pull step, resolved at run time — never a literal),
-    and the install runs on the local clone, so no token lands in any pip URL,
-    deployment config, or run log. ``to_pull_step`` may return a list (Prefect
-    splices it into the deployment's pull steps verbatim).
+    ``--ignore-requires-python`` is needed because some dependencies, such as
+    beanie 2.0.1, declare ``requires_python <3.14`` although they work on 3.14.
     """
 
     CLONE_DIR = "repo"
@@ -93,12 +62,6 @@ class _GitRepoWithPipInstall(GitRepository):
             {
                 "prefect.deployments.steps.run_shell_script": {
                     "directory": self.CLONE_DIR,
-                    # ``--ignore-requires-python``: on bleeding-edge Python 3.14 some
-                    # pure-Python deps (e.g. beanie 2.0.1) still declare
-                    # ``requires_python <3.14``, so pip filters them out ("No
-                    # matching distribution"). The pinned set IS 3.14-compatible
-                    # (uv installs + the suite passes on 3.14); the flag tells pip
-                    # to install past the stale metadata.
                     "script": "pip install --ignore-requires-python ./apps/memory",
                     "stream_output": True,
                 }
@@ -108,18 +71,12 @@ class _GitRepoWithPipInstall(GitRepository):
 
 @dataclass(frozen=True)
 class _DeploymentSpec:
-    """One deployment's topology — shared by the local-serve and cloud paths.
+    """One deployment, used by the local serve and by the cloud deploy.
 
-    ``flow`` is the imported flow object (used for local ``to_deployment`` and as
-    the ``from_source`` accessor). ``entrypoint`` is the repo-relative
-    ``path:function`` Prefect's managed worker loads after cloning the repo.
-    ``cron`` (+ optional ``schedule_parameters``) attaches ONE schedule to the
-    deployment whose runs override the flow's default parameters — e.g.
-    ``offline-pipeline``'s nightly cron passes ``source_files=["sources/listen.yaml"]``.
-    ``cron_active`` false registers that schedule paused.
-    ``activated`` false
-    withholds a deployment the current config has no use for (e.g. dream in
-    ``rag`` mode); it is computed from ``app_config`` when the spec is built.
+    ``entrypoint`` is the ``path:function``, relative to the repository root, that
+    the managed worker loads. ``schedule_parameters`` override the flow defaults on
+    scheduled runs only. ``cron_active=False`` registers the schedule paused, and
+    ``activated=False`` leaves the deployment out.
     """
 
     flow: Flow
@@ -132,13 +89,6 @@ class _DeploymentSpec:
     activated: bool = True
 
     def schedules(self) -> list[Cron] | None:
-        """The deployment's schedule list, or ``None`` when it has no cron.
-
-        Each schedule carries ``schedule_parameters`` so scheduled runs differ
-        from manual ones (Prefect overrides only the listed params; the rest fall
-        back to the flow defaults).
-        """
-
         if self.cron is None:
             return None
         return [
@@ -148,19 +98,6 @@ class _DeploymentSpec:
         ]
 
 
-# All 5 specs below are the CORE set, exactly filling Prefect's free-tier cap of
-# 5 deployments per workspace. ``dream-consolidation-all-users`` is activated only
-# in ``graphrag`` mode: it consolidates the knowledge graph, which ``rag`` mode
-# never builds, so a ``rag`` deployment registers the other 4. Indexing gave its slot back when
-# it became an inline subflow, and ``dream-consolidation-all-users`` took it. A
-# 6th deployment must displace one of these, or be ``activated`` only where the
-# budget allows it (a paid plan or a self-hosted server).
-# Deployable subsets, keyed by the pipeline-identity tag every spec already
-# carries — so a group never drifts from the specs it selects. NOTE the groups do
-# NOT partition: ``online-pipeline`` / ``offline-pipeline`` carry BOTH identity
-# tags (they span data + memory), so they belong to BOTH groups — a
-# ``down --groups data`` OR ``--groups memory`` deletes them, and the next ``up``
-# restores them.
 DEPLOYMENT_GROUPS: dict[str, str] = {
     "data": TAG_DATA_PIPELINE,
     "memory": TAG_MEMORY_PIPELINE,
@@ -190,11 +127,6 @@ _DEPLOYMENT_SPECS: list[_DeploymentSpec] = [
         "offline-pipeline",
         "apps/memory/src/tree/offline.py:offline_pipeline",
         TAGS_OFFLINE_PIPELINE,
-        # Nightly: ingests the polled listen feeds for ALL active users (no
-        # ``user_id``) AND extracts + indexes them, so nightly documents never sit
-        # PENDING. It also clusters (UMAP + HDBSCAN, no LLM), so the Embedding
-        # map's 2D coordinates trail the corpus by at most a day; an unchanged
-        # corpus is skipped before any vector is loaded.
         cron=app_config.prefect.offline_cron,
         cron_active=app_config.prefect.offline_cron_active,
         schedule_parameters={
@@ -214,17 +146,14 @@ _DEPLOYMENT_SPECS: list[_DeploymentSpec] = [
 
 
 def _active_deployment_specs(groups: tuple[str, ...] = ()) -> list[_DeploymentSpec]:
-    """The deployments to register: the activated core specs.
+    """Return the activated deployments, narrowed to ``groups`` when given.
 
-    Drops every spec with ``activated=False`` (dream in ``rag`` mode).
+    The specs fill Prefect's free-tier cap of five deployments per workspace, so a
+    sixth one must replace another. The dream deployment is activated only in
+    ``graphrag`` mode, because ``rag`` mode builds no knowledge graph.
 
-    ``groups`` narrows the set to whole pipelines by their identity tag —
-    ``("data",)`` keeps the ``data-pipeline``-tagged specs, ``("memory",)`` keeps
-    the extraction worker + dream. Indexing left the groups with its deployment:
-    it is now an inline subflow of extraction / ``online-pipeline``, so it needs no
-    registration to run. The groups do NOT partition: the e2e
-    ``online-pipeline`` / ``offline-pipeline`` carry BOTH tags and so are selected
-    by EITHER group. Empty (the default) deploys everything.
+    The groups overlap. ``online-pipeline`` and ``offline-pipeline`` belong to both,
+    so ``down --groups data`` also deletes them for the memory group.
     """
 
     specs = [s for s in _DEPLOYMENT_SPECS if s.activated]
@@ -241,13 +170,6 @@ def _active_deployment_specs(groups: tuple[str, ...] = ()) -> list[_DeploymentSp
 
 
 def build_deployments() -> list:
-    """Build the LOCAL-serve ``RunnerDeployment`` set (local code, no work pool).
-
-    Consumed by :func:`serve_deployments` (``make memory-serve-workflows``). The
-    deployments run from local code via the in-process runner — the dev loop,
-    pointed at the local Prefect server (``make local-start``).
-    """
-
     return [
         spec.flow.to_deployment(
             name=spec.name, tags=spec.tags, schedules=spec.schedules()
@@ -257,12 +179,10 @@ def build_deployments() -> list:
 
 
 def serve_deployments(limit: int) -> None:
-    """Register and serve every workflow deployment with admission control.
+    """Serve the deployments with at most ``limit`` concurrent flow runs.
 
-    ``limit`` is forwarded to ``prefect.serve`` — admission control (ADR-002 §4)
-    capping concurrent flow runs near ``concurrency.embedding_rpm`` so we never admit
-    more runs than the shared embed budget can feed. Configures Opik once at
-    startup (no-op without ``OPIK_API_KEY``).
+    The limit keeps the admitted runs within the shared
+    ``concurrency.embedding_rpm`` budget.
     """
 
     configure_opik()
@@ -270,11 +190,9 @@ def serve_deployments(limit: int) -> None:
 
 
 def github_repo() -> str:
-    """The ``<owner>/<repo>`` this checkout's ``origin`` remote points at.
+    """Return the ``<owner>/<repo>`` of the ``origin`` remote.
 
-    Read from git so a fork deploys its own code with nothing to configure, on a
-    laptop and in the fork's CD alike. Accepts HTTPS and SSH remotes; any token
-    embedded in the remote URL is dropped.
+    It is read from git so that a fork deploys its own code without configuration.
     """
 
     result = subprocess.run(
@@ -303,20 +221,12 @@ def deploy_cloud_pipelines(
     job_env: dict[str, str],
     groups: tuple[str, ...] = (),
 ) -> list[str]:
-    """Deploy every pipeline to Prefect Cloud, bound to a Managed work pool.
+    """Deploy the pipelines to a Prefect Managed work pool and return their ids.
 
-    Flow code is pulled from :func:`github_repo` at ``git_ref`` (a branch like ``main``
-    or a commit SHA) using the GitHub PAT in the :data:`PAT_BLOCK_NAME` Secret
-    block; :class:`_GitRepoWithPipInstall` adds a ``pip install`` pull step so the
-    managed run can import ``tree``. ``job_env`` is the managed-run environment
-    (``job_variables.env``) — typically :func:`managed_env_templates`, whose
-    secret/config values are ``{{ prefect.blocks.secret.* }}`` /
-    ``{{ prefect.variables.* }}`` references resolved at run time. So this carries
-    no raw secrets and the CD path needs only the Prefect API creds. ``groups``
-    (see :data:`DEPLOYMENT_GROUPS`) narrows the deploy to one pipeline family;
-    empty deploys all. Returns the deployment ids.
-
-    Synchronous: all the Prefect ``Flow``/``Secret`` helpers are sync in 3.6.
+    ``git_ref`` is a branch or a commit SHA. ``job_env`` comes from
+    :func:`managed_env_templates`, so the deployment stores no secret.
+    :data:`MANAGED_IMAGE` pins Python 3.14, because the default image runs 3.12 and
+    ``tree-memory`` does not install on it.
     """
 
     url = f"https://github.com/{github_repo()}.git"
@@ -348,12 +258,6 @@ def deploy_cloud_pipelines(
     return deployment_ids
 
 
-# Runtime config the managed flows need in their environment, mapped to a Prefect
-# store seeded by ``prefect_pipelines_setup.py up`` from the operator's env.
-# :func:`managed_env_templates` turns each into a ``{{ ... }}`` reference resolved
-# at run time, so the deployment (and the CD path that re-applies it) never carries
-# a raw value. ``(store_name, ENV_VAR, is_secret)`` — secrets → ``Secret`` blocks
-# (hyphenated names); non-secret config → ``Variable``s (lowercase/underscore).
 RUNTIME_CONFIG: list[tuple[str, str, bool]] = [
     ("tree-mongo-password", "MONGO_INITDB_ROOT_PASSWORD", True),
     ("tree-google-api-key", "GOOGLE_API_KEY", True),
@@ -373,13 +277,10 @@ RUNTIME_CONFIG: list[tuple[str, str, bool]] = [
 
 
 def managed_env_templates() -> dict[str, str]:
-    """The ``job_variables.env`` for managed runs — a STATIC template mapping.
+    """Build the ``job_variables.env`` of the managed runs.
 
-    Every secret/config value is a ``{{ prefect.blocks.secret.* }}`` or
-    ``{{ prefect.variables.* }}`` reference Prefect resolves at run time, so this
-    reads NO environment and carries NO raw secrets — both ``up`` and the CD path
-    apply the identical mapping. (No ``PYTHONPATH`` needed: ``tree`` is
-    pip-installed by :func:`worker_pip_packages`, not imported off the clone.)
+    Each value refers to a Secret block or a Variable that
+    ``prefect_pipelines_setup.py up`` creates. Prefect resolves it at run time.
     """
 
     env: dict[str, str] = {"MCP_SKIP_INDEX_BOOTSTRAP": "true"}
@@ -392,13 +293,7 @@ def managed_env_templates() -> dict[str, str]:
 
 
 def deployment_full_names(groups: tuple[str, ...] = ()) -> list[str]:
-    """``flow_name/deployment_name`` for each managed deployment.
-
-    The id Prefect addresses a deployment by — used by
-    ``deploy/prefect_pipelines_setup.py`` to read/delete them in ``status`` /
-    ``down`` without re-listing the topology. ``groups`` narrows the set exactly
-    as in :func:`deploy_cloud_pipelines`, so all four verbs share one selector.
-    """
+    """Return the ``flow_name/deployment_name`` ids that Prefect uses."""
 
     return [
         f"{spec.flow.name}/{spec.name}" for spec in _active_deployment_specs(groups)
@@ -406,9 +301,6 @@ def deployment_full_names(groups: tuple[str, ...] = ()) -> list[str]:
 
 
 def _git_ref_kwarg(git_ref: str) -> dict[str, str]:
-    """Route ``git_ref`` to ``commit_sha`` (40-char hex) or ``branch`` for
-    :class:`GitRepository` — a clone can pin a commit OR track a branch."""
-
     is_sha = len(git_ref) == 40 and all(
         c in "0123456789abcdef" for c in git_ref.lower()
     )

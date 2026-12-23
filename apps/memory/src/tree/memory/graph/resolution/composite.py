@@ -1,22 +1,4 @@
-"""Composite resolver chain.
-
-Chains the per-strategy resolvers in fixed order:
-
-    Alias → Exact → Fuzzy → Semantic
-
-Short-circuits on the first non-``"none"`` result. The fuzzy stage is dropped
-from the active chain (with a one-shot INFO log) when ``rapidfuzz`` is not
-installed; the semantic stage is skipped entirely if no embedding model is
-supplied to the constructor.
-
-The composite enforces ``type_strict`` at this layer: callers pass an
-``existing_entities`` mapping keyed by :class:`NodeType`, and a PERSON named
-"Alice" can never match against a TASK named "Alice" — even if the leaf
-resolvers would otherwise score them as identical.
-
-See ``RESOLUTION_MODULE.md`` §6–§7 for the chain semantics and §7.4 for the
-``find_matches`` review-tooling API that this module stubs out.
-"""
+"""Resolver chain that returns the first match."""
 
 from __future__ import annotations
 
@@ -35,13 +17,10 @@ logger = logging.getLogger(__name__)
 
 
 class CompositeResolver:
-    """Run the four resolvers in chain order and return the first hit.
+    """Try the alias, exact, fuzzy and semantic resolvers in that order.
 
-    Construction:
-        - Always builds Alias, Exact, and Fuzzy resolvers.
-        - Builds the Semantic resolver only when ``embedding_model`` is set.
-        - Drops Fuzzy from the active chain (and emits exactly one INFO log)
-          when ``rapidfuzz`` is unavailable at construction time.
+    The fuzzy stage needs ``rapidfuzz``, and the semantic stage needs an
+    embedding model. A stage without its dependency is skipped.
     """
 
     def __init__(
@@ -82,12 +61,6 @@ class CompositeResolver:
         candidate_names: Iterable[str],
         existing_aliases: Mapping[str, list[str]] | None = None,
     ) -> ResolvedEntity:
-        """Run the chain in order; return the first non-``"none"`` result.
-
-        Materializes ``candidate_names`` once because each resolver iterates
-        it independently.
-        """
-
         candidates = list(candidate_names)
 
         result = self._alias.resolve(name, entity_type, candidates, existing_aliases)
@@ -140,24 +113,17 @@ class CompositeResolver:
         existing_entities: Mapping[NodeType, list[str]],
         existing_aliases: Mapping[str, list[str]],
     ) -> list[ResolvedEntity]:
-        """Preferred entry point for the pipeline.
+        """Resolve each entity against the existing entities of its own type.
 
-        ``existing_entities`` is pre-grouped by type. With
-        ``type_strict=True`` (the default), the resolver only ever sees the
-        candidates for the entity's own type — so a PERSON "Alice" can't
-        bleed across into a TASK "Alice".
+        A person named "Alice" then never matches a task named "Alice". With
+        ``type_strict=False`` the candidates of every type are combined.
+
+        All names are embedded up front in batches. Otherwise the semantic stage
+        would send one request per name.
         """
 
         entity_list = list(entities)
 
-        # Pre-warm the semantic resolver's embedding cache with one batched
-        # request covering every input name AND every candidate name, instead
-        # of letting ``SemanticMatchResolver._embed_cached`` issue a separate
-        # request per name during the cosine loop. Only the semantic stage
-        # uses embeddings, so this is a no-op when the semantic resolver is
-        # disabled. The alias / exact / fuzzy stages may short-circuit ahead
-        # of semantic, but pre-warming the full set keeps the request count to
-        # ``ceil(total_names / cap)`` regardless of which stage wins.
         if self._semantic is not None:
             prewarm_names: list[str] = [name for name, _ in entity_list]
             for bucket in existing_entities.values():
@@ -169,7 +135,6 @@ class CompositeResolver:
             if self._type_strict:
                 type_candidates = list(existing_entities.get(entity_type, []))
             else:
-                # Non-strict: union over all types. Preserves order/dedup.
                 seen: set[str] = set()
                 type_candidates = []
                 for bucket in existing_entities.values():
@@ -193,14 +158,4 @@ class CompositeResolver:
         entity_type: NodeType,
         top_k: int = 5,
     ) -> list[ResolutionMatch]:
-        """Reserved for future human-review tooling.
-
-        Intentionally unimplemented: the review surface in #014 hasn't been
-        designed yet, and we don't want to commit to semantics that may need
-        to change. The signature is fixed so #014 can drop in an
-        implementation without API churn.
-        """
-
-        raise NotImplementedError(
-            "Reserved for future review tooling — see RESOLUTION_MODULE.md §7.4"
-        )
+        raise NotImplementedError("Reserved for future review tooling")

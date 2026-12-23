@@ -1,16 +1,3 @@
-"""Entry point for the Tree Memory MCP server.
-
-The server pins no user: each call resolves its **Request user** — over stdio
-from ``TREE_USER_IDENTIFIER`` in the process env, over HTTP from the
-``horizon-actor-email`` header (``tree.mcp.request_user``, ADR-014).
-
-Usage:
-    make memory-serve-mcp
-    make memory-serve-mcp TRANSPORT=streamable-http
-    uv run python scripts/serve_mcp.py --transport http
-    uv run python scripts/serve_mcp.py --cloud   # stdio proxy to the deployed server
-"""
-
 from __future__ import annotations
 
 import logging
@@ -35,7 +22,11 @@ init_logger()
     help="Serve a proxy to the deployed server instead of the local one.",
 )
 def main(transport: str | None, cloud: bool) -> None:
-    """Start the MCP server."""
+    """Start the Tree Memory MCP server.
+
+    Each call runs as one user. Over stdio, TREE_USER_IDENTIFIER names that user.
+    Over HTTP, the horizon-actor-email header does.
+    """
 
     if cloud:
         from tree.mcp.client import get_cloud_proxy

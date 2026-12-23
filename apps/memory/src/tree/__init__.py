@@ -1,8 +1,8 @@
 """Tree memory app.
 
-Silences the Python 3.14 warning that Opik's bundled REST client emits on import
-because it still loads ``pydantic.v1``; Opik works regardless and the warning
-otherwise opens the output of every command.
+Silences the warning that Opik's bundled REST client emits on Python 3.14
+because it loads ``pydantic.v1``. Opik works regardless, and the warning would
+open the output of every command.
 """
 
 import warnings

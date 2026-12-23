@@ -1,20 +1,7 @@
-"""The ``memory_clusters`` collection: one row per **Memory cluster** (ADR-007 §3).
+"""The ``memory_clusters`` collection: one row per **Memory cluster**.
 
-A **Clustering run** groups a user's embedded **Child chunk**s and writes one
-:class:`MemoryCluster` per non-noise cluster. The rows are DERIVED, per-run
-artefacts with their own lifecycle — a new run deletes the user's previous rows
-and writes fresh ones, so there is no run history and nothing is ever diffed
-across runs.
-
-Why a separate collection rather than cluster nodes in ``memory`` (ADR-007 §3):
-as ``memory`` nodes they would need edges to their members (graphrag-only,
-contradicting the mode-orthogonality of clustering), they would pollute
-``$vectorSearch`` / ``$search`` results and the graph tools, and "delete the
-previous run" would become a graph mutation. Membership therefore lives on the
-chunk (``MemoryEntry.cluster_id``), which is what the **Embedding map** draws.
-
-Noise is NOT a row: chunks HDBSCAN could not place get ``cluster_id = -1`` and
-coordinates on the chunk, but no cluster row and no name.
+Clusters are not nodes in ``memory``, because they would show up in search
+results and in the graph tools.
 """
 
 from __future__ import annotations
@@ -27,34 +14,16 @@ from pydantic import BaseModel, Field, field_validator
 from pymongo import IndexModel
 
 MEMORY_CLUSTERS_COLLECTION = "memory_clusters"
-"""Name of the collection holding every **Memory cluster** row — the ONE spelling.
-
-:class:`MemoryCluster`'s ``Settings.name`` and every raw-pymongo reader read
-THIS constant, so a future rename is a one-line change (the lesson of the
-``knowledge_graph`` -> ``memory`` rename, ADR-006).
-"""
 
 
 def build_cluster_id(user_id: PydanticObjectId, cluster_id: int) -> str:
-    """Build a tenant-scoped cluster ``_id``: ``"{user_id}:cluster:{cluster_id}"``.
-
-    Deterministic, exactly like :func:`tree.entities.memory.build_node_id`: the
-    id IS the upsert key, so re-running the writer for a given run is
-    idempotent, and two tenants can never share a row.
-
-    ``user_id`` is a **required, positional** parameter — forgetting it is a
-    type-checker error, never a silent runtime fallback.
-    """
-
     return f"{user_id}:cluster:{cluster_id}"
 
 
 class ClusterCentroid(BaseModel):
-    """A cluster's centre in **Embedding map** space (ADR-007 §3).
+    """The mean ``viz.x`` and ``viz.y`` of a cluster's members.
 
-    2-D DISPLAY coordinates — the mean of its members' ``viz.x`` / ``viz.y``,
-    not a centre in the 1024-d embedding space (that one is transient: it is
-    computed during sampling and never stored).
+    It is not the cluster's centre in the embedding space.
     """
 
     x: float = Field(description="Centroid x in the 2-D Embedding map space.")
@@ -62,12 +31,7 @@ class ClusterCentroid(BaseModel):
 
 
 class MemoryCluster(BeanieDocument):
-    """One HDBSCAN cluster of a user's **Child chunk** embeddings (ADR-007 §3).
-
-    Written wholesale by a **Clustering run** and read (never computed) by the
-    ``visualize_memory_embeddings`` MCP tool and the CLI. Mode-orthogonal:
-    identical in ``rag`` and ``graphrag``, with no graph rows and no edges.
-    """
+    """One HDBSCAN cluster of a user's **Child chunk** embeddings."""
 
     id: str
 
@@ -81,9 +45,6 @@ class MemoryCluster(BeanieDocument):
             "from the Embedding map."
         ),
     )
-    # No ``ge=0`` constraint: the validator below owns the bound so the error
-    # message can explain WHY (-1 is noise), instead of a bare "greater than or
-    # equal to 0".
     cluster_id: int = Field(
         description=(
             "HDBSCAN label, unique per run and per user. Noise (-1) never gets "
@@ -118,11 +79,9 @@ class MemoryCluster(BeanieDocument):
     @field_validator("cluster_id", mode="after")
     @classmethod
     def _reject_noise(cls, value: int) -> int:
-        """Noise (``-1``) is never a cluster row (ADR-007 §3).
+        """Reject ``-1``, the HDBSCAN label for noise.
 
-        HDBSCAN's ``-1`` label is "not in any cluster", so a ``-1`` row would be
-        a named cluster of everything the algorithm refused to group. The
-        marker lives on the chunk (``MemoryEntry.cluster_id``) instead.
+        This check replaces a ``ge=0`` constraint so that the error can say why.
         """
 
         if value < 0:
@@ -135,13 +94,6 @@ class MemoryCluster(BeanieDocument):
     @field_validator("created_at", mode="after")
     @classmethod
     def _require_tz_aware(cls, value: datetime) -> datetime:
-        """Reject naive datetimes on ``created_at``.
-
-        Per ``CLAUDE.md``: all datetimes are timezone aware (UTC by default).
-        A naive value would silently corrupt later comparisons against a
-        tz-aware ``now`` (e.g. "which run is the latest").
-        """
-
         if value.tzinfo is None:
             raise ValueError(
                 f"created_at must be timezone-aware (UTC); got naive datetime {value!r}"
@@ -151,9 +103,6 @@ class MemoryCluster(BeanieDocument):
     class Settings:
         name = MEMORY_CLUSTERS_COLLECTION
         indexes = [
-            # The two reads this collection serves: "every cluster of this
-            # user's latest run" (the map + the MCP tool) and "delete this
-            # user's previous run" (the writer). Both are (user_id, run_id).
             IndexModel(
                 [("user_id", 1), ("run_id", 1)],
                 name="user_run",

@@ -1,25 +1,4 @@
-"""Embedding model that calls the Voyage AI multimodal embeddings API.
-
-Uses ``aiohttp`` to call ``POST https://ai.mongodb.com/v1/multimodalembeddings``
-(the Atlas-hosted Voyage API — Atlas-issued ``al-`` model keys ONLY
-authenticate against ``ai.mongodb.com``, not the legacy ``api.voyageai.com``)
-directly, wrapping text inputs as multimodal content. Image support can be
-added later by extending the ``embed`` method or adding an ``embed_multimodal``
-method.
-
-**Rate-limit behavior.** Voyage's free tier is 3 RPM / 10K TPM (see
-https://docs.voyageai.com/docs/pricing); the per-task Prefect retry count
-(``retries=2`` on ``embed_entities_task``) is not enough to ride out a
-60-second rate window on its own. ``embed`` therefore wraps the POST in
-an internal exponential-backoff loop that retries on HTTP 429 and fails
-fast on every other non-200 status, so Prefect's retry budget isn't
-burned on transient rate-limit errors. The schedule is configurable via
-``rate_limit_backoff_seconds``; when it runs out, ``embed`` surfaces an
-``ExtractionError`` whose message contains the literal anchor
-``"rate-limit retries exhausted"`` so operators can grep for it. This
-logic was originally implemented on a separate text-only client and
-folded into the multimodal client in #038 when the project consolidated
-on a single voyage client (``voyage-multimodal-3``).
+"""Client for the Voyage AI multimodal embeddings API. It sends text only.
 
 API docs: https://docs.voyageai.com/docs/multimodal-embeddings
 """
@@ -45,12 +24,7 @@ _API_URL = "https://ai.mongodb.com/v1/multimodalembeddings"
 
 
 def _record_voyage_cost(model: str, body: dict) -> None:
-    """Record Voyage multimodal usage + manual cost on the current Opik span.
-
-    Fully exception-safe. The multimodal response carries ``usage.total_tokens``
-    (text token count); cost is ``total_tokens × price_per_token`` from the YAML
-    price map. Models absent from the map record usage with ``total_cost=0``.
-    """
+    """Record usage and cost in Opik. Errors are logged and never raised."""
 
     try:
         usage = body.get("usage") or {}
@@ -66,14 +40,10 @@ def _record_voyage_cost(model: str, body: dict) -> None:
             total_tokens=total_tokens,
             total_cost=cost,
         )
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break embed
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Opik Voyage cost recording no-op: %s", exc)
 
 
-# Known native output dimensions per Voyage multimodal model id. Used when
-# the caller does not request Matryoshka truncation via ``output_dimension``.
-# Source: https://docs.voyageai.com/docs/multimodal-embeddings — keep in
-# lockstep with the API docs.
 _MODEL_NATIVE_DIMENSIONS: dict[str, int] = {
     "voyage-multimodal-3": 1024,
     "voyage-multimodal-3.5": 1024,
@@ -81,23 +51,10 @@ _MODEL_NATIVE_DIMENSIONS: dict[str, int] = {
 
 
 class VoyageMultimodalEmbeddingModel(BaseEmbeddingModel):
-    """Embedding model backed by the Voyage AI multimodal embeddings API.
+    """Embedding model for the Voyage multimodal endpoint.
 
-    Each text string is wrapped as a single-element multimodal input::
-
-        {"content": [{"type": "text", "text": "..."}]}
-
-    Supports the per-call **Embedding role** (``embed(..., input_type=...)``
-    → the API's ``input_type`` field) for retrieval-optimised embeddings, and
-    ``output_dimension`` for Matryoshka truncation
-    (``voyage-multimodal-3.5`` supports 256, 512, 1024, 2048).
-
-    Calls to :meth:`embed` are wrapped in an exponential-backoff loop that
-    retries transient HTTP 429 (rate-limit) responses and fails fast on
-    every other non-200 status. The retry schedule is overridable via the
-    ``rate_limit_backoff_seconds`` constructor parameter; when the
-    schedule runs out, :meth:`embed` raises ``ExtractionError`` with the
-    anchor message ``"rate-limit retries exhausted"``.
+    ``voyage-multimodal-3.5`` accepts an ``output_dimension`` of 256, 512, 1024
+    or 2048.
     """
 
     def __init__(
@@ -123,12 +80,7 @@ class VoyageMultimodalEmbeddingModel(BaseEmbeddingModel):
 
     @property
     def dimensions(self) -> int:
-        """Output vector size.
-
-        Uses the caller-supplied Matryoshka ``output_dimension`` when set,
-        otherwise the model's native dimensionality from
-        ``_MODEL_NATIVE_DIMENSIONS``.
-        """
+        """The native sizes come from https://docs.voyageai.com/docs/multimodal-embeddings."""
 
         if self._output_dimension is not None:
             return self._output_dimension
@@ -147,19 +99,9 @@ class VoyageMultimodalEmbeddingModel(BaseEmbeddingModel):
     async def embed(
         self, texts: list[str], input_type: EmbeddingRole | None = None
     ) -> list[list[float]]:
-        """Embed text strings via the Voyage multimodal API.
+        """Embed ``texts`` and retry HTTP 429 on the backoff schedule.
 
-        ``input_type`` — the **Embedding role** — is sent verbatim as the
-        API's ``input_type`` field; ``None`` leaves the key out of the
-        payload, which is Voyage's symmetric default.
-
-        Retries transparently on HTTP 429 per
-        ``self._rate_limit_backoff_seconds``; fails fast on every other
-        non-200 status. Raises ``ExtractionError`` when the backoff
-        schedule is exhausted or any non-rate-limit failure occurs.
-
-        Wrapped in an Opik ``llm``-type span; on success records
-        ``usage.total_tokens`` and a manual ``total_cost`` (fail-open).
+        Every other HTTP failure raises at once with its ``status_code``.
         """
 
         if not texts:
@@ -182,18 +124,9 @@ class VoyageMultimodalEmbeddingModel(BaseEmbeddingModel):
             "Content-Type": "application/json",
         }
 
-        # Exponential-backoff loop for HTTP 429 (rate limit). All other
-        # statuses fail fast — they are not transient. Free-tier Voyage
-        # is 3 RPM, so even normal extraction runs into 429s; without
-        # this retry the Prefect task burns its retry budget and the
-        # entire flow fails. See ``tracker/038-consolidate-voyage-clients``
-        # for the consolidation that moved this loop here from the
-        # deprecated text-only client.
         backoff_iter = iter(self._rate_limit_backoff_seconds)
         while True:
             try:
-                # One ``embedding-requests`` slot per real POST attempt (fail-open;
-                # placement rationale in ``acquire_embedding_slot``).
                 await acquire_embedding_slot()
                 timeout = aiohttp.ClientTimeout(total=self._timeout)
                 async with aiohttp.ClientSession(
@@ -237,7 +170,6 @@ class VoyageMultimodalEmbeddingModel(BaseEmbeddingModel):
                             )
 
                         _record_voyage_cost(self._model, body)
-                        # A missing ``index`` falls back to the item's position.
                         return vectors_in_input_order(
                             [
                                 (item.get("index", position), item["embedding"])

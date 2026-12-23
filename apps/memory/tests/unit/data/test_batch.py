@@ -32,7 +32,7 @@ async def _isolated_task(items: list[int]) -> list[int]:
 
 @flow
 async def _isolated_flow(items: list[int]) -> list[int]:
-    """A leaf batch flow: one feed-level gather in the BODY, one inside a task."""
+    """A leaf batch flow with one feed-level gather in the body and one inside a task."""
 
     await gather_isolated(items, _fail_on_two)
     return await _isolated_task(items)

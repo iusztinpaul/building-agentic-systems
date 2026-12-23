@@ -1,27 +1,4 @@
-"""YouTube transcript fetcher backed by Bright Data's Web Scraper API.
-
-`BrightDataTranscriptFetcher` collects the real caption transcript (plain text
-plus timestamped segments) AND rich metadata (title, channel, channel id,
-publish date, duration, description) from the pre-built YouTube dataset
-``gd_lk56epmy2i5g7lzu0k``, at ~$0.70/1,000 records — orders of magnitude
-cheaper than Gemini video tokens. It is the PRIMARY backend; the Gemini
-fetcher is the fallback (ADR-004).
-
-Design notes:
-- COMPLETELY separate from `GeminiTranscriptFetcher`: no base class, no
-  inheritance. The two share only the contract
-  ``async fetch_many(list[str]) -> list[FetchedTranscript | None]``. A formal
-  interface waits for a real third backend (ADR-004, Decision 4).
-- ONE collection per batch: every resolvable input goes into a single
-  `collect(...)` call, the one thin seam unit tests patch.
-- Per-slot misses (unresolvable input, absent record, transcript-less record)
-  return `None` in that slot. Batch-WIDE client errors PROPAGATE — the
-  fallback chain in #092 distinguishes "this video has no transcript" from
-  "the whole collection failed", and flattening them to `None`s would erase
-  that distinction.
-- This layer NEVER emits a WARNING (mirrors the Gemini fetcher): the
-  user-facing warnings live in the pipeline layer.
-"""
+"""The primary **Transcript fetcher**, backed by Bright Data's YouTube dataset."""
 
 from __future__ import annotations
 
@@ -45,20 +22,16 @@ from tree.data.youtube.youtube import canonical_video_url, extract_video_id
 logger = logging.getLogger(__name__)
 
 
-# Bright Data's pre-built YouTube scraper. API identity, not tuning — so a
-# constant here rather than a YAML knob (ADR-004, Decision 7).
 _YOUTUBE_DATASET_ID = "gd_lk56epmy2i5g7lzu0k"
 
-# `formatted_transcript` offsets are milliseconds; `TranscriptSegment` is
-# seconds.
 _MILLISECONDS_PER_SECOND = 1000.0
 
 
 class BrightDataTranscriptFetcher:
-    """The primary YouTube transcript fetcher (Bright Data Web Scraper API).
+    """Fetches caption transcripts and video metadata through Bright Data.
 
-    One `fetch_many` call triggers exactly ONE Bright Data collection over all
-    resolvable inputs and returns a list aligned to the input order.
+    It costs about $0.70 per 1,000 records, which is far cheaper than Gemini video
+    tokens.
     """
 
     def __init__(
@@ -68,13 +41,9 @@ class BrightDataTranscriptFetcher:
         timeout_seconds: float | None = None,
         poll_interval_seconds: float | None = None,
     ) -> None:
-        """Guard the credential up-front and resolve the timing knobs.
+        """Resolve the timing settings and require a Bright Data API key.
 
-        The key is only a construction-time guard (mirroring the Gemini
-        fetcher's raise-on-missing-key shape): the request itself is
-        authenticated inside `collect`, which reads the same
-        ``BRIGHTDATA_API_KEY``. Raising here keeps an unconfigured backend from
-        being constructed at all — #092 never builds one without credentials.
+        ``api_key`` is only checked here. ``collect`` reads the key from the settings.
         """
 
         resolved_key = api_key if api_key is not None else settings.brightdata_api_key
@@ -97,12 +66,15 @@ class BrightDataTranscriptFetcher:
     async def fetch_many(
         self, video_urls_or_ids: list[str]
     ) -> list[FetchedTranscript | None]:
-        """Fetch transcripts for a batch, preserving input order.
+        """Fetch all transcripts in one collection, aligned with the input order.
+
+        A video without a transcript gives ``None`` in its slot. Bright Data bills
+        repeated and invalid inputs, so neither is submitted.
 
         Raises:
             BrightDataConfigurationError, BrightDataRequestError,
-            BrightDataTimeoutError: Batch-wide failures, propagated verbatim so
-                the caller can fall the WHOLE batch back to Gemini.
+            BrightDataTimeoutError: If the whole collection fails. The caller then falls
+                back to Gemini for the whole batch.
         """
 
         if not video_urls_or_ids:
@@ -110,9 +82,6 @@ class BrightDataTranscriptFetcher:
 
         slot_ids = [self._resolve(item) for item in video_urls_or_ids]
 
-        # De-duplicated so a repeated video is collected (and billed) once, and
-        # unresolvable inputs are never submitted at all — invalid inputs are
-        # billable too.
         collectable_ids = list(dict.fromkeys(i for i in slot_ids if i is not None))
         if not collectable_ids:
             return [None] * len(slot_ids)
@@ -134,18 +103,14 @@ class BrightDataTranscriptFetcher:
 
     @staticmethod
     def _resolve(url_or_id: str) -> str | None:
-        """Resolve one input to a video id, `None` (debug-logged) if it can't."""
-
         video_id = extract_video_id(url_or_id)
         if video_id is None:
-            # Silent at this layer; the user-facing WARNING lives in the
-            # pipeline (mirrors the Gemini fetcher).
             logger.debug("Could not resolve video id from input: %r", url_or_id)
         return video_id
 
     @staticmethod
     def _index_by_video_id(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-        """Key records by video id — they come back in an arbitrary order."""
+        """Key records by video id, because Bright Data returns them in arbitrary order."""
 
         indexed: dict[str, dict[str, Any]] = {}
         for record in records:
@@ -159,7 +124,11 @@ class BrightDataTranscriptFetcher:
     def _to_transcript(
         cls, record: dict[str, Any] | None, video_id: str
     ) -> FetchedTranscript | None:
-        """Map one record to a `FetchedTranscript`, `None` if it has no transcript."""
+        """Map one record to a transcript, or ``None`` when it has no transcript.
+
+        The language comes from ``transcription_language``. The similar
+        ``transcript_language`` field lists the languages that YouTube offers.
+        """
 
         if record is None:
             logger.debug("Bright Data returned no record for %s", video_id)
@@ -173,22 +142,21 @@ class BrightDataTranscriptFetcher:
         return FetchedTranscript(
             metadata=cls._to_metadata(record, video_id),
             segments=cls._to_segments(record.get("formatted_transcript")),
-            # ONLY `transcription_language` — `transcript_language` is the list
-            # of languages YouTube OFFERS, not the one this transcript is in.
             language=cls._non_empty_str(record.get("transcription_language")),
             plain_text=plain_text,
         )
 
     @classmethod
     def _to_metadata(cls, record: dict[str, Any], video_id: str) -> VideoMetadata:
-        """Map a record's metadata fields, falling back to the slot's video id."""
+        """Map the metadata fields of one record.
+
+        ``handle_name`` is the display name, which matches the channel name from oEmbed
+        and the feeds. ``youtuber`` is the ``@handle``.
+        """
 
         return VideoMetadata(
             video_id=cls._non_empty_str(record.get("video_id")) or video_id,
             title=cls._non_empty_str(record.get("title")),
-            # `handle_name` is the display name ("Rick Astley"), `youtuber` the
-            # "@handle" — the display name matches what oEmbed/Atom put in
-            # `channel`, so it wins.
             channel=cls._non_empty_str(record.get("handle_name"))
             or cls._non_empty_str(record.get("youtuber")),
             channel_id=cls._non_empty_str(record.get("youtuber_id")),
@@ -199,8 +167,6 @@ class BrightDataTranscriptFetcher:
 
     @classmethod
     def _to_segments(cls, raw_segments: Any) -> list[TranscriptSegment]:
-        """Map `formatted_transcript` entries, converting milliseconds to seconds."""
-
         if not isinstance(raw_segments, list):
             return []
 
@@ -216,7 +182,7 @@ class BrightDataTranscriptFetcher:
 
     @staticmethod
     def _ms_to_seconds(value: Any) -> float:
-        """Milliseconds to seconds; a missing/non-numeric offset becomes 0.0."""
+        """Convert milliseconds to seconds. A missing or non-numeric value becomes 0.0."""
 
         if isinstance(value, bool) or not isinstance(value, int | float):
             return 0.0
@@ -224,27 +190,19 @@ class BrightDataTranscriptFetcher:
 
     @staticmethod
     def _non_empty_str(value: Any) -> str | None:
-        """The value when it is a non-blank string, else `None`."""
-
         if isinstance(value, str) and value.strip():
             return value
         return None
 
     @staticmethod
     def _to_int(value: Any) -> int | None:
-        """The value as an int when it is numeric, else `None`."""
-
         if isinstance(value, bool) or not isinstance(value, int | float):
             return None
         return int(value)
 
     @staticmethod
     def _to_utc_datetime(value: Any) -> datetime | None:
-        """Parse an ISO-8601 timestamp to a tz-aware UTC datetime.
-
-        Unparseable input yields `None`; a naive timestamp is read as UTC. The
-        project forbids naive datetimes downstream, so this never returns one.
-        """
+        """Parse an ISO-8601 timestamp to UTC. A naive timestamp is read as UTC."""
 
         if not isinstance(value, str) or not value.strip():
             return None

@@ -2,25 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// settings.json shape:
-//   {
-//     "hooks": {
-//       "PreToolUse": [ { "matcher": "bash:rm ", "command": "echo ..." }, ... ],
-//       "PostToolUse": [...],
-//       "UserPromptSubmit": [...],
-//       "Stop": [...]
-//     }
-//   }
-//
-// Matcher uses the same pattern syntax as permissions: "toolName" or
-// "toolName:prefix". UserPromptSubmit + Stop ignore the matcher.
-//
-// Project settings (./.tree/settings.json) override user settings
-// (~/.tree/settings.json): their arrays are concatenated (project first), so
-// project hooks run before user hooks for the same event.
-
 export type HookEvent = "PreToolUse" | "PostToolUse" | "UserPromptSubmit" | "Stop";
 
+/**
+ * `matcher` uses the pattern syntax of a permission `Rule`. A hook without one runs for every
+ * tool. `UserPromptSubmit` and `Stop` ignore it.
+ */
 export interface HookDefinition {
   matcher?: string;
   command: string;

@@ -54,8 +54,6 @@ _USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
 
 @pytest.fixture
 def request_user_id() -> PydanticObjectId:
-    """The patched **Request user** seam resolves to this module's tenant."""
-
     return _USER_ID
 
 

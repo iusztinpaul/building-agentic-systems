@@ -1,23 +1,7 @@
-"""Tree's downstream subtype extensions on the POLE+O ontology.
+"""Subtypes that Tree adds to the ``object`` node type.
 
-Tree is the first customer of the
-:func:`tree.entities.ontology.register_node_subtype` API: this module
-layers Tree's personal-assistant vocabulary (``task`` / ``topic`` /
-``project``) on top of the canonical POLE+O parent ``object`` registered in
-:mod:`tree.entities.ontology`. Per `plan.md:155-173`, these are
-**Tree-only** subtypes — NOT canonical POLE+O subtypes — and another
-downstream consumer of this library is free to ignore or re-register
-them.
-
-Import side-effects: importing this module mutates
-:data:`tree.entities.ontology.NODE_REGISTRY` (appends to the
-``object`` parent's ``subtypes`` frozenset) and
-:data:`tree.entities.ontology.SUBTYPE_EXTRAS` (registers
-:class:`ProjectExtras` against ``("object", "project")``). The
-canonical ontology module imports this file at the bottom of its
-own module-level execution so the extensions land before any
-:class:`tree.entities.memory.MemoryEntry` row is
-validated.
+:mod:`tree.entities.ontology` imports this module on its last line, because
+the registrations need the ``object`` type to exist.
 """
 
 from __future__ import annotations
@@ -28,15 +12,7 @@ from tree.entities.ontology import register_node_subtype
 
 
 class ExternalRef(BaseModel):
-    """Pointer to a richly-tracked record in a third-party system.
-
-    Used by :class:`ProjectExtras` so an ``object/project`` node in the
-    knowledge graph stays a lightweight handle while the live
-    canonical state — title, status, milestones, etc. — is owned by
-    the user's project / task manager (Linear, Notion, Todoist,
-    GitHub, ...). Set via direct writes (MCP tool / sync job), not
-    LLM extraction.
-    """
+    """Pointer to a record that a third-party system owns."""
 
     system: str = Field(
         description=(
@@ -61,12 +37,9 @@ class ExternalRef(BaseModel):
 
 
 class ProjectExtras(BaseModel):
-    """Extra properties layered on top of :class:`ObjectProperties` when
-    a node is registered as ``(type='object', subtype='project')``.
+    """Extra properties of an ``object`` node with the ``project`` subtype.
 
-    Only adds the optional ``external_ref`` handle today; the rest of
-    the project's state lives in the third-party system and is fetched
-    on demand by downstream agents.
+    The external system owns the rest of the project's state.
     """
 
     external_ref: ExternalRef | None = Field(
@@ -78,16 +51,6 @@ class ProjectExtras(BaseModel):
         ),
     )
 
-
-# ---------------------------------------------------------------------------
-# Subtype registrations
-# ---------------------------------------------------------------------------
-#
-# Calling ``register_node_subtype`` mutates ``NODE_REGISTRY`` at import
-# time. Re-registering the same subtype on the same parent is idempotent
-# (the spec stores a frozenset; the union is a no-op when the subtype is
-# already present). The ``description`` argument is accepted for
-# forward-compat with the subtype-aware prompt landing in #030.
 
 register_node_subtype(
     "object",

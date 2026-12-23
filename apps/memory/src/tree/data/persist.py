@@ -1,13 +1,4 @@
-"""Insert a freshly ingested Document, upgrading a LATENT placeholder that won the race.
-
-Every loader checks ``(user_id, source_uri)`` with ``find_one`` before inserting, but a
-batch loads its items concurrently (``gather_isolated``): while article A is between its
-``find_one`` and its ``insert``, article B's reference resolution can insert a LATENT
-placeholder for A. The ``(user_id, source_uri)`` unique index (ADR-010) then rejects A's
-real row. Skipping on that ``DuplicateKeyError`` would leave only the placeholder — the
-article is silently lost. This helper upgrades the placeholder in place instead, the
-same ``replace`` the loaders already do when ``find_one`` sees a LATENT row.
-"""
+"""Insert of a new document that can race with a LATENT placeholder."""
 
 import logging
 
@@ -19,10 +10,14 @@ logger = logging.getLogger(__name__)
 
 
 async def insert_or_upgrade_latent(doc: Document) -> Document | None:
-    """Insert ``doc``; on a unique-key race, upgrade a LATENT placeholder in place.
+    """Insert ``doc``, or replace the LATENT placeholder that was stored first.
 
-    Returns the persisted ``doc``, or ``None`` when a real (non-LATENT) row for the
-    same ``(user_id, source_uri)`` won the race — a clean duplicate skip.
+    The items of a batch load concurrently. While one article is between its
+    duplicate check and its insert, another article that links to it can insert
+    a placeholder for it. The unique index on ``(user_id, source_uri)`` then
+    rejects the real document. Skipping it would lose the article.
+
+    Returns ``None`` when a real document was stored first.
     """
 
     try:

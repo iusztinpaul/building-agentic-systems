@@ -1,14 +1,4 @@
-"""Semantic resolver backed by an :class:`~tree.models.base.BaseEmbeddingModel`.
-
-Computes cosine similarity between the input name's embedding and each
-candidate's embedding; returns the highest-similarity candidate above
-``threshold``. Embeddings are cached per-instance in a bounded LRU keyed on
-the normalized name string, so repeated lookups for hot names stay cheap
-without unbounded memory growth across long-running pipelines.
-
-See ``RESOLUTION_MODULE.md`` §6 and ``RESOLUTION_DEDUP_ALGORITHM.md`` §3 for
-the chain placement (alias → exact → fuzzy → semantic).
-"""
+"""Resolver that compares name embeddings."""
 
 from __future__ import annotations
 
@@ -24,17 +14,12 @@ from tree.models.base import BaseEmbeddingModel
 
 
 class SemanticMatchResolver(AbstractResolver):
-    """Resolve via cosine similarity over learned embeddings.
+    """Return the candidate with the highest cosine similarity to the name.
 
-    The cache is per-instance and bounded by ``cache_max_size``; eviction is
-    least-recently-used (oldest-by-access). The cache key is the normalized
-    form of the name, so ``"Alice"``, ``"  alice "``, and ``"ALICE"`` all
-    share one slot.
-
-    Every embed here is role-less (``input_type=None``, ADR-009 §5): this
-    resolver compares a name to other names — symmetric — and the vector is
-    never persisted. Its LRU therefore never mixes **Embedding role**s, so a
-    cached vector is always comparable with a freshly computed one.
+    Embeddings are cached per normalized name, and the least recently used
+    entry is evicted first. Names are embedded without an **Embedding role**,
+    because a comparison between two names is symmetric and the vectors are
+    never stored.
     """
 
     def __init__(
@@ -50,30 +35,15 @@ class SemanticMatchResolver(AbstractResolver):
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
 
     def clear_cache(self) -> None:
-        """Empty the embedding cache. Subsequent lookups recompute."""
-
         self._cache.clear()
 
     async def prewarm_cache(self, names: Iterable[str]) -> None:
-        """Batch-embed every uncached ``name``, then populate the LRU.
+        """Embed the uncached names in batches and cache them.
 
-        Packs all the not-yet-cached names into synchronous requests bounded
-        by ``models.embedding_batch`` (via
-        :func:`tree.memory.rag.embedding_text.embed_in_batches`) and seeds the
-        cache, so the subsequent cosine loop is pure cache hits — instead of
-        :meth:`_embed_cached` embedding one name per request.
-
-        Preserves the LRU and its eviction semantics: each warmed name is
-        inserted through the same normalized-key path as :meth:`_embed_cached`
-        and the cache is trimmed to ``cache_max_size`` (oldest-first)
-        afterward. Already-cached names are skipped and their recency is left
-        untouched. Names that collapse to the same normalized key are embedded
-        once.
+        Without this step ``_embed_cached`` sends one request per name. Names that
+        are already cached keep their place in the eviction order.
         """
 
-        # Collect the surface forms whose normalized key is not already
-        # cached, de-duplicated by normalized key, preserving first-seen order
-        # so the embed request order is deterministic for tests.
         to_embed: list[str] = []
         seen_keys: set[str] = set()
         for name in names:
@@ -90,34 +60,27 @@ class SemanticMatchResolver(AbstractResolver):
         for name, embedding in zip(to_embed, vectors, strict=True):
             self._cache[self._normalize(name)] = embedding
 
-        # Apply the same LRU bound as _embed_cached.
         while len(self._cache) > self._cache_max_size:
             self._cache.popitem(last=False)
 
     async def _embed_cached(self, name: str) -> list[float]:
-        """Return the embedding for ``name``, using/updating the LRU cache."""
-
         key = self._normalize(name)
         if key in self._cache:
-            # LRU hit: move to most-recently-used end.
             self._cache.move_to_end(key)
             return self._cache[key]
 
         vectors = await self._embedding_model.embed([name])
         embedding = vectors[0]
         self._cache[key] = embedding
-        # Evict the least-recently-used entry if we are over budget.
         while len(self._cache) > self._cache_max_size:
             self._cache.popitem(last=False)
         return embedding
 
     @staticmethod
     def _cosine_similarity(a: list[float], b: list[float]) -> float:
-        """Return cosine similarity clamped to ``[0.0, 1.0]``.
+        """Return the cosine similarity clamped to ``[0.0, 1.0]``.
 
-        Small negative values (~ -1e-9) are common with floating-point math
-        even when vectors are mathematically non-negative — clamping keeps
-        the resolver from returning sub-zero confidences.
+        Floating-point error can push the raw value slightly outside the range.
         """
 
         dot = 0.0
@@ -130,7 +93,6 @@ class SemanticMatchResolver(AbstractResolver):
         if norm_a == 0.0 or norm_b == 0.0:
             return 0.0
         score = dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
-        # Defensive clamp: floating-point can produce -1e-9 or 1 + 1e-9.
         if score < 0.0:
             return 0.0
         if score > 1.0:
@@ -176,10 +138,10 @@ class SemanticMatchResolver(AbstractResolver):
         candidate_names: Iterable[str],
         existing_aliases: Mapping[str, list[str]] | None = None,
     ) -> list[ResolvedEntity]:
-        """Resolve each ``(name, type)`` sequentially.
+        """Resolve each entity in order.
 
-        Sequential rather than gather()'d so the per-instance LRU cache is
-        warmed deterministically — important for the cache-eviction tests.
+        The calls are sequential so that the cache fills in a deterministic
+        order.
         """
 
         candidates = list(candidate_names)

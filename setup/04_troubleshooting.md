@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the setup check. It finds the first thing that is broken and prints the command that fixes it:
+Start with the setup check. It prints a fix under each `[FAIL]`:
 
 ```bash
 make check-setup
@@ -12,7 +12,7 @@ Your terminal was open before you installed `uv`. Open a new one. If it still fa
 
 ## `.env file is missing`
 
-Create it, from the repository root:
+Create it from the repository root:
 
 ```bash
 cp .env.example .env
@@ -36,7 +36,7 @@ sudo usermod -aG docker $USER
 
 ## `port is already allocated`
 
-Another program uses a port the stack needs: `27017` (MongoDB), `27028` (search), or `4200` (Prefect). Usually, it's another MongoDB on your machine. Find it, replacing the port with the one from the error:
+Another program uses a port the stack needs: `27017` (MongoDB), `27028` (search), or `4200` (Prefect). Usually, it's another MongoDB on your machine. Find the program, replacing `27017` with the port from the error:
 
 ```bash
 lsof -i :27017
@@ -52,7 +52,7 @@ The stack needs about 5 GB for its Docker images. See what takes up the space:
 docker system df
 ```
 
-Delete the cache of past builds, which is safe, as Docker recreates it when needed:
+Delete the cache of past builds. This is safe, as Docker recreates it when needed:
 
 ```bash
 docker builder prune
@@ -74,13 +74,13 @@ make local-restart
 
 ## Getting the latest code
 
-We release fixes and new chapters after you clone the repository. Get them with:
+Get the fixes and chapters released after you cloned the repository:
 
 ```bash
 git pull
 ```
 
-If you work on your own fork, which you create in [Chapter 3](../chapters/ch03/03_optional_deploying_prefect.md#2-check-your-fork), pull from the book's repository instead:
+If you work on the fork from [Chapter 3](../chapters/ch03/03_optional_deploying_prefect.md#2-check-your-fork), pull from the book's repository instead:
 
 ```bash
 git pull upstream main

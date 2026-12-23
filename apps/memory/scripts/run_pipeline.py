@@ -1,40 +1,3 @@
-"""
-Run the FULL pipeline end-to-end (data ingest → extraction → index).
-
-A light CLI shim over the two cross-pipeline glue modules — everything is
-controlled there, this script only picks the dispatcher:
-
-* ``--mode offline`` (default) → :func:`tree.offline.dispatch_offline_pipeline`:
-  ONE ``offline-pipeline`` flow run over the selected config sources
-  (``--source-file``/``--uri``; neither → the default backfill+listen set), with
-  ``extraction.num_shards`` fan-out per user (``default.yaml``), followed by the
-  indexing phase (every phase flag left at its default).
-* ``--mode online`` → :func:`tree.online.dispatch_online_pipeline`: ONE
-  ``online-pipeline`` flow run for ONE ``--source`` (URL or local file, read here
-  at the edge) that ingests AND runs extraction inline, then indexes that one
-  document inline. A duplicate source skips extraction.
-
-Both dispatchers submit their (always-registered) core deployment
-fire-and-forget; this CLI then blocks streaming the run's logs (exit non-zero
-on failure) — waiting is a caller concern. Dispatch needs a reachable Prefect
-API with the deployment registered: there is no in-process fallback, so a
-submission failure surfaces here as an error.
-
-Every write is scoped to a ``user_id`` (#020): defaults to the current-session
-user; override with ``USER_ID=<ObjectId>`` or ``USER_IDENTIFIER=<handle>``
-(the Makefile wires these).
-
-Requires:
-    - Prefect server + Mongo running (make local-start)
-    - Workflows served (make memory-serve-workflows)
-
-Usage:
-    make memory-run-pipeline                                       # offline, default sources
-    make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
-    make memory-run-pipeline MODE=online SOURCE="https://www.decodingai.com/p/some-post"
-    uv run python scripts/run_pipeline.py --mode online --source /path/to/notes.md
-"""
-
 import asyncio
 import logging
 import sys
@@ -67,7 +30,6 @@ async def _run_offline(
     source_files: list[str],
     inline_sources: list[dict[str, Any]],
 ) -> None:
-    # These knobs are read by the SERVING process, not by this one.
     warn_ignored_config_overrides("TREE_MODELS__", "TREE_MODAL__", "TREE_EXTRACTION__")
     resolved_user_id = await connect_and_resolve_user(user_id, user_identifier)
     result = await dispatch_offline_pipeline(
@@ -85,7 +47,6 @@ async def _run_online(
     source: str,
     title: str | None,
 ) -> None:
-    # The model / Modal knobs are read by the SERVING process, not by this one.
     warn_ignored_config_overrides("TREE_MODELS__", "TREE_MODAL__")
     resolved_user_id = await connect_and_resolve_user(user_id, user_identifier)
     online_source = build_online_source(source, title)
@@ -97,7 +58,6 @@ async def _run_online(
         logger.error("Invalid source: %s", exc)
         sys.exit(1)
     await wait_for_dispatch(result)
-    # The dispatcher's spans belong to this short-lived process — flush before exit.
     flush_opik()
 
 
@@ -143,7 +103,13 @@ def main(
     source: str | None,
     title: str | None,
 ) -> None:
-    """Run the full pipeline end-to-end: offline batch or one online source."""
+    """Ingest sources, build one user's memory from them, and index it.
+
+    Offline mode ingests the selected source files and URLs. Online mode ingests
+    one source, and stops there when that source is already stored.
+
+    Needs the served workflows (make memory-serve-workflows).
+    """
 
     if mode == MODE_ONLINE:
         if not source:
@@ -155,8 +121,6 @@ def main(
 
     if source or title:
         raise click.UsageError("--source/--title are online-only (pass --mode online).")
-    # Parse + build inline sources from --uri tokens up front so a bad token
-    # (e.g. an explicit huggingface_dataset) fails fast BEFORE any flow runs.
     specs = [parse_uri_token(token) for token in uris]
     inline_sources = [s.model_dump() for s in build_uri_sources(specs)]
     asyncio.run(

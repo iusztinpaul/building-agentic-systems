@@ -1,11 +1,4 @@
-"""The Modal test doubles more than one test module needs (PR #44, Nit 3).
-
-Imported into ``tests/unit/models/conftest.py`` — which is how the fixtures
-below reach every module in this package — and imported DIRECTLY by
-``tests/unit/scripts/test_modal_model_script.py``, because a conftest only
-serves its own directory tree and that module lives in a sibling one. Same
-mechanism as ``tests/prefect_doubles.py``, already imported by four modules.
-"""
+"""Modal doubles that both the ``models`` and the ``scripts`` test packages import."""
 
 from __future__ import annotations
 
@@ -28,11 +21,7 @@ from tree.models import modal_router
 
 
 def endpoint_row(name: str, status: str = "live") -> dict[str, str]:
-    """A ``modal endpoint list --json`` row (modal 1.5.5 columns).
-
-    ``live`` and ``provisioning`` are the two statuses the live run saw
-    (2026-09-21); the id is fake, as every id here is.
-    """
+    """A ``modal endpoint list --json`` row, with the columns of modal 1.5.5."""
 
     return {
         "name": name,
@@ -44,7 +33,7 @@ def endpoint_row(name: str, status: str = "live") -> dict[str, str]:
 
 
 def app_row(description: str, state: str = "deployed") -> dict[str, str]:
-    """A ``modal app list --json`` row (modal 1.5.5 columns)."""
+    """A ``modal app list --json`` row, with the columns of modal 1.5.5."""
 
     return {
         "app_id": "ap-abcdefghijklmnopqrstuv",
@@ -60,17 +49,12 @@ def app_row(description: str, state: str = "deployed") -> dict[str, str]:
 def hub(mocker) -> SimpleNamespace:
     """The Hugging Face API, faked at the transport.
 
-    Returns a namespace with ``cards`` (repo id -> the JSON to answer),
-    ``status`` (repo id -> an HTTP status to answer instead), ``requests``
-    (every request made) and ``error`` (an exception the transport raises).
-    The default answer is a card with no ``base_model``, which is the
-    voyage-4-nano case (no lineage -> the App).
+    The returned namespace maps a repo id to its JSON in ``cards`` or to an HTTP status
+    in ``status``. ``error`` is an exception that the transport raises. The default
+    answer is a card with no ``base_model``.
 
-    The router reads a model's fine-tune lineage whenever Modal answers "not in
-    the catalog", so a test that drives the router un-mocked reaches
-    huggingface.co — which is why the driver's module requests this for EVERY
-    test (an autouse wrapper there), while the router's own tests take it by
-    name.
+    Only the router's ``httpx`` reference is replaced. ``openai`` subclasses
+    ``httpx.Client`` at import time, so patching that class breaks every later import.
     """
 
     state = SimpleNamespace(cards={}, status={}, requests=[], error=None, body=None)
@@ -91,9 +75,6 @@ def hub(mocker) -> SimpleNamespace:
     def _client(**kwargs: Any) -> httpx.Client:
         return httpx.Client(transport=transport, **kwargs)
 
-    # The SHIM replaces the httpx reference the router holds, never
-    # `httpx.Client` itself: openai subclasses that class at import time, and a
-    # patched-out class breaks every later import in the session.
     mocker.patch.object(
         modal_router,
         "httpx",
@@ -105,11 +86,9 @@ def hub(mocker) -> SimpleNamespace:
 def patch_server(
     mocker, module: ModuleType, *, url: str, served_model: str
 ) -> SimpleNamespace:
-    """Patch the three coroutines a Modal client's warm body awaits.
+    """Patch the three coroutines that a Modal client's warm body awaits.
 
-    Patched on the CLIENT's bindings (``module`` is ``modal_embedding`` or
-    ``modal_llm``), so the real modules — and the ``modal`` SDK
-    ``modal_server`` imports — are never exercised.
+    They are patched in ``module``, which is ``modal_embedding`` or ``modal_llm``.
     """
 
     return SimpleNamespace(
@@ -153,7 +132,7 @@ THINKING_LLM = ModalLLMModelConfig(
 
 
 def install_catalog(mocker: MockerFixture) -> None:
-    """Replace the shipped **Modal catalog** with the four entries above."""
+    """Replace the shipped **Modal catalog** with the entries above."""
 
     mocker.patch.object(
         app_config.modal, "embedding_models", [EMBEDDING, PLAIN_EMBEDDING]
@@ -162,12 +141,11 @@ def install_catalog(mocker: MockerFixture) -> None:
 
 
 class WireStub:
-    """An OpenAI-compatible server the REAL ``AsyncOpenAI`` talks to.
+    """An OpenAI-compatible server for the real ``AsyncOpenAI``.
 
-    Only the SDK's transport is replaced, so its timeout, its retry budget and
-    the body it builds are the production ones. ``failures`` are served one per
-    request before ``respond`` takes over: a status to fail with, or an
-    exception the transport raises.
+    Only the SDK's transport is replaced, so its timeout and its retries are the
+    production ones. ``failures`` are served one per request before ``respond`` takes
+    over. Each is an HTTP status or an exception to raise.
     """
 
     def __init__(self, respond: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
@@ -195,8 +173,6 @@ class WireStub:
 
     @property
     def bodies(self) -> list[dict[str, Any]]:
-        """The JSON body of every request, as the server would parse it."""
-
         return [json.loads(request.content) for request in self.requests]
 
 

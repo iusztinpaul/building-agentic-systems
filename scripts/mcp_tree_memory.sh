@@ -1,8 +1,6 @@
 #!/bin/bash
-# Start the tree-memory MCP server that .env.target selects: the local server, or,
-# on prod, a proxy to the deployed one. Reads .env.target itself, as the desktop
-# app loads no shell environment. Never write to stdout: it is the MCP stdio channel.
-# Usage (from .mcp.json): bash scripts/mcp_tree_memory.sh
+# Start the tree-memory MCP server that .env.target selects. Reads .env.target itself, as the
+# desktop app loads no shell environment. Never write to stdout, as it is the MCP stdio channel.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

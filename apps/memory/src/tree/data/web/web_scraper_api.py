@@ -1,17 +1,4 @@
-"""Bright Data Web Scraper API HTTP client (trigger → poll → download).
-
-Thin async wrapper around the Bright Data dataset collection endpoints
-(``/datasets/v3/trigger``, ``/datasets/v3/progress``, ``/datasets/v3/snapshot``).
-Like :mod:`tree.data.web.web_unlocker`, the module is intentionally pure: no
-MongoDB, no Prefect, no ``Document``, no config reads — just credential
-handling and the HTTP calls. Every knob is a parameter, so the caller owns
-timing policy; dataset-specific ids and record mapping live in the caller too.
-
-Collection is ALWAYS async (trigger + poll), never the sync ``/scrape``
-endpoint: a measured collection took ~173 s for a single video, so the sync
-endpoint's 1-minute window would 202-fall-through into this exact polling
-logic on virtually every call (ADR-004, Decision 2).
-"""
+"""HTTP client for Bright Data Web Scraper API dataset collections."""
 
 from __future__ import annotations
 
@@ -34,13 +21,8 @@ _BRIGHTDATA_TRIGGER_URL = "https://api.brightdata.com/datasets/v3/trigger"
 _BRIGHTDATA_PROGRESS_URL = "https://api.brightdata.com/datasets/v3/progress"
 _BRIGHTDATA_SNAPSHOT_URL = "https://api.brightdata.com/datasets/v3/snapshot"
 
-# Per-HTTP-request timeout, distinct from the overall collection bound
-# (``timeout_seconds``): httpx defaults to 5 s, too short for a snapshot
-# download. Mirrors ``web_unlocker.fetch_url``'s 60 s default.
 _HTTP_REQUEST_TIMEOUT_SECONDS = 60.0
 
-# Upper bound on how much of a response body lands in an exception message: a
-# full HTML captcha page is unreadable in logs.
 _MAX_ERROR_BODY_CHARS = 500
 
 _READY_STATUS = "ready"
@@ -60,31 +42,21 @@ async def collect(
 ) -> list[dict[str, Any]]:
     """Run one Bright Data dataset collection and return its records.
 
-    Triggers a collection for ``inputs``, polls ``/progress`` every
-    ``poll_interval_seconds`` until the snapshot is ``ready`` (or ``failed``,
-    or the bound expires), then downloads and returns the parsed records.
+    The synchronous ``/scrape`` endpoint is not used because it waits for one minute
+    only. A measured collection of a single video took about 173 s.
 
     Args:
-        dataset_id: Bright Data scraper identifier (e.g. ``gd_...``).
-        inputs: Collection input rows, e.g. ``[{"url": "https://..."}]``. An
-            empty list is a no-op: no credentials are needed and no request
-            is made.
-        timeout_seconds: Upper bound on the whole poll wait, measured from
-            just after the trigger returns.
-        poll_interval_seconds: Delay between two ``/progress`` reads.
-
-    Returns:
-        The snapshot records verbatim, one dict per collected row.
+        dataset_id: Bright Data scraper identifier, such as ``gd_...``.
+        inputs: Collection input rows, such as ``[{"url": "https://..."}]``. An
+            empty list needs no credentials and makes no request.
+        timeout_seconds: Upper bound on the poll wait, measured from the moment the
+            trigger returns.
 
     Raises:
-        BrightDataConfigurationError: If ``BRIGHTDATA_API_KEY`` is empty
-            (raised before any HTTP request).
-        BrightDataRequestError: On any non-2xx response, a trigger response
-            without a ``snapshot_id``, a ``failed`` collection, a snapshot body
-            that is not a list of records, or a transport failure (connect/read
-            timeout, network, protocol or proxy error).
-        BrightDataTimeoutError: If the snapshot is still not ready after
-            ``timeout_seconds``.
+        BrightDataConfigurationError: If the API key is empty.
+        BrightDataRequestError: On a rejected request, an unusable response, a
+            failed collection, or a transport failure.
+        BrightDataTimeoutError: If the snapshot is not ready in time.
     """
 
     if not inputs:
@@ -110,8 +82,6 @@ async def collect(
 
 
 def _resolve_api_key() -> str:
-    """Read the Bright Data API key from settings, raising if missing."""
-
     api_key = settings.brightdata_api_key.get_secret_value()
     if not api_key:
         raise BrightDataConfigurationError("BRIGHTDATA_API_KEY is not set")
@@ -120,8 +90,6 @@ def _resolve_api_key() -> str:
 
 
 def _auth_headers(api_key: str) -> dict[str, str]:
-    """Build the Bearer auth headers every Web Scraper API call needs."""
-
     return {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -164,8 +132,6 @@ async def _wait_until_ready(
     timeout_seconds: float,
     poll_interval_seconds: float,
 ) -> None:
-    """Poll ``/progress`` until the snapshot is ready, failed, or out of time."""
-
     deadline = time.monotonic() + timeout_seconds
 
     while True:
@@ -201,8 +167,6 @@ async def _wait_until_ready(
 
 
 async def _download_snapshot(snapshot_id: str, *, api_key: str) -> list[dict[str, Any]]:
-    """Download a ready snapshot as a list of record dicts."""
-
     records = await _get_json(
         f"{_BRIGHTDATA_SNAPSHOT_URL}/{snapshot_id}",
         params={"format": "json"},
@@ -224,8 +188,6 @@ async def _post_json(
     payload: dict[str, Any],
     api_key: str,
 ) -> Any:
-    """Single POST returning parsed JSON. Kept thin so tests patch one seam."""
-
     try:
         async with httpx.AsyncClient(timeout=_HTTP_REQUEST_TIMEOUT_SECONDS) as client:
             response = await client.post(
@@ -246,7 +208,11 @@ async def _get_json(
     params: dict[str, Any] | None,
     api_key: str,
 ) -> Any:
-    """Single GET returning parsed JSON. Kept thin so tests patch one seam."""
+    """Return the parsed JSON body of one GET request.
+
+    The timeout is 60 s because the ``httpx`` default of 5 s is too short for a
+    snapshot download.
+    """
 
     try:
         async with httpx.AsyncClient(timeout=_HTTP_REQUEST_TIMEOUT_SECONDS) as client:
@@ -262,20 +228,11 @@ async def _get_json(
 
 
 def _transport_error(url: str, exc: httpx.TransportError) -> BrightDataRequestError:
-    """Type a transport failure as the error the fallback chain keys on.
+    """Wrap a transport failure in the error type that callers fall back on.
 
-    "Bright Data is unreachable right now" — a connect/read timeout, a DNS or
-    TCP failure, a proxy refusal, a mid-response disconnect — is the SAME
-    operational condition as the poll timeout ADR-004 Decision 3 already routes
-    to the Gemini fallback. Letting a raw ``httpx`` error escape ``collect``
-    instead hard-fails the Prefect task and burns its retries, because the
-    fallback chain catches only the three Bright Data error types.
-
-    Scope is ``httpx.TransportError``, NOT the wider ``httpx.HTTPError``: it is
-    exactly the "request never completed" branch (timeouts, network, protocol,
-    proxy, unsupported scheme), while ``httpx.HTTPStatusError`` — a real HTTP
-    response, already handled by ``_parse_json`` — and every non-httpx error
-    stay unwrapped, so a genuine bug still surfaces as itself.
+    A raw ``httpx`` error would skip the Gemini fallback, fail the Prefect task, and
+    use up its retries. Only ``httpx.TransportError`` is wrapped, so other errors
+    still surface as themselves.
     """
 
     return BrightDataRequestError(
@@ -285,13 +242,11 @@ def _transport_error(url: str, exc: httpx.TransportError) -> BrightDataRequestEr
 
 
 def _parse_json(response: httpx.Response) -> Any:
-    """Reject non-2xx responses, then decode the body as JSON.
+    """Decode the response body, or raise ``BrightDataRequestError``.
 
-    A non-JSON body is a request error, not a crash: Bright Data can answer
-    HTTP 200 with a WAF / rate-limit / captcha HTML page or an empty body, and
-    the caller's fallback chain keys on ``BrightDataRequestError`` (ADR-004,
-    Decision 3). Letting ``json.JSONDecodeError`` escape would bypass that
-    fallback and hard-fail the task instead.
+    Bright Data can answer HTTP 200 with a captcha or rate-limit HTML page, or with
+    an empty body. ``ValueError`` covers a body that is not JSON and a body that is
+    not text.
     """
 
     if response.status_code < 200 or response.status_code >= 300:
@@ -303,9 +258,6 @@ def _parse_json(response: httpx.Response) -> Any:
     try:
         return response.json()
     except ValueError as exc:
-        # ``ValueError`` covers both ways a body can fail to decode:
-        # ``json.JSONDecodeError`` (not JSON) and ``UnicodeDecodeError``
-        # (binary body) — and nothing unrelated, so real bugs still surface.
         raise BrightDataRequestError(
             f"Bright Data Web Scraper API returned HTTP {response.status_code} "
             f"with a non-JSON body for {response.request.url}: "
@@ -314,7 +266,9 @@ def _parse_json(response: httpx.Response) -> Any:
 
 
 def _body_excerpt(response: httpx.Response) -> str:
-    """Response body trimmed to stay readable in logs and exception strings."""
+    """Return the response body, truncated so that an HTML captcha page does not flood
+    the logs.
+    """
 
     body = response.text
     if len(body) <= _MAX_ERROR_BODY_CHARS:

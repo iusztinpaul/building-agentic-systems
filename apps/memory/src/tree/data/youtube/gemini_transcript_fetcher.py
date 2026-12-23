@@ -1,4 +1,4 @@
-"""YouTube transcript fetcher backed by Gemini Helium video understanding."""
+"""The fallback **Transcript fetcher**, backed by Gemini video understanding."""
 
 from __future__ import annotations
 
@@ -44,32 +44,10 @@ class _TranscriptResponse(BaseModel):
 
 
 class GeminiTranscriptFetcher:
-    """The fallback YouTube transcript fetcher (ADR-004).
+    """Fetches a transcript by sending the video URL to Gemini.
 
-    `BrightDataTranscriptFetcher` is the primary backend; this one runs only
-    over the slots it could not transcribe, or over the whole batch when
-    Bright Data is unavailable or unconfigured.
-
-    Sends the YouTube video URL to Gemini Helium through the Interactions
-    API as a ``{"type": "video"}`` input pinned to fixed 1 FPS sampling
-    (``"processing": "static"``) and asks the model to return a verbatim
-    transcript. The pin is explicit because Helium defaults to ``"auto"``,
-    which routes longer videos to agentic processing on google-genai >= 2.34.0.
-    Agentic processing is not used: measured on Hydrogen
-    (2026-12-17), an 18 min video cost ~$0.24 static vs $0.26-$0.34 agentic
-    (90,417-144,903 input tokens vs 117,667, plus ~2.5x the thought tokens),
-    and a 19s clip ~45% more agentic. Static ``content_layers`` (transcript or
-    audio only) are ignored for YouTube URLs.
-    Interactions are not stored server-side (``store=False``).
-
-    Costs Gemini video tokens per call, and every fallback into it is
-    WARNING-logged by `fetch_transcripts_batch`. Returns ``None`` only on
-    Gemini-side errors (auth, quota, refusal, malformed response, empty
-    body); a successful Gemini response always yields a `FetchedTranscript`.
-
-    Metadata note: only ``VideoMetadata.video_id`` is populated here. Other
-    fields (title, channel, ...) are filled by per-source pipelines: oEmbed
-    in #003 (single-video) and Atom feed entries in #004 (RSS).
+    Each call costs Gemini video tokens. Only ``VideoMetadata.video_id`` is filled in.
+    An unresolvable input or a failed call gives ``None`` in its slot.
     """
 
     def __init__(
@@ -87,11 +65,6 @@ class GeminiTranscriptFetcher:
         self.model = model
         self.concurrency = concurrency
         self._semaphore = asyncio.Semaphore(concurrency)
-        # Not wrapped with ``track_genai_client``: Opik's genai integration only
-        # patches ``models.generate_content`` (checked up to opik 2.2.103), so it
-        # never sees ``interactions.create``. ``_call_gemini`` opens its own
-        # Opik span and records the token usage instead — video tokens are the
-        # main data-pipeline model spend.
         self._client = genai.Client(api_key=secret_value)
 
     async def fetch_many(
@@ -142,7 +115,17 @@ class GeminiTranscriptFetcher:
 
     @track(type="llm", name="gemini-video-transcript")
     async def _call_gemini(self, canonical_url: str) -> Any:
-        """Single Gemini call. Kept thin so tests can patch one method."""
+        """Ask Gemini for the transcript of one video.
+
+        Processing is pinned to ``static`` because the default ``auto`` sends longer
+        videos to agentic processing on ``google-genai`` 2.34.0 and later. For an
+        18 min video on Hydrogen, agentic processing cost $0.26 to $0.34 and static
+        processing cost $0.24. Static ``content_layers`` are not set because Gemini
+        ignores them for YouTube URLs.
+
+        Opik's genai integration does not trace ``interactions.create``, so this method
+        opens its own span and records the token usage.
+        """
 
         interaction = await self._client.aio.interactions.create(
             model=self.model,
@@ -159,10 +142,8 @@ class GeminiTranscriptFetcher:
 
     @staticmethod
     def _extract_text(response: Any) -> str | None:
-        """Best-effort transcript extraction from a Gemini interaction.
-
-        Returns ``None`` if the interaction did not complete or the response
-        is not a valid ``_TranscriptResponse`` JSON object.
+        """Return the transcript, or ``None`` when the interaction did not complete or
+        its output is malformed.
         """
 
         try:
@@ -194,12 +175,10 @@ class GeminiTranscriptFetcher:
 
 
 def _record_interaction_usage(interaction: Any) -> None:
-    """Record the interaction's token usage on the current Opik span, fail-open.
+    """Record the token usage on the current Opik span.
 
-    Input and tool-use tokens (the latter non-zero only in agentic mode)
-    count as prompt tokens; output and thought tokens count as completion
-    tokens. E.g. a static 19s clip on Hydrogen measured 2,006 input prompt
-    tokens and 65 output + 609 thought completion tokens.
+    Tool-use tokens count as prompt tokens, and thought tokens count as completion
+    tokens. An error is only logged, because telemetry must never break the call.
     """
 
     try:
@@ -217,5 +196,5 @@ def _record_interaction_usage(interaction: Any) -> None:
                 "total_tokens": usage.total_tokens or 0,
             },
         )
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break the call
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Opik Gemini usage recording no-op: %s", exc)

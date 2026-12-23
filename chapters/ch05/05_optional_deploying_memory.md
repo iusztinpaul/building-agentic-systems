@@ -1,8 +1,8 @@
 # Deploying the memory pipeline to Prefect Cloud
 
-> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Running the MCP server](07_running_mcp_server.md).
+> **Optional:** The whole book also runs locally. To skip the cloud deployment, continue with [Running the MCP server](07_running_mcp_server.md).
 
-The guide for deploying the memory pipeline to Prefect Cloud, from Chapter 5, section `5.2.5` of the book. It builds on [Deploying Prefect](../ch03/03_optional_deploying_prefect.md), as it uses the same script, work pool, and `.env.prod` file.
+This guide follows section `5.2.5` of the book. It assumes you went through [Deploying Prefect](../ch03/03_optional_deploying_prefect.md).
 
 ## Before you deploy
 
@@ -32,7 +32,7 @@ Deployed offline-pipeline to tree-managed
 Deployed 3 pipeline(s) to tree-managed.
 ```
 
-`online-pipeline` and `offline-pipeline` belong to both the `data` and `memory` groups, so they are deployed again. To deploy all four pipelines at once, drop `GROUPS`.
+To deploy the data pipelines too, drop `GROUPS`.
 
 Check the deployments:
 
@@ -44,7 +44,7 @@ Expected outcome: it lists `data-etl-worker`, `memory-extract-etl-worker`, `onli
 
 ## Running the memory pipeline in the cloud
 
-Process the documents from Chapter 3 into the memory, which takes about 8 minutes on Tier 1:
+Process the documents from Chapter 3, which takes about 8 minutes on Tier 1:
 
 ```bash
 make memory-run-memory-pipeline
@@ -71,7 +71,7 @@ tree.documents: 10228 docs
 tree.memory: 35337 docs
 ```
 
-Cluster the embeddings. The deployed MCP server needs it to draw the embedding map. It takes about 10 minutes and ends with the same line:
+Cluster the embeddings, so the deployed MCP server can draw the embedding map. The run takes about 10 minutes and ends with `Done. Flow completed successfully.`:
 
 ```bash
 make memory-run-clustering-pipeline
@@ -79,11 +79,13 @@ make memory-run-clustering-pipeline
 
 ## Teardown
 
-Delete the memory deployments from Prefect Cloud. Your data stays in Atlas. It also deletes `online-pipeline` and `offline-pipeline`. To restore them for the data pipelines, run `make memory-deploy-prefect-setup-up GROUPS=data`. It asks you to confirm, then prints `Tore down the memory deployments.`:
+Delete the memory deployments from Prefect Cloud. Your data stays in Atlas. The command asks you to confirm, then prints `Tore down the memory deployments.`:
 
 ```bash
 make memory-deploy-prefect-setup-down GROUPS=memory
 ```
+
+It also deletes `online-pipeline` and `offline-pipeline`. To restore them for the data pipelines, run `make memory-deploy-prefect-setup-up GROUPS=data`.
 
 ## Next steps
 

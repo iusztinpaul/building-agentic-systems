@@ -1,41 +1,4 @@
-"""The client for ONE **Modal catalog** LLM, on either **Serving path**
-(ADR-009 §10).
-
-The LLM twin of :class:`~tree.models.modal_embedding.ModalEmbeddingModel`:
-same catalog lookup, same **Proxy token** auth, same **Warm gate** — only the
-OpenAI-compatible surface differs (``/v1/chat/completions`` instead of
-``/v1/embeddings``). A **Dedicated endpoint** and our own SGLang App expose the
-same app name and the same ``Server`` class, so this client never learns which
-one answered (H1, ADR-009 §3).
-
-**JSON mode, not a schema.** :meth:`BaseLLM.generate_json` carries no schema —
-every caller embeds its own in the prompt — so the ONLY ``response_format``
-this client sends is :data:`~tree.models.modal_catalog.CHAT_RESPONSE_FORMAT`,
-the exact counterpart of :class:`~tree.models.gemini.GeminiLLM`'s
-``response_mime_type="application/json"``. SGLang honours it with REAL
-constrained decoding: a ``json_object`` request is compiled into the permissive
-``{"type": "object"}`` grammar
-(``python/sglang/srt/entrypoints/openai/protocol.py`` at ``v0.5.18``, :230 and
-:1068-1069, read 2026-09-20) — so no permissive-schema fallback is needed. A
-STRICT schema is never sent: on a **Dedicated endpoint** it is compiled and
-DEGENERATE (live, two models ran a number into an endless
-digit run until ``finish_reason=length``). A path-blind client may send only
-what EVERY route honours.
-
-**Failures mirror Gemini's**, with ``Modal LLM`` in place of ``Gemini``, so the
-pipeline's existing handling of a chatty small model is unchanged; each one
-also carries the HTTP ``status_code`` when the SDK knew it, because a caller
-that branches must branch on a number, never on an interpolated message.
-
-Never LOGGED: the **Proxy token**, the prompt, the completion — the ready line
-and the gate's own lines are the whole story this module writes to the logger.
-The token is never anywhere at all: not in a log record, not in an exception,
-not in a ``repr``. The prompt and the completion DO reach an Opik span when
-Opik is configured, because ``@track`` records the decorated call's inputs and
-output — exactly what :func:`tree.observability.track_genai_client` already
-does for Gemini. That is provider parity and telemetry the operator opts into,
-not a log leak.
-"""
+"""The client for a **Modal catalog** LLM."""
 
 import json
 import logging
@@ -61,23 +24,14 @@ from tree.observability import track, update_current_span
 
 logger = logging.getLogger(__name__)
 
-# How much of a bad completion the failure message carries — the same excerpt
-# the chat smoke test quotes: enough to recognise a `<think>` block or a
-# "Sure! Here is the JSON" preamble, short enough to stay one terminal line.
 _CONTENT_EXCERPT = 200
 
 
 def _knob_kwargs(entry: ModalLLMModelConfig) -> dict[str, Any]:
-    """The entry's optional request knobs, as ``create(...)`` keywords.
+    """Return the entry's request knobs as ``create(...)`` keywords.
 
-    The SAME fields the chat smoke test POSTs (ADR-009 §10), rendered for the
-    OpenAI SDK: ``max_tokens`` is a parameter it has, ``chat_template_kwargs``
-    is not — so it travels as ``extra_body``, which the SDK MERGES into the
-    top-level JSON body (``openai`` 2.28.0, ``_base_client.py:500-508``)
-    rather than nesting it. That is what makes the two wire requests equal.
-
-    Empty for an entry that sets neither: the ``create`` call then carries
-    exactly the four keywords it carried before the knobs existed.
+    The OpenAI SDK has no ``chat_template_kwargs`` parameter. It merges
+    ``extra_body`` into the top-level request body.
     """
 
     knobs = chat_request_knobs(entry)
@@ -90,30 +44,16 @@ def _knob_kwargs(entry: ModalLLMModelConfig) -> dict[str, Any]:
 
 
 def _status_code(exc: Exception) -> int | None:
-    """The HTTP status the SDK attached, or ``None``.
-
-    The same predicate :mod:`tree.models.modal_warmup` classifies cold calls
-    with: only an ``APIStatusError`` really carries a status, so a stray
-    ``status_code`` attribute on some other exception can never reach the field
-    callers branch on.
-    """
-
     return exc.status_code if isinstance(exc, openai.APIStatusError) else None
 
 
 def _record_modal_usage(model: str, response: object) -> None:
-    """Record Modal chat token usage on the current Opik span.
+    """Record the token usage on the current Opik span.
 
-    Self-hosted, so ``total_cost=0`` — tokens yes, dollars no, the same rule
-    :func:`tree.models.modal_embedding._record_modal_usage` follows. A response
-    without a ``usage`` object records no ``usage`` key at all rather than three
-    zeroes, which would read as "this call was free" instead of "unknown".
-
-    ``model`` is the catalog ``repo_id``, never the discovered served id: the id
-    a managed recipe happens to serve under is an implementation detail, while
-    the repo id is what the YAML and the cost tables name.
-
-    Fully exception-safe — telemetry must never break a completion.
+    The cost is 0 because the model is self-hosted. A response without
+    ``usage`` records no token counts, because zeroes would read as a free
+    call. ``model`` is the catalog ``repo_id``, which the YAML and the cost
+    tables use. A telemetry error never breaks the completion.
     """
 
     try:
@@ -130,27 +70,16 @@ def _record_modal_usage(model: str, response: object) -> None:
                 "total_tokens": usage.total_tokens,
             }
         update_current_span(**span)
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break a call
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Opik Modal LLM usage recording no-op: %s", exc)
 
 
 def _content(response: Any) -> str:
-    """The message content of the first choice, or a loud empty-response error.
+    """Return the message content of the first choice.
 
     Raises:
-        ExtractionError: the server answered 200 with nothing to parse. A
-            reasoning model that spent its whole budget thinking lands here —
-            the message IS the diagnosis, and it still STARTS with the sentence
-            ``GeminiLLM`` gives, so a caller matching on that keeps working.
-            What the server said about WHY is appended: ``finish_reason`` and
-            the LENGTH of ``reasoning_content`` — never a character of the
-            reasoning itself. ``reasoning_content`` is not an OpenAI field, but
-            the SDK's models allow extras (``openai`` 2.28.0, ``_models.py``
-            ``extra="allow"``), so a server that separates reasoning is read
-            here without a cast — and, for the same reason, without a
-            guarantee that it is text: a non-string has no reported length
-            (:func:`~tree.models.modal_catalog.reasoning_length`) and the
-            sentence then names ``finish_reason`` alone.
+        ExtractionError: The content is empty. A reasoning model that spent its
+            whole budget thinking ends here.
     """
 
     choices = response.choices or []
@@ -168,15 +97,6 @@ def _content(response: Any) -> str:
 
 
 def _parsed_object(content: str) -> dict[str, Any]:
-    """``content`` as a JSON OBJECT, or the failure that says which it was.
-
-    Raises:
-        ExtractionError: the content is not valid JSON (a small model answered
-            with prose), or it is valid JSON that is not an object (a list, a
-            string) — which every caller of ``generate_json`` would index into
-            as a dict.
-    """
-
     try:
         parsed = json.loads(content)
     except json.JSONDecodeError as exc:
@@ -192,14 +112,16 @@ def _parsed_object(content: str) -> dict[str, Any]:
 
 
 class ModalLLM(BaseLLM):
-    """LLM served on Modal, resolved from the **Modal catalog** (ADR-009 §10).
+    """LLM served on Modal, on either **Serving path**.
 
-    Construction is offline and total: a missing **Proxy token**, an unknown
-    model id and an id that names an EMBEDDING entry all fail HERE, before a
-    single network call — so a typo in ``models.llm.model`` costs no GPU boot.
-    The first ``generate_json()`` then resolves the URL, polls the container
-    warm through proxy auth and discovers the served model id once; every later
-    call reuses them until one answers cold.
+    The constructor makes no network call. It raises on a missing **Proxy
+    token**, an unknown model and an embedding model.
+
+    Requests use JSON mode. A strict JSON schema can make a **Dedicated
+    endpoint** generate endless digits until the token limit.
+
+    Never log the token, the prompt or the completion. Opik records the prompt
+    and the completion when it is configured.
     """
 
     def __init__(
@@ -216,67 +138,46 @@ class ModalLLM(BaseLLM):
 
         self._proxy_token = proxy_token
         self._entry = get_llm_entry(model)
-        # Read at CONSTRUCTION, like the embedding client: one budget per
-        # server (ADR-009 §11), overridable per process with
-        # TREE_MODAL__WARMUP_DEADLINE_S.
         self._warmup_deadline_s = (
             app_config.modal.warmup_deadline_s
             if warmup_deadline_s is None
             else warmup_deadline_s
         )
-        # The OTHER wait, read at construction the same way: that one waits for
-        # a COLD server, this one bounds ONE answer from a living one
-        # (TREE_MODAL__REQUEST_TIMEOUT_S).
         self._request_timeout_s = app_config.modal.request_timeout_s
-        # Replaced by the id discovered from /v1/models on the first warm; the
-        # repo id is the fallback the discovery itself already applies.
         self._served_model = self._entry.repo_id
         self._client: AsyncOpenAI | None = None
-        # COMPOSED, not inherited, and not shared with ``ModalEmbeddingModel``
-        # through a base class (ADR-009 §11): two ~15-line `_warm` bodies are
-        # cheaper than a mixin, and the gate stays testable on its own.
         self._gate = WarmGate(self._warm, label=self._entry.app_name)
 
     @property
     def warm_key(self) -> str:
-        """What identifies the SERVER this model talks to (its Modal app).
+        """The Modal app name.
 
-        The **Pre-warm** warms every DISTINCT Modal app once, so an LLM and an
-        embedding model that happen to share an app share a boot, and two
-        instances of the same model share a server even though they never share
-        a gate.
+        The **Pre-warm** warms each distinct key once.
         """
 
         return self._entry.app_name
 
     async def ensure_warm(self) -> None:
-        """Wait until this model's Modal server answers — at most once per
-        warm period.
+        """Wait until the model's Modal server answers.
 
-        Public because the **Pre-warm** awaits it directly (duck-typed, so a
-        Gemini LLM simply has no such method). Nothing is marked warm until the
-        whole body succeeded, so a failed warm is retried in full rather than
-        prompting a dead server.
+        The **Pre-warm** calls this method on every model that has it.
         """
 
         await self._gate.ensure_warm()
 
     async def _warm(self) -> None:
-        """Resolve the server, poll it warm, discover its id, build a client.
+        """Resolve the server, wait for it, and build the client.
 
-        The gate's single-flight body, ALL-OR-NOTHING: ``_served_model`` and
-        ``_client`` are assigned only after every step succeeded, so a failure
-        leaves NOTHING half-built and the next call re-runs the whole sequence.
+        The attributes are assigned last, so a failure leaves nothing half-built
+        and the next call runs the whole sequence again. ``max_retries=0`` leaves
+        the retry to the **Warm gate**, which can fix a cold server. The SDK would
+        otherwise retry twice without a log line.
 
-        It calls the RAW helpers only — never ``self._gate`` in any form. The
-        gate's lock is a plain ``asyncio.Lock``, which is not re-entrant, so a
-        warm body that went back through the gate would deadlock every first
-        use.
+        This method must not call ``self._gate``. The gate holds a lock that is not
+        re-entrant, so the call would deadlock.
         """
 
         url = await resolve_server_url(self._entry)
-        # The poll sends the same `Authorization: Bearer <id>.<secret>` the
-        # chat call does: Modal's edge checks it before a GPU wakes.
         await poll_health(
             f"{url}/health",
             {"Authorization": f"Bearer {self._proxy_token}"},
@@ -285,13 +186,6 @@ class ModalLLM(BaseLLM):
         served = await served_model_id(
             url, self._proxy_token, default=self._entry.repo_id
         )
-        # The Proxy token IS the OpenAI api_key: the client sends it as
-        # `Authorization: Bearer <id>.<secret>`.
-        #
-        # The SDK's defaults are a 600 s timeout and TWO silent retries, so one
-        # unbounded completion could hold a caller 30 minutes — and twice that
-        # through the gate's re-warm (measured: 13 minutes until killed).
-        # `max_retries=0` leaves the ONE retry to the gate, which is the layer that can actually fix a cold server.
         client = AsyncOpenAI(
             base_url=f"{url}/v1",
             api_key=self._proxy_token,
@@ -314,42 +208,17 @@ class ModalLLM(BaseLLM):
     async def generate_json(
         self, prompt: str, *, system: str | None = None
     ) -> dict[str, Any]:
-        """One chat completion, parsed as a JSON object.
+        """Run one chat completion and parse it as a JSON object.
 
-        Exactly :class:`~tree.models.base.BaseLLM`'s contract: ``system``
-        becomes a leading ``system`` message (Gemini's ``system_instruction``)
-        and the shape the caller wants lives in its prompt.
-
-        An EMPTY (or whitespace-only) prompt is refused BEFORE the gate: there
-        is no correct object to return for "generate JSON from nothing" — ``{}``
-        would make an empty chunk look like a successful extraction of zero
-        entities — and waking a scaled-to-zero GPU to ask nothing bills the
-        operator for minutes. It is the guard
-        :meth:`~tree.models.modal_embedding.ModalEmbeddingModel.embed` puts
-        above its own gate, with the only answer an LLM can give.
-
-        The call goes through the **Warm gate**: it waits out a cold start
-        before the first one, and a container that idled out mid-run costs ONE
-        re-warm and ONE retry instead of a failed document.
-
-        The catalog entry's optional request knobs ride on EVERY call
-        (ADR-009 §10): its ``max_tokens`` when it sets one, and its
-        ``chat_template_kwargs`` — e.g. ``{"enable_thinking": false}`` for a
-        thinking model — as ``extra_body``. They are the same two top-level
-        fields the chat smoke test POSTs, from the same helper.
-
-        Wrapped in an Opik ``llm``-type span; on success the token counts are
-        recorded with ``total_cost=0`` (self-hosted). Recording is fail-open.
+        An empty prompt raises before the **Warm gate**, so it never wakes a GPU.
+        Returning ``{}`` would look like a successful extraction of nothing.
 
         Raises:
-            ModelError: the warm failed on something waiting cannot fix (a
-                wrong **Proxy token**, an undeployed model).
-            ExtractionError: the prompt was empty, the call failed
-                (``status_code`` carries the HTTP status when there was one),
-                the call outlived ``modal.request_timeout_s`` (sent ONCE — a
-                timeout is not a cold server, so nothing re-warms and nothing
-                retries), the server stayed cold through one re-warm, or the
-                completion was empty / not JSON / not a JSON object.
+            ModelError: Waiting cannot fix the failure, such as a wrong **Proxy
+                token** or a model that is not deployed.
+            ExtractionError: The prompt was empty, the call failed, or the
+                completion was not a JSON object. A timeout has no ``status_code``,
+                so callers do not treat a slow server as a bad input.
         """
 
         if not prompt.strip():
@@ -359,13 +228,9 @@ class ModalLLM(BaseLLM):
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        # Read per CALL, not cached on the instance: an entry is config, and a
-        # knob changed under a running process must reach the next request.
         knobs = _knob_kwargs(self._entry)
 
         try:
-            # The lambda reads `_client` and `_served_model` at CALL time: a
-            # re-warm replaces both, and the retry must use the new ones.
             response = await self._gate.call(
                 lambda: self._client.chat.completions.create(  # type: ignore[union-attr]
                     model=self._served_model,
@@ -376,19 +241,8 @@ class ModalLLM(BaseLLM):
                 )
             )
         except ModelError:
-            # Everything the gate raises — a bad token (ModelError), a spent
-            # deadline or a server still cold after one re-warm
-            # (ExtractionError, a subclass) — already says what to do. Wrapping
-            # it in "call failed" would re-type a configuration error as a
-            # retryable one.
             raise
         except openai.APITimeoutError as exc:
-            # The server is alive and slow, so the generic "call failed: " —
-            # whose `{exc}` is the SDK's bare "Request timed out." — would name
-            # neither the budget that was spent nor the two ways to change the
-            # outcome. `status_code` stays None: there was no HTTP answer, and
-            # a caller that branches on 400 (`_embed_chunk_resilient`) must
-            # never read a slow server as a poison input.
             raise ExtractionError(
                 f"Modal LLM call timed out after {self._request_timeout_s:g}s "
                 "(modal.request_timeout_s) — the server is alive but slow: "
@@ -402,6 +256,4 @@ class ModalLLM(BaseLLM):
             ) from exc
 
         _record_modal_usage(self._entry.repo_id, response)
-        # OUTSIDE the try: these three are verdicts on a 200, not call
-        # failures, and they must not be swallowed by the wrapper above.
         return _parsed_object(_content(response))

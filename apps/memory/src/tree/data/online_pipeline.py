@@ -1,10 +1,4 @@
-"""Realtime (online) DATA-pipeline step.
-
-:func:`online_ingest` routes a typed :data:`OnlineSource` to its leaf pipeline
-and returns the persisted :class:`Document` — it never triggers extraction.
-The cross-pipeline orchestration (the ``online-pipeline`` flow + caller
-dispatch) lives one level up in :mod:`tree.online`.
-"""
+"""Routing of one realtime source to the leaf pipeline that ingests it."""
 
 import functools
 import logging
@@ -52,13 +46,6 @@ async def _ingest_substack_article(
 
 
 async def _ingest_youtube_video(url: str, user_id: PydanticObjectId) -> Document | None:
-    """Ingest a single YouTube video URL via the YouTube video pipeline.
-
-    Note: ``ingest_url`` is single-document by contract, so YouTube channel
-    RSS feeds (which yield many documents) are NOT routed here — they are
-    rejected up-front in :func:`ingest_url` with a clear ``ValueError``.
-    """
-
     from tree.data.youtube.youtube_pipeline import ingest_youtube_video
 
     return await ingest_youtube_video(url, user_id)
@@ -70,8 +57,6 @@ async def _ingest_web_url(url: str, user_id: PydanticObjectId) -> Document | Non
     return await ingest_web_url(url, user_id)
 
 
-# Registry: (domain, handler) — the domain itself or any subdomain of it.
-# Order matters — first match wins.
 _URL_HANDLERS: list[
     tuple[str, Callable[[str, PydanticObjectId], Awaitable[Document | None]]]
 ] = [
@@ -81,36 +66,22 @@ _URL_HANDLERS: list[
 ]
 
 
-# Which registry patterns route to YouTube — read off the registry so
-# ``source_uri_for`` canonicalises exactly the URLs ``_ingest_url`` sends to the
-# YouTube leaf.
 _YOUTUBE_URL_PATTERNS: list[str] = [
     pattern for pattern, handler in _URL_HANDLERS if handler is _ingest_youtube_video
 ]
 
 
 def _is_on_domain(url: str, domain: str) -> bool:
-    """Whether ``url``'s host is ``domain`` or one of its subdomains."""
-
     host = urlparse(url).hostname or ""
     return host == domain or host.endswith(f".{domain}")
 
 
 @functools.cache
 def _get_configured_substack_domains() -> set[str]:
-    """Extract unique bare domains from configured Substack sources.
+    """Return the hosts of the configured Substack sources.
 
-    Walks the shared source loader's ``default_configured_sources()`` list
-    (backfill + listen) and collects the host (lower-cased, ``www.`` stripped)
-    of every entry typed as ``substack_rss`` or ``substack_article``. Entries of
-    any other type (``web``, ``huggingface_dataset``, ...) are ignored — even if
-    their ``uri`` happens to look like a Substack custom domain.
-
-    Entries whose ``uri`` does not parse to a host (e.g. a HuggingFace
-    dataset id) contribute nothing to the set.
-
-    Iterates the loader's cached list read-only — never mutates it in place
-    (the loader hands back its process-global cached object).
+    The URL of a publication on a custom domain does not show that it is a
+    Substack.
     """
 
     domains: set[str] = set()
@@ -124,17 +95,11 @@ def _get_configured_substack_domains() -> set[str]:
 
 
 def validate_url(url: str) -> None:
-    """Validate that ``url`` is ingestable — pure, no I/O.
+    """Raise ``ValueError`` when online ingestion cannot handle ``url``.
 
-    Shared by :func:`_ingest_url` (in the pipeline) and
-    :func:`validate_online_source` (at the caller's edge, BEFORE submitting a
-    deployment run) — so garbage fails synchronously with a clear message
-    instead of becoming a remote flow-run failure nobody sees.
-
-    Raises:
-        ValueError: If the scheme is not ``http``/``https``, the host is
-            missing, or the URL is a YouTube channel RSS feed (feed-shaped —
-            many documents — while online ingest is single-document).
+    Callers run this before they submit a deployment run, so that a bad URL
+    fails at once and not inside a remote flow run. A YouTube channel feed is
+    rejected because it yields many documents and online ingestion stores one.
     """
 
     parsed = urlparse(url)
@@ -150,9 +115,6 @@ def validate_url(url: str) -> None:
 
     bare_domain = parsed.netloc.lower().removeprefix("www.")
 
-    # Guard: a YouTube channel RSS feed is feed-shaped (many docs), but
-    # ``ingest_url`` returns a single Document. Reject up-front with a
-    # message that points the user at the right config knob.
     if bare_domain in {"youtube.com", "m.youtube.com"} and (
         parsed.path == "/feeds/videos.xml"
     ):
@@ -163,19 +125,6 @@ def validate_url(url: str) -> None:
 
 
 async def _ingest_url(url: str, user_id: PydanticObjectId) -> Document | None:
-    """Route a URL to the appropriate data pipeline and ingest it for ``user_id``.
-
-    Matches against:
-    1. Static registry patterns (e.g. ``substack.com``).
-    2. Custom Substack domains derived from the shared source loader.
-    3. Fallback: the generic web pipeline (Bright Data Web Unlocker).
-
-    Returns the persisted Document, or None if the URL was a duplicate.
-
-    Raises:
-        ValueError: If ``url`` fails :func:`validate_url`.
-    """
-
     validate_url(url)
     domain = urlparse(url).netloc.lower()
 
@@ -193,28 +142,16 @@ async def _ingest_url(url: str, user_id: PydanticObjectId) -> Document | None:
     return await _ingest_web_url(url, user_id)
 
 
-# ---------------------------------------------------------------------------
-# Online ingestion orchestrator
-# ---------------------------------------------------------------------------
-# The realtime counterpart to ``offline_pipeline.offline_ingest_batch``. Each
-# variant carries ONLY its own fields; ``online_ingest`` dispatches on ``type``
-# (mirrors the offline ``SourceEntry`` discriminated union).
-
-
 class UrlSource(BaseModel):
-    """A realtime URL, routed by domain through :func:`ingest_url`."""
-
     type: Literal["url"] = "url"
     uri: str = Field(min_length=1)
 
 
 class FileSource(BaseModel):
-    """A file read at the CALLER's edge (CLI / MCP client) into a Document.
+    """A file that the caller already read.
 
-    ``path`` is identity only (source_uri + default title) — the pipeline
-    never opens it; the file exists only on the caller's machine. ``content``
-    is the payload, read there. Mirrors :class:`ConversationSource`'s
-    identity/payload split (``session_uri`` / ``text``).
+    ``path`` only identifies the document and gives its default title. The
+    pipeline never opens it.
     """
 
     type: Literal["file"] = "file"
@@ -224,8 +161,6 @@ class FileSource(BaseModel):
 
 
 class ConversationSource(BaseModel):
-    """Conversation text captured from an agent session."""
-
     type: Literal["conversation"] = "conversation"
     text: str = Field(min_length=1)
     title: str | None = None
@@ -262,27 +197,12 @@ async def _ingest_conversation(
 
 
 def source_uri_for(source: OnlineSource) -> str:
-    """The ``source_uri`` the leaf pipeline WILL store for ``source`` — pure, no I/O.
+    """Return the ``source_uri`` that the leaf pipeline stores for ``source``.
 
-    The ONE entry the dispatcher uses for its pre-flight duplicate lookup
-    (:func:`tree.online.dispatch_online_pipeline`): it delegates to the same
-    per-leaf helper the leaf itself calls, so a submit-time verdict and the
-    worker-side insert can never key on different strings (ADR-008 §1).
-
-    Per variant:
-
-    * :class:`UrlSource` — a YouTube video URL canonicalises to
-      ``https://www.youtube.com/watch?v=<id>`` (what the YouTube leaf stores);
-      every other URL, including a YouTube URL with no extractable video id, is
-      stored cleaned (:func:`tree.entities.documents.clean_source_uri`) by the
-      substack / web leaves.
-    * :class:`FileSource` — :func:`tree.data.file.file.file_source_uri`.
-    * :class:`ConversationSource` —
-      :func:`tree.data.conversation.conversation.conversation_source_uri`.
-
-    Raises:
-        ValueError: From :func:`conversation_source_uri` when ``session_uri``
-            is supplied but blank.
+    The dispatcher looks up duplicates by this key before it submits a run. Each
+    branch calls the same helper as the leaf, so that the lookup and the insert
+    never use different keys. ``_YOUTUBE_URL_PATTERNS`` comes from the
+    **URL router** registry for the same reason.
     """
 
     match source:
@@ -296,7 +216,6 @@ def source_uri_for(source: OnlineSource) -> str:
             return file_source_uri(source.path)
         case ConversationSource():
             return conversation_source_uri(source.text, source.session_uri)
-        # ponytail: unreachable (discriminated union); guard a silent None.
         case _:
             raise TypeError(f"Unsupported online source: {type(source).__name__}")
 
@@ -304,12 +223,9 @@ def source_uri_for(source: OnlineSource) -> str:
 async def online_ingest(
     source: OnlineSource, user_id: PydanticObjectId
 ) -> Document | None:
-    """Route a realtime ``source`` to its leaf pipeline and ingest it for ``user_id``.
+    """Ingest one source and return its document, or ``None`` for a duplicate.
 
-    The online counterpart to ``offline_ingest_batch``: distributes a single typed
-    input (URL / file / conversation) to its leaf pipeline and returns the
-    persisted Document, or ``None`` if it was a duplicate. Like the offline batch,
-    it does NOT trigger extraction — the MCP layer submits that out-of-band.
+    It does not trigger extraction. The caller does.
     """
 
     configure_opik()
@@ -324,6 +240,5 @@ async def online_ingest(
                 return await _ingest_file(source, user_id)
             case ConversationSource():
                 return await _ingest_conversation(source, user_id)
-            # ponytail: unreachable (discriminated union); guard a silent None.
             case _:
                 raise TypeError(f"Unsupported online source: {type(source).__name__}")

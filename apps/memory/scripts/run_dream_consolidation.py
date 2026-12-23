@@ -1,24 +1,3 @@
-"""
-Trigger the scheduled dream-consolidation fan-out via Prefect.
-
-The ``dream-consolidation-all-users`` deployment serves the parent flow
-``dream_consolidation_all_users`` (#052). Unlike the per-tenant pipelines
-it takes NO ``user_id`` — the parent flow enumerates active users itself
-and fans out one per-user dream run each (tenant-scoped watermark + cost).
-
-Whether each per-user run mutates the graph or only reports is controlled
-by ``app_config.dream.dry_run`` (YAML), not a CLI flag. In ``rag`` the run
-completes immediately with a skip line.
-
-Requires:
-    - Prefect server running (make local-start)
-    - Workflows served (make memory-serve-workflows)
-
-Usage:
-    make memory-run-dream-consolidation
-    uv run python scripts/run_dream_consolidation.py
-"""
-
 import asyncio
 import logging
 import sys
@@ -39,8 +18,6 @@ POLL_INTERVAL_SECONDS = 2
 
 
 async def _run() -> None:
-    # The dream / model / Modal knobs — `dream.dry_run` included — are read by
-    # the SERVING process, not by this one.
     warn_ignored_config_overrides("TREE_DREAM__", "TREE_MODELS__", "TREE_MODAL__")
     async with get_client() as client:
         deployment = await client.read_deployment_by_name(DEPLOYMENT_NAME)
@@ -80,7 +57,13 @@ async def _run() -> None:
 
 @click.command()
 def main() -> None:
-    """Trigger the dream-consolidation-all-users Prefect deployment (all users)."""
+    """Run the dream consolidation for all active users.
+
+    The dream.dry_run key in the YAML config decides whether the run changes the
+    graph or only reports. The run does nothing in rag mode.
+
+    Needs the served workflows (make memory-serve-workflows).
+    """
 
     asyncio.run(_run())
 

@@ -1,6 +1,6 @@
 name: Base setup
 
-# Runs the base setup the way a reader does, on the images, packages, and sites that exist today.
+# Weekly, to catch breaking changes in the images, packages, and sites that a reader depends on.
 on:
   schedule:
     - cron: "0 6 * * 1"

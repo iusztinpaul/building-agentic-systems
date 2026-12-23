@@ -1,14 +1,14 @@
-"""FastMCP server with lifespan for MongoDB + model initialization.
+"""FastMCP server that exposes the memory in one **Memory mode**.
 
-The server pins NO user. Every tool resolves the **Request user** per call
-through :func:`tree.mcp.request_user.resolve_request_user` (ADR-014 §1–§3).
+``MEMORY_MODE`` is read once at import, so a change needs a restart. The graph
+tools are imported only in ``graphrag`` mode. Each mode has its own
+instructions, because the model must not be told about a tool that the server
+does not register.
 
-The **Memory mode**, by contrast, IS pinned (ADR-006 decision 5): read
-ONCE at import into :data:`MEMORY_MODE`, never per request. It decides
-BOTH which tool modules get imported at the bottom of this file (the
-six graph tools live in ``tree.mcp.graph_tools`` and are never
-imported in ``rag`` mode) and which ``instructions`` the server
-advertises.
+Prefect Horizon loads this file by path under the module name ``server``. The
+tool modules import ``tree.mcp.server``, which would run the file a second time
+and register the tools on another ``FastMCP`` instance. The ``sys.modules``
+alias prevents that.
 """
 
 import logging
@@ -33,26 +33,28 @@ from tree.observability import configure_opik, flush_opik
 
 logger = logging.getLogger(__name__)
 
-# Claude Code's ``server/discover`` probe made the SDK dump ~125 lines per connect.
 install_unknown_request_method_filter()
 
 
-# The ONE read of the **Memory mode** on the server side (ADR-006 decision 5),
-# pinned at import: a running server serves one mode. Flip it with ``TREE_MEMORY__MODE=rag`` and restart — there is no
-# per-request switch, so no tool ever has to ask which mode it is in.
 MEMORY_MODE: Literal["rag", "graphrag"] = app_config.memory.mode
 
 
 @lifespan
 async def app_lifespan(server: FastMCP) -> AsyncGenerator[dict[str, Any], None]:
-    """Initialize MongoDB and the ML models at startup (no user — ADR-014 §1).
+    """Connect to MongoDB and build the models at startup.
 
-    Also runs :func:`assert_settings_match_live_vector_index` so an
-    embedding-dimension drift (settings vs the live Atlas Vector Search
-    index) surfaces at boot rather than at first vector query.
+    The models are not warmed here. A Modal container stops after about 5 idle
+    minutes, so the **Warm gate** warms a model at its first use.
+
+    The index assertion fails the boot when the configured embedding dimension
+    differs from the live index. ``MCP_SKIP_INDEX_BOOTSTRAP`` skips the index work
+    on a serverless host. That work can take minutes, and Horizon waits only 60
+    seconds for the server to be ready.
+
+    ``thread_id`` groups the traces of one server process, because FastMCP has no
+    session id that is stable across tool calls.
     """
 
-    # Configure Opik observability once at boot (no-op without OPIK_API_KEY).
     configure_opik()
 
     database = settings.mongo.mongo_initdb_database
@@ -60,30 +62,11 @@ async def app_lifespan(server: FastMCP) -> AsyncGenerator[dict[str, Any], None]:
         settings.mongo.mongo_uri.get_secret_value(),
         database,
     )
-    # Built, never pre-warmed (ADR-009 §11): this process lives for hours while
-    # a Modal container idles out after ~5 minutes, so warming a GPU here bills
-    # an afternoon of nothing and spends Horizon's 60 s readiness window on a
-    # boot. The Warm gate warms at use instead — the first query after a quiet
-    # period waits out the cold start.
     llm = get_llm()
     embedding_model = get_embedding_model()
 
-    # Server-instance thread id: one harness session = one long-lived MCP server
-    # process = one Opik thread. FastMCP's Context does not expose a stable
-    # per-session id we can rely on across tool calls, so retrieval tools group
-    # their traces under this UUID (mirrored onto the lifespan context). See the
-    # SWE report for the thread-identity decision.
     thread_id = f"mcp-session-{uuid.uuid4()}"
 
-    # Ensure indexes (creates ``vector_index`` if absent), then assert
-    # the live index dimension matches ``app_config.models.search_embedding.dimensions``. The
-    # assertion is the loud-fail gate the plan calls for.
-    #
-    # On a serverless host (Prefect Horizon / Lambda) this boot work — creating
-    # the Atlas vector index and polling mongot until it syncs — can run for
-    # minutes and blocks port-8081 readiness past the 60s window, so the server
-    # never starts. ``MCP_SKIP_INDEX_BOOTSTRAP=true`` skips it: indexes are
-    # created by the indexing pipeline, and the MCP server only queries.
     if settings.mcp_skip_index_bootstrap:
         logger.info(
             "MCP_SKIP_INDEX_BOOTSTRAP set — skipping ensure_indexes + "
@@ -104,16 +87,10 @@ async def app_lifespan(server: FastMCP) -> AsyncGenerator[dict[str, Any], None]:
         }
     finally:
         await client.close()
-        # Flush batched Opik telemetry before the process exits (fail-open).
         flush_opik()
         logger.info("MCP server shut down")
 
 
-# One instructions text per mode: the model must never be told about a tool this
-# server does not register. The rag text therefore names ONLY the eight tools
-# ``tree.mcp.tools`` registers (the **Embedding map** tool included — clustering
-# is mode-orthogonal — and the **Memory structure** tree) — no ``query_memory``,
-# no ``deep_search_memory``, no graph vocabulary at all.
 _GRAPHRAG_INSTRUCTIONS = (
     "Query and build a personal knowledge graph of documents, people, tasks, "
     "and preferences. Use 'query_memory' for flexible natural language "
@@ -154,24 +131,9 @@ mcp = FastMCP(
     lifespan=app_lifespan,
 )
 
-# FastMCP Cloud (Prefect Horizon) loads the configured entrypoint
-# ``…/server.py:mcp`` BY FILE PATH, so this module runs under the name ``server``
-# rather than the canonical package name ``tree.mcp.server``. The tool modules
-# imported just below register on ``mcp`` via ``from tree.mcp.server import mcp``;
-# without this alias that import would execute a SECOND, fresh copy of this file
-# as ``tree.mcp.server`` and register every tool on a DIFFERENT ``FastMCP``
-# instance than the one Horizon serves — the deployed server then advertises 0
-# tools (it always worked locally, where every caller already reaches this module
-# through the package import). Aliasing this module as ``tree.mcp.server`` makes
-# those imports resolve back to THIS instance. ``setdefault`` is a no-op on the
-# normal package import path, where ``tree.mcp.server`` is already registered.
 sys.modules.setdefault("tree.mcp.server", sys.modules[__name__])
 
-# The tool set IS the mode (ADR-006 decision 5). ``tools`` holds the eight tools
-# both modes serve; the five graph tools live behind this ``if`` so that in rag
-# mode ``tree.mcp.graph_tools`` never even reaches ``sys.modules``. A graph tool called against a rag server gets the
-# standard "unknown tool" error rather than a half-working path.
-import tree.mcp.tools  # noqa: E402, F401 — registers tools on `mcp`
+import tree.mcp.tools  # noqa: E402, F401
 
 if MEMORY_MODE == "graphrag":
-    import tree.mcp.graph_tools  # noqa: E402, F401 — registers graph tools on `mcp`
+    import tree.mcp.graph_tools  # noqa: E402, F401

@@ -1,4 +1,4 @@
-"""``scripts/reset_mode.py`` drops EVERY user's memory, so it is a dry run by default."""
+"""``scripts/reset_mode.py`` drops every user's memory, so it is a dry run by default."""
 
 from __future__ import annotations
 

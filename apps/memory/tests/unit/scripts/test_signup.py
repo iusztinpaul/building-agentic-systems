@@ -1,7 +1,4 @@
-"""``scripts/signup.py`` keeps the case-insensitive user match unambiguous.
-
-Runs against the unit-test ``users`` collection; only the script's connect is stubbed.
-"""
+"""``scripts/signup.py`` keeps the case-insensitive user match unambiguous."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -79,7 +76,7 @@ async def test_signup_is_idempotent_on_the_stored_identifier(
 
 @pytest.fixture
 async def legacy_row(local_part: str) -> tuple[PydanticObjectId, str]:
-    """A row stored BEFORE signup lowercased (raw insert, no hook)."""
+    """A row with an upper-case identifier, inserted raw because signup lowercases it."""
 
     identifier = f"{local_part.title()}@Example.com"
     user_id = PydanticObjectId()

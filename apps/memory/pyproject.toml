@@ -21,34 +21,21 @@ dependencies = [
     "google-genai>=2.31.0",
     "pyyaml>=6.0",
     "openai>=1.0",
-    # Imported at module level by `tree.models.voyage_embedding` (the DEFAULT
-    # embedding path), so it is a base dependency, not an extra —
-    # it only ever arrived transitively, via the Prefect/Opik stack.
     "aiohttp>=3.10",
     "datasets>=3.0",
     "fastmcp>=3.1.0,<4",
     "youtube-transcript-api>=1.2.4",
     "rapidfuzz>=3",
     "opik>=2.2.103",
-    # Clustering stack (ADR-007 §6). MAIN dependencies, not an extra: the
-    # Prefect Managed per-run `pip install ./apps/memory` must be able to run
-    # the clustering phase without a second install step. Imported LAZILY,
-    # inside the two function bodies that call them, so the nightly run, the
-    # MCP server and every other script never pay the ~40s cold numba compile
-    # (~3s warm) — asserted by tests/unit/test_clustering_dependencies.py.
+    # Not an extra, because the Prefect Managed runs install only the base dependencies.
+    # Import both inside functions. The first numba compile takes about 40 seconds.
     "umap-learn>=0.5.12",
     "scikit-learn>=1.9",
-    # Main-content extraction for web ingestion (ADR-013 §6). A MAIN
-    # dependency, not an extra: the Prefect Managed per-run `pip install
-    # ./apps/memory` runs the web leaf (`fetch_and_extract_web`). Imported at
-    # module level by `tree.data.web.web_extract` (lxml import is ~0.3s).
     "trafilatura>=2.3",
 ]
 
 [project.optional-dependencies]
-# The Modal SDK, needed only to deploy and serve self-hosted models on Modal.
-# The cloud pipelines embed via Voyage and reason via Gemini, so it stays out of
-# the slim Prefect Managed per-run `pip install`. Install with `uv sync --extra modal`.
+# Needed only to deploy and serve models on Modal, so the Prefect Managed runs skip it.
 modal = [
     "modal[api-proxy-support]>=1.5.5",
 ]
@@ -74,7 +61,7 @@ testpaths = ["tests/unit"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-# Default per-test timeout (seconds): a per-test hang net with ample headroom.
+# Seconds per test.
 timeout = 300
 timeout_method = "signal"
 markers = [
@@ -83,10 +70,7 @@ markers = [
 filterwarnings = [
     "ignore:Logger 'prefect:UserWarning",
     "ignore:'_UnionGenericAlias' is deprecated:DeprecationWarning",
-    # umap-learn forces n_jobs to 1 whenever random_state is set, and warns
-    # about it. Deterministic runs ARE the point (ADR-007 §1), and our own
-    # UMAP is built with n_jobs=1 so it never trips the branch — this covers
-    # the instances umap-learn constructs internally.
+    # Raised by the instances that umap-learn builds internally. Our own sets n_jobs=1.
     "ignore:n_jobs value 1 overridden to 1 by setting random_state:UserWarning",
 ]
 

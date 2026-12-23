@@ -1,8 +1,4 @@
-"""Unit tests for the memory flows (``tree.memory.pipeline``).
-
-The worker tests run the whole ingestion body against the test database, with
-only the models faked, and assert on the rows it stored.
-"""
+"""The memory flows, run whole against the test database with only the models faked."""
 
 from __future__ import annotations
 

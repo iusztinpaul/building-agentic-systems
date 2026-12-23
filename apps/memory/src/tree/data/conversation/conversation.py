@@ -1,8 +1,4 @@
-"""
-Core logic for conversation ingestion.
-
-Persists raw conversation text as Documents for knowledge graph extraction.
-"""
+"""Storage of raw conversation text as documents."""
 
 import hashlib
 import logging
@@ -18,23 +14,15 @@ logger = logging.getLogger(__name__)
 
 
 def _content_hash(text: str) -> str:
-    """Return a short SHA-256 hex digest of *text*."""
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def conversation_source_uri(text: str, session_uri: str | None) -> str:
-    """Derive a conversation Document's ``source_uri`` — pure, the ONE derivation.
+    """Return the cleaned ``session_uri``, or a URI made from the content hash.
 
-    Called by BOTH :func:`load_conversation_document` (which inserts the row)
-    and :func:`tree.data.online_pipeline.source_uri_for` (which the dispatcher's
-    pre-flight duplicate lookup keys on), so the two can never disagree about
-    the natural key (ADR-008 §1).
-
-    ``session_uri`` is used, cleaned, when supplied; otherwise the URI falls back
-    to ``conversation://<16-hex content hash>``.
-
-    Raises:
-        ValueError: If ``session_uri`` is supplied but empty / whitespace-only.
+    The caller must keep ``session_uri`` stable for a session, for example
+    ``claude-session://abc123``. Without it, the same text is stored only once
+    per user.
     """
 
     if session_uri is None:
@@ -48,15 +36,6 @@ def conversation_source_uri(text: str, session_uri: str | None) -> str:
 
 
 def _normalize_session_started_at(value: datetime) -> datetime:
-    """Validate that *value* is a tz-aware ``datetime`` in UTC.
-
-    Per project convention (``CLAUDE.md``: "All the dates are timezone
-    aware (UTC by default). We don't accept any naive datetime
-    objects."), naive datetimes are rejected with ``ValueError`` rather
-    than silently coerced. Non-UTC tz-aware datetimes are converted to
-    UTC for canonical storage.
-    """
-
     if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:
         raise ValueError(
             "session_started_at must be timezone-aware (UTC); got a naive datetime."
@@ -73,31 +52,11 @@ async def load_conversation_document(
     session_uri: str | None = None,
     session_started_at: datetime | None = None,
 ) -> Document | None:
-    """Persist conversation text as a Document for ``user_id``.
-
-    ``source_uri`` comes from :func:`conversation_source_uri` — the same
-    helper the dispatcher's pre-flight duplicate lookup uses: ``session_uri``
-    verbatim when provided (the caller owns making it a stable, opaque,
-    schemed string — e.g. ``"claude-session://abc123"``,
-    ``"openai-thread://thread_..."``), else a ``conversation://`` content hash.
-
-    Dedup is scoped to ``user_id`` via the
-    ``(user_id, source_uri)`` compound unique index, so two
-    users can ingest the same transcript independently and two callers
-    passing distinct ``session_uri``s on byte-identical text produce two
-    distinct Documents.
-
-    ``session_started_at``, if provided, MUST be timezone-aware. It is
-    canonicalized to UTC and stored in ``Document.metadata
-    ["session_started_at"]`` as a tz-aware ``datetime``.
-
-    Returns the Document, or ``None`` if a duplicate already exists for
-    this ``(user_id, source_uri)``.
+    """Store a conversation and return its document, or ``None`` for a duplicate.
 
     Raises:
-        ValueError: If ``conversation_text`` is empty / whitespace-only,
-            if ``session_uri`` is supplied but empty / whitespace-only,
-            or if ``session_started_at`` is a naive datetime.
+        ValueError: The text or ``session_uri`` is blank, or
+            ``session_started_at`` is naive.
     """
 
     if not conversation_text.strip():

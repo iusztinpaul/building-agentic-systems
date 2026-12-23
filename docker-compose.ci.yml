@@ -1,22 +1,6 @@
-# CI override for ``docker-compose.yml``.
-#
-# Differences from the local dev stack:
-# * Runs MongoDB without keyfile auth enforcement (``mongod.ci.conf`` has no
-#   ``security: keyFile`` block) — but we still provision the ``tree`` root
-#   user so SCRAM auth succeeds for clients (tests, the wait-for-replica-set
-#   step) that connect with credentialed URIs from ``settings.mongo.mongo_uri``.
-# * Skips creation of the dedicated ``mongot`` user — mongot is not started in
-#   CI because its Search Index Management gRPC channel is unreliable on
-#   GitHub runners (CI run 25989844295).
-# * Uses ``mongod.ci.conf`` (no security/keyFile, ``skipAuthentication...`` on)
-#   so the mongod boots even though we're not bringing mongot up.
-#
-# Note: the merged compose config (``docker compose -f docker-compose.yml -f
-# docker-compose.ci.yml config``) still LISTS the ``mongot`` service because
-# Docker Compose overrides cannot remove a service from the base file — only
-# individual fields. CI never starts mongot, though: the workflow's ``docker
-# compose up -d`` command explicitly names ``mongodb mongodb-init prefect-server``
-# and omits mongot.
+# CI override. MongoDB runs without keyfile auth, and there is no `mongot` user, because CI
+# never starts mongot. An override can't remove a service, so CI names the services to start.
+# The init creates the `tree` user, because the clients still connect with credentials.
 services:
   mongodb:
     environment:

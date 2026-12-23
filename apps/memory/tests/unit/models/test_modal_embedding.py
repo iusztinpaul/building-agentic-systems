@@ -1,8 +1,5 @@
-"""Unit tests for :mod:`tree.models.modal_embedding`.
-
-The REAL ``AsyncOpenAI`` runs over an in-process transport, and the three
-server helpers of the warm body are faked. Cold-start mechanics belong to the
-gate (``test_modal_warmup.py``).
+"""The real ``AsyncOpenAI`` runs over an in-process transport, and the server helpers of
+the warm body are faked.
 """
 
 import math
@@ -169,8 +166,7 @@ class TestRequest:
     async def test_what_reaches_the_wire(
         self, wire: WireStub, role: EmbeddingRole | None, text: str
     ) -> None:
-        """No ``dimensions``: vLLM answers 400 to it. No base64: an engine need
-        not implement it."""
+        """vLLM answers 400 to ``dimensions``, and an engine need not implement base64."""
 
         await _model(dimensions=2).embed(["cats"], input_type=role)
 
@@ -229,7 +225,7 @@ class TestVectors:
     async def test_a_response_that_breaks_the_catalog_width_or_count_raises(
         self, wire: WireStub, vectors: list[list[float]]
     ) -> None:
-        """Even when the wrong width IS the one the caller asked for."""
+        """A wrong width raises even when it is the one the caller asked for."""
 
         wire.respond = lambda body: _body(vectors)
 
@@ -279,7 +275,9 @@ class TestFailures:
     async def test_a_timeout_is_sent_once_and_names_the_knob(
         self, mocker: MockerFixture, server: SimpleNamespace, wire: WireStub
     ) -> None:
-        """No ``status_code``: a slow server is not a poison input."""
+        """The error has no ``status_code``, because a slow server does not mean a
+        rejected input.
+        """
 
         mocker.patch.object(app_config.modal, "request_timeout_s", 45.0)
         wire.failures = [httpx.ReadTimeout("timed out")]
@@ -329,8 +327,7 @@ class TestUsage:
     async def test_tokens_are_recorded_for_free_under_the_repo_id(
         self, mocker: MockerFixture, wire: WireStub, tokens: int | None
     ) -> None:
-        """The served id is an accident of the recipe; cost tables know the
-        repo id."""
+        """Cost tables know the repo id, and the served id depends on the recipe."""
 
         record = mocker.patch.object(modal_embedding, "record_embedding_usage")
         body = _body([[1.0] * 4], usage=tokens or 0)

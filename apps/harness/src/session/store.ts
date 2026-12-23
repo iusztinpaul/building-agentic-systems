@@ -3,11 +3,6 @@ import { dirname } from "node:path";
 import type { Message } from "../messages";
 import { ensureDir } from "./paths";
 
-// Each session is a JSONL file; each line is one of:
-//   { kind: "meta",    ts, cwd, sessionId }
-//   { kind: "message", ts, role, content }          // verbatim Message
-//   { kind: "event",   ts, name, data }             // side events (permissions, errors, …)
-
 export interface MetaLine {
   kind: "meta";
   ts: string;
@@ -29,6 +24,7 @@ export interface EventLine {
 
 export type SessionLine = MetaLine | MessageLine | EventLine;
 
+/** Append-only JSONL log of one session. Each resume adds a `meta` line that marks the restart. */
 export class SessionStore {
   readonly path: string;
   readonly sessionId: string;
@@ -37,7 +33,6 @@ export class SessionStore {
     this.path = path;
     this.sessionId = sessionId;
     ensureDir(dirname(path));
-    // Always append a meta line so resumed sessions get a visible restart marker.
     this.writeLine({ kind: "meta", ts: now(), cwd, sessionId });
     if (!fresh) this.writeLine({ kind: "event", ts: now(), name: "resumed", data: { sessionId } });
   }

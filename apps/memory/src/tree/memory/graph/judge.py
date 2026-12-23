@@ -1,26 +1,4 @@
-"""Small LLM judge: are two rows semantically contradictory? (#032)
-
-The contradiction judge is invoked by the supersession resolver branch
-in :mod:`tree.memory.graph.preference_supersession`. Given two
-rows in the same partition (two preferences with the same
-``(user_id, category)`` slice or two facts with the same
-``(user_id, subject, predicate)``), it decides whether the new row
-**supersedes** the old one (contradiction) or **paraphrases** it
-(falls through to dedup).
-
-The function is intentionally cheap - a single Gemini call with two
-short statements - because it runs O(n) times per extraction batch
-(once per same-partition candidate above the embedding cosine
-threshold).
-
-Output contract:
-    Returns ``(is_contradiction: bool, confidence: float)`` where
-    ``confidence`` is the LLM's self-reported confidence in
-    ``[0.0, 1.0]``. A malformed / non-JSON response degrades to
-    ``(False, 0.0)`` - the safe default is "not a contradiction" so
-    we never accidentally write a ``superseded_by`` edge based on a
-    parse error.
-"""
+"""LLM judge that tells a contradiction from a paraphrase."""
 
 from __future__ import annotations
 
@@ -102,23 +80,11 @@ async def judge_contradiction(
     new_statement: str,
     old_statement: str,
 ) -> tuple[bool, float]:
-    """Ask the LLM whether two short statements semantically contradict.
+    """Return whether two statements contradict, and the LLM's confidence.
 
-    Args:
-        llm: An :class:`BaseLLM` instance. The caller owns the model
-            handle (the supersession resolver receives it from the
-            pipeline so the run cost is bounded by the same
-            concurrency semaphore as the main extraction call).
-        new_statement: The incoming row's canonical statement (for
-            preferences: ``properties.statement``; for facts: the
-            ``properties.object`` value).
-        old_statement: The candidate prior row's canonical statement.
-
-    Returns:
-        ``(is_contradiction, confidence)``. ``confidence`` is clamped
-        to ``[0.0, 1.0]``. A malformed response degrades to
-        ``(False, 0.0)`` so the resolver falls through to the dedup
-        branch rather than writing a spurious supersession.
+    The confidence is in ``[0.0, 1.0]``. A failed call or a malformed response
+    returns ``(False, 0.0)`` and the row goes on to dedup. A false
+    contradiction would write a permanent ``superseded_by`` edge.
     """
 
     prompt = (
@@ -130,7 +96,7 @@ async def judge_contradiction(
         raw: dict[str, Any] = await llm.generate_json(
             prompt, system=_JUDGE_SYSTEM_PROMPT
         )
-    except Exception:  # noqa: BLE001 - never let the judge break the pipeline.
+    except Exception:  # noqa: BLE001
         logger.warning(
             "judge_contradiction: LLM call failed, defaulting to "
             "(is_contradiction=False, confidence=0.0)",
@@ -138,8 +104,6 @@ async def judge_contradiction(
         )
         return False, 0.0
 
-    # Some LLMs may wrap the JSON in a "result" key or return a string;
-    # normalise defensively.
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)

@@ -1,11 +1,4 @@
-"""Resolver chain for the unified memory.
-
-Public surface — see :mod:`tree.memory.graph.resolution.types` for the result
-types, :mod:`tree.memory.graph.resolution.base` for the protocol/ABC, and the
-concrete modules (``alias``, ``exact``, ``fuzzy``, ``semantic``) for
-individual resolvers. The :class:`CompositeResolver` wires them into the
-canonical Alias → Exact → Fuzzy → Semantic chain.
-"""
+"""Resolvers that map an entity name to a known entity."""
 
 from tree.memory.graph.resolution.alias import AliasMatchResolver
 from tree.memory.graph.resolution.base import AbstractResolver, BaseResolver

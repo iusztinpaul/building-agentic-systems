@@ -1,21 +1,3 @@
-"""
-On-demand Bing web search via Bright Data's SERP API.
-
-Sanity-check companion to the ``search_web`` MCP tool. Calls the same
-``tree.data.web.web_serp.search`` client directly — no MongoDB, no extraction.
-With ``--ingest`` it also submits ONE data-only ``offline-pipeline`` run that
-stores the selected pages for the current-session user (override with
-``--user-id`` / ``--user-identifier``). That needs Mongo and the served workflows
-(``make memory-serve-workflows``).
-
-Usage:
-    uv run python scripts/search_web.py --query "knowledge graphs"
-    uv run python scripts/search_web.py --query "Prefect 3" --num-results 5
-    uv run python scripts/search_web.py --query "datenschutz" --country de --language de-DE
-    uv run python scripts/search_web.py --query "agent tool use" --ingest --ingest-top-k 3
-    uv run python scripts/search_web.py --query "x" --ingest --ingest-urls "https://a,https://b"
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -40,8 +22,6 @@ logger = logging.getLogger(__name__)
 
 
 def _parse_ingest_urls(raw: str | None) -> list[str] | None:
-    """Parse the ``--ingest-urls`` comma-separated value. Returns None if unset."""
-
     if raw is None:
         return None
     return [item.strip() for item in raw.split(",") if item.strip()]
@@ -58,12 +38,8 @@ async def _run(
     user_id: str | None,
     user_identifier: str | None,
 ) -> int:
-    """Run the SERP query and (optionally) submit the ingest run.
+    """Return the exit code of the command."""
 
-    Returns the desired CLI exit code.
-    """
-
-    # Validate ingest flag combinations BEFORE making the SERP call.
     if not ingest and (ingest_top_k is not None or ingest_urls is not None):
         logger.error("Invalid input: --ingest-urls/--ingest-top-k requires --ingest")
         return 1
@@ -138,10 +114,10 @@ async def _maybe_ingest(
     ingest_urls: list[str] | None,
     user_id: PydanticObjectId,
 ) -> dict[str, object]:
-    """Pick URLs and fire-and-forget the batch ingest run.
+    """Submit the ingest run for the selected URLs.
 
-    Search succeeded by the time we get here — never let an ingestion failure
-    flip the CLI's exit code.
+    A failure is reported in the result and never changes the exit code, because
+    the search itself succeeded.
     """
 
     if ingest_urls is not None:
@@ -161,7 +137,7 @@ async def _maybe_ingest(
 
     try:
         trigger = await trigger_url_batch_ingest(selected, user_id)
-    except Exception as exc:  # noqa: BLE001 — best-effort.
+    except Exception as exc:  # noqa: BLE001
         logger.error("Failed to submit the web ingest run: %r", exc)
         return {
             "triggered": False,
@@ -241,7 +217,11 @@ def main(
     user_id: str | None,
     user_identifier: str | None,
 ) -> None:
-    """Run a Bing search via Bright Data's SERP API and print results."""
+    """Run a Bing search with Bright Data's SERP API and print the results.
+
+    Nothing is stored unless you pass --ingest, which needs the served workflows
+    (make memory-serve-workflows).
+    """
 
     parsed_ingest_urls = _parse_ingest_urls(ingest_urls)
 

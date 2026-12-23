@@ -1,43 +1,12 @@
-"""The RAG load stage: one document + its **Parent chunk** / **Child chunk** rows.
+"""The RAG load stage, which writes the rows of a split document in both modes.
 
-ADR-006 decisions 2 and 4. This module is PURE except for the
-``bulk_write``s at the bottom: :func:`build_rag_row_ops` turns one split document
-into the ``UpdateOne`` upserts that materialise the hierarchy
+The rows form a tree through ``parent_id``::
 
-    document  <--parent_id--  chunk/parent  <--parent_id--  chunk/child
+    document  <--  chunk/parent  <--  chunk/child
 
-inside the ONE :data:`tree.entities.memory.MEMORY_COLLECTION` collection, and
-:func:`load_rag_rows` flushes them in small ``bulk_write(ordered=False)``
-batches of WHOLE documents. Ordering is irrelevant: the ``_id``s are
-deterministic (``build_rag_row_id`` over ``source_uri`` + position) and distinct, so a
-re-run of the same document rewrites the same rows instead of duplicating them.
-
-Row contract (the loader writes these rows in BOTH memory modes):
-
-* ``document`` — metadata root. Never embedded.
-* ``chunk/parent`` — the retrieval + LLM-extraction unit. Never embedded.
-* ``chunk/child`` — the search unit. Carries the **Contextual header** vector,
-  stored as float32 ``binData`` (:func:`tree.entities.memory.to_stored_vector`).
-
-Rows without a vector have NO ``embedding`` field (task 175) — never an empty one.
-
-Both chunk levels denormalise ``title`` and ``heading_path`` onto the row so the
-indexing backfill rebuilds a byte-identical embedding text without a join.
-
-The rows carry no ``name`` and no entity-resolution fields (``canonical_name`` /
-``aliases`` / ``confidence``): their ``_id`` is derived from ``source_uri`` +
-position, so nothing ever resolves or merges them. The names below are only the
-graphrag extractor's edge-endpoint keys, remapped to these ``_id``s. A stored
-URI-shaped ``name`` would also be tokenised by the **Text search index**
-(``name`` is one of its text paths), letting a query match a document through
-its URL instead of its content; the URI already lives in
-``properties.source_uri``. Lineage back to the
-``Document`` collection is ``sources``.
-
-The loader writes node types in :data:`tree.entities.memory.RAG_NODE_TYPES` and
-nothing else — :func:`_build_node_op` raises on any other type, so a future edit
-that tries to smuggle an entity row through the RAG path fails loudly instead of
-silently making ``rag`` mode write graph rows.
+Only children carry a vector. The rows carry no ``name``, because the **Text
+search index** covers ``name`` and a URI there would let a query match a document
+by its URL.
 """
 
 from __future__ import annotations
@@ -66,39 +35,31 @@ logger = logging.getLogger(__name__)
 type RagRowOp = UpdateOne | DeleteMany
 
 LOAD_BATCH_OPS = 500
-"""Target ops per ``bulk_write`` (~3 MB at ~5.7 KB a child row). One write per
-run (~37k ops, ~200 MB for the prod corpus) ran ~6 min on Atlas M0 until the
-server closed the connection and NOTHING landed; small batches finish in
-seconds and keep the progress of the ones that did."""
 
 LOAD_RETRIES = 3
 LOAD_RETRY_BASE_DELAY_S = 2.0
 
 
 def parent_chunk_name(source_uri: str, parent_index: int) -> str:
-    """Extractor endpoint name of a **Parent chunk** row: ``"{uri}#parent-{i}"``."""
+    """Return the extractor's edge-endpoint key of a **Parent chunk**, never stored."""
 
     return f"{source_uri}#parent-{parent_index}"
 
 
 def child_chunk_name(source_uri: str, parent_index: int, child_index: int) -> str:
-    """Extractor endpoint name of a **Child chunk** row: ``"{uri}#parent-{i}#child-{j}"``."""
+    """Return the extractor's edge-endpoint key of a **Child chunk**, never stored."""
 
     return f"{parent_chunk_name(source_uri, parent_index)}#child-{child_index}"
 
 
 def document_row_id(user_id: PydanticObjectId, source_uri: str) -> str:
-    """``_id`` of the ``document`` row."""
-
     return build_rag_row_id(user_id, "document", source_uri)
 
 
 def parent_row_id(user_id: PydanticObjectId, source_uri: str, parent_index: int) -> str:
-    """``_id`` of a parent-chunk row.
+    """Return the ``_id`` of a parent-chunk row.
 
-    Also the ``chunk_id`` provenance stamped on every LLM emission extracted
-    from that parent (ADR-006 decision 2 — it replaced a per-run ``uuid4()``),
-    so an extracted entity points back at a row that actually exists.
+    It is also the ``chunk_id`` of everything the LLM extracts from that parent.
     """
 
     return build_rag_row_id(user_id, "chunk", source_uri, parent_index)
@@ -107,8 +68,6 @@ def parent_row_id(user_id: PydanticObjectId, source_uri: str, parent_index: int)
 def child_row_id(
     user_id: PydanticObjectId, source_uri: str, parent_index: int, child_index: int
 ) -> str:
-    """``_id`` of a child-chunk row."""
-
     return build_rag_row_id(user_id, "chunk", source_uri, parent_index, child_index)
 
 
@@ -123,17 +82,12 @@ def build_rag_row_ops(
     parents: list[ParentChunk],
     child_vectors: dict[str, list[float]],
 ) -> list[RagRowOp]:
-    """Build every op for ONE split document: its upserts, parents before
-    children, then the removal of the chunks it no longer has.
+    """Build the upserts of one document, then the deletes of the chunks it lost.
 
-    ``child_vectors`` maps the **Contextual header** text (the key task ②
-    embedded) to its vector; a child whose text is absent from the map is
-    written without an ``embedding`` so the indexing backfill picks it up on the
-    next run rather than failing the load.
-
-    A document with no parents still yields its ``document`` row: the row is the
-    provenance anchor (``sources``) the coordinator's pending-doc resolution
-    reads, so an empty document must not look "pending" forever.
+    ``child_vectors`` is keyed by the **Contextual header** text. A child without
+    a vector is written without ``embedding``, and the indexing backfill fills
+    it. A document without chunks still gets its row, because the coordinator
+    would otherwise treat it as pending on every run.
     """
 
     now = datetime.now(tz=UTC)
@@ -219,12 +173,12 @@ def build_rag_row_ops(
 def _stale_chunk_ops(
     user_id: PydanticObjectId, source_uri: str, chunk_ids: list[str]
 ) -> list[RagRowOp]:
-    """Delete the document's chunk rows outside ``chunk_ids``, and their edges.
+    """Build the deletes for chunk rows outside ``chunk_ids`` and for their edges.
 
-    Chunk ``_id``s are positional, so upserts alone leave the tail of a document
-    that now splits into fewer chunks searchable forever. The pattern spells out
-    the whole position suffix, so a document whose URI starts with this one keeps
-    its rows. In ``rag`` mode there are no edges and the last two match nothing.
+    Chunk ids are positional, so upserts alone would keep the tail of a document
+    that splits into fewer chunks than before. The pattern matches the whole
+    position suffix, so that a document whose URI starts with this one keeps its
+    rows.
     """
 
     prefix = re.escape(build_rag_row_id(user_id, "chunk", source_uri))
@@ -246,11 +200,10 @@ def _chunk_properties(
     heading_path: list[str],
     content: str,
 ) -> dict[str, Any]:
-    """The denormalised :class:`~tree.entities.ontology.ChunkProperties` payload.
+    """Return the properties of a chunk row, the same for parents and children.
 
-    ``title`` + ``heading_path`` are the two **Contextual header** inputs; they
-    live on BOTH levels so a child row alone is enough to rebuild its embedding
-    text and a parent row alone is enough to render a retrieval hit.
+    ``title`` and ``heading_path`` are copied onto both levels. A child row alone
+    can rebuild its embedding text, and a parent row alone can render a hit.
     """
 
     return {
@@ -276,32 +229,12 @@ def _build_node_op(
     source_document_id: str,
     now: datetime,
 ) -> UpdateOne:
-    """One idempotent RAG-row upsert.
+    """Build one idempotent upsert that keeps ``created_at`` and adds to ``sources``.
 
-    An aggregation-pipeline update (same shape as the graph layer's structural
-    upsert) so a re-run preserves ``created_at`` and unions ``sources`` instead
-    of resetting them, while ``properties`` / ``embedding`` are REPLACED — the
-    splitter is deterministic, so whatever it produced this run is the truth for
-    this ``_id``, and a stale ``content`` merged in from a previous chunking
-    config would silently poison retrieval.
-
-    ``properties`` MUST go through ``$literal`` to actually replace. A bare dict
-    on the right-hand side of a pipeline ``$set`` is an *object specification*:
-    MongoDB (verified on 8.2.5) assigns it key by key and KEEPS every
-    pre-existing key of the embedded document, so ``{"$set": {"properties":
-    {"content": "new"}}}`` merges instead of replacing and a ``heading_path``
-    written under an older chunking config survives forever. ``$literal`` makes
-    the dict a constant, which overwrites the sub-document wholesale — the same
-    wrapper, for the same reason, as ``add_entity._per_key_merge_expr``.
-
-    ``embedding`` is a float32 ``binData`` constant (no ``$literal`` needed: a
-    ``Binary`` is not an expression) or ``$$REMOVE`` when there is no vector, so
-    a re-run that lost a child's vector leaves it pending for the backfill
-    instead of keeping a stale one.
-
-    The entity-naming fields (``name`` / ``canonical_name`` / ``aliases`` /
-    ``confidence``) are never written: a RAG row's ``_id`` is positional, so it
-    is never resolved or merged.
+    ``properties`` needs ``$literal``. MongoDB merges a plain dict key by key in a
+    pipeline ``$set``, so a key from an older chunking config would survive. A
+    row without a vector has no ``embedding`` field, so that the indexing
+    backfill finds it.
     """
 
     if node_type not in RAG_NODE_TYPES:
@@ -342,13 +275,11 @@ def _build_node_op(
 def batch_document_ops(
     documents_ops: list[list[RagRowOp]], batch_ops: int = LOAD_BATCH_OPS
 ) -> list[list[RagRowOp]]:
-    """Pack per-document op lists into batches of about ``batch_ops`` ops.
+    """Pack whole documents into batches of about ``batch_ops`` ops.
 
-    A document is NEVER split across batches: a document counts as ingested as
-    soon as ANY of its rows carries it in ``sources``, so a batch that failed
-    halfway through a document would mark it done with rows missing, and the
-    next run would never pick it up again. A document larger than ``batch_ops``
-    gets a batch of its own.
+    A document is never split. It counts as ingested as soon as one of its rows
+    lists it in ``sources``, so a half-written document would never be picked up
+    again.
     """
 
     batches: list[list[RagRowOp]] = []
@@ -364,11 +295,10 @@ def batch_document_ops(
 
 
 async def _write_batch(collection: Any, ops: list[RagRowOp]) -> None:
-    """One ``bulk_write``, retried with backoff on a dropped connection.
+    """Write one batch, and retry when the connection drops.
 
-    Safe to retry, and to apply in any order: every op is an upsert on a
-    deterministic ``_id`` or a delete that excludes the upserted ones, so a batch
-    the server partly applied before the drop is rewritten, not duplicated.
+    A retry is safe because every op is an upsert on a fixed ``_id`` or a delete
+    that excludes the upserted ids.
     """
 
     for attempt in range(1, LOAD_RETRIES + 1):
@@ -397,15 +327,12 @@ async def load_rag_rows(
     documents_ops: list[list[RagRowOp]],
     batch_ops: int = LOAD_BATCH_OPS,
 ) -> int:
-    """Flush the RAG rows of a run in batches of WHOLE documents.
+    """Write the ops of a run and return the number of rows written.
 
-    ``documents_ops`` holds one :func:`build_rag_row_ops` list per document.
-    Each batch is one ``bulk_write(ordered=False)`` retried on a dropped
-    connection (:func:`_write_batch`); the batches run in sequence so a failure
-    leaves every earlier batch written and every later document pending.
-
-    Returns the number of rows written (one per upsert, as each has a distinct
-    ``_id``). No ops skips the round-trip entirely — ``bulk_write([])`` raises.
+    ``documents_ops`` holds one list per document. The batches run in sequence,
+    so a failure keeps every earlier batch and leaves the later documents
+    pending. One write for a whole run of about 37,000 ops ran for 6 minutes on
+    Atlas M0 until the server closed the connection, and nothing was written.
     """
 
     batches = batch_document_ops(documents_ops, batch_ops)

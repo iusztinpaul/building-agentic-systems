@@ -1,13 +1,9 @@
-// Permission policy — evaluate a tool call against a list of allow/deny rules.
-//
-// Pattern format is deliberately minimal for M4:
-//   "toolName"           → match any call to that tool
-//   "toolName:prefix"    → match if the tool's "argument string" starts with prefix
-//                          (bash  → command; read/write/edit → file_path; glob/grep/todo ignored)
-// First matching rule wins; no match ⇒ "ask".
-
 export type Decision = "allow" | "deny" | "ask";
 
+/**
+ * `pattern` is `toolName` or `toolName:prefix`. The prefix is compared with the command for
+ * `bash` and with `file_path` for other tools.
+ */
 export interface Rule {
   pattern: string;
   decision: "allow" | "deny";
@@ -39,14 +35,10 @@ export function evaluateRules(
   return "ask";
 }
 
-// Suggest an "allow pattern" for a tool call. Presented to the user in the
-// permission dialog as the "allow similar" option.
-//
-//   bash  "git status"          → "bash:git "
-//   bash  "npm install"         → "bash:npm "
-//   edit  "/repo/src/foo.ts"    → "edit:/repo/src/"
-//   write "relative/file.txt"   → "write:relative/"
-//   read  "apps/memory/..."     → "read:apps/memory/"
+/**
+ * Suggest the pattern for the "allow this pattern" choice. `git status` gives `bash:git ` and an
+ * edit of `/repo/src/foo.ts` gives `edit:/repo/src/`.
+ */
 export function suggestPattern(toolName: string, input: Record<string, unknown>): string {
   if (toolName === "bash" && typeof input.command === "string") {
     const first = input.command.trim().split(/\s+/)[0] ?? "";

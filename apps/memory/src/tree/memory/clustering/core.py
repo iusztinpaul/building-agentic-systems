@@ -1,27 +1,8 @@
-"""The clustering recipe itself: numpy in, labels and 2-D coordinates out.
+"""The clustering recipe, from embeddings to labels and 2-D coordinates.
 
-The shape is BERTopic's, ported not imported (ADR-007 §1):
-
-1. UMAP the raw embeddings down to ``config.umap.n_components`` (5) dimensions.
-   HDBSCAN on raw 1024-d cosine space finds almost nothing — distance
-   concentration flattens the density contrast a density clusterer needs.
-2. HDBSCAN there. Noise is ``-1``.
-3. A SEPARATE UMAP to 2-D, fit on the SAME raw embeddings with the same seed
-   and knobs, for display only. Projecting the 5-d intermediate again would
-   compound distortion and couple the picture to the clustering step; fitting
-   both from the same input keeps them independent evidence for one cheap extra
-   fit. And we never cluster on the 2-D picture: two dimensions destroy
-   neighbourhood structure to make an image, so clusters read off it are
-   artefacts of ``min_dist`` and the seed.
-
-This module is PURE: no Prefect, no Mongo, no LLM, and no config *reads* — the
-:class:`~tree.config.app_config.ClusteringConfig` is passed in, so a reader can
-run the whole recipe from a notebook with a numpy array and a config object.
-
-``umap`` and ``sklearn`` are imported INSIDE the two private helpers that use
-them (ADR-007 §6). A module-level import would cost every non-clustering path
-(the nightly run, the MCP server, every CLI) ~3 s warm and ~40 s on a fresh
-machine, where numba compiles umap's kernels.
+``umap`` and ``sklearn`` are imported inside the functions that use them. The
+import takes about 3 s, and about 40 s on a new machine where numba compiles
+umap's kernels.
 """
 
 from __future__ import annotations
@@ -37,44 +18,32 @@ from tree.memory.clustering.types import ClusteringResult
 logger = logging.getLogger(__name__)
 
 NOISE_LABEL = -1
-"""The ONE label meaning "not in any cluster" — HDBSCAN's ``-1``."""
 
 _DEGENERATE_LABELS = (-2, -3)
-"""scikit-learn's other outlier codes: ``-2`` = infinite values, ``-3`` = NaN.
-
-Both mean the row could not be placed, which is what ``-1`` already means to
-everything downstream (the writer, the palette, the legend). Keeping them apart
-would add two grey "clusters" nobody can act on.
-"""
 
 _DISPLAY_COMPONENTS = 2
-"""The Embedding map is a 2-D scatter (ADR-005 stands: no 3-D)."""
 
 
 def reduce_and_cluster(
     embeddings: np.ndarray, config: ClusteringConfig
 ) -> ClusteringResult:
-    """Run the full recipe on one user's child-chunk embeddings.
+    """Label each embedding with a cluster and place it on the 2-D map.
 
-    Args:
-        embeddings: Shape ``(n, d)``, one row per **Child chunk**, in the order
-            the caller loaded them (``_id`` order) — the result is aligned to it.
-        config: The ``memory.clustering`` block. Read, never loaded, here.
+    HDBSCAN finds almost no clusters in the raw high-dimensional space, so UMAP
+    reduces the embeddings first. The 2-D map is a second UMAP fit on the raw
+    embeddings, because projecting the reduced ones again would add distortion.
+    HDBSCAN never runs on the 2-D points, because two dimensions do not preserve
+    the neighbourhoods.
 
-    Returns:
-        One label and one 2-D point per input row.
+    The labels and coordinates follow the order of the input rows. The size check
+    comes first, so a small corpus fails without the slow imports.
 
-    Raises:
-        ValueError: If fewer than ``config.hdbscan.min_cluster_size`` rows were
-            given (nothing could form a cluster), or if the 2-D fit produced
-            non-finite coordinates.
+    scikit-learn also labels a row ``-2`` for infinite values and ``-3`` for NaN.
+    Both become noise, as such a row could not be placed either.
     """
 
     row_count = len(embeddings)
     minimum = config.hdbscan.min_cluster_size
-    # Checked BEFORE the helpers, so a tiny corpus never pays the lazy imports:
-    # a 12-chunk memory should be told "nothing to cluster" in milliseconds, not
-    # after a 40 s numba compile.
     if row_count < minimum:
         raise ValueError(
             f"Nothing to cluster: {row_count} embeddings < min_cluster_size "
@@ -115,13 +84,10 @@ def reduce_and_cluster(
 
 
 def _reject_non_finite(coords: np.ndarray) -> None:
-    """Fail loudly on NaN/inf display coordinates.
+    """Raise on NaN or infinite coordinates.
 
-    A NaN coordinate is not a drawable point, and it is not a JSON value either:
-    ``json.dumps`` emits a bare ``NaN`` that the browser's ``JSON.parse``
-    rejects, so the failure would surface as a blank map with a console error,
-    hours later and far from here. One ``np.isfinite`` pass over ``(n, 2)`` buys
-    a message that names the run's own step.
+    ``json.dumps`` writes a bare ``NaN``, which ``JSON.parse`` in the browser
+    rejects, so the map would stay blank.
     """
 
     finite = np.isfinite(coords)
@@ -137,19 +103,14 @@ def _reject_non_finite(coords: np.ndarray) -> None:
 def _umap_reduce(
     embeddings: np.ndarray, *, n_components: int, config: ClusteringConfig
 ) -> np.ndarray:
-    """Project ``embeddings`` to ``n_components`` dimensions with UMAP.
+    """Project ``embeddings`` to ``n_components`` dimensions.
 
-    Used for BOTH fits — the clustering intermediate and the 2-D display map —
-    with the same knobs and seed, so the picture and the clustering can never
-    disagree about ``metric`` or ``random_state``.
-
-    ``import umap`` is deliberately function-scope (ADR-007 §6).
+    umap-learn caps ``n_neighbors`` at ``n - 1`` and forces ``n_jobs=1`` when
+    ``random_state`` is set. Both are set here to avoid its warnings.
     """
 
-    import umap  # noqa: PLC0415 — lazy by design: ~3 s warm, ~40 s cold (numba)
+    import umap  # noqa: PLC0415
 
-    # umap-learn truncates n_neighbors to n-1 itself, with a UserWarning. Doing
-    # it here keeps a small corpus a normal, silent run.
     n_neighbors = min(config.umap.n_neighbors, len(embeddings) - 1)
     reducer = umap.UMAP(
         n_neighbors=n_neighbors,
@@ -157,29 +118,20 @@ def _umap_reduce(
         min_dist=config.umap.min_dist,
         metric=config.umap.metric,
         random_state=config.umap.random_state,
-        # Not a knob: umap-learn overrides n_jobs to 1 (with a warning) as soon
-        # as random_state is set, and a reproducible map is the whole point.
         n_jobs=1,
     )
     return np.asarray(reducer.fit_transform(embeddings), dtype=float)
 
 
 def _hdbscan_labels(reduced: np.ndarray, config: ClusteringConfig) -> np.ndarray:
-    """Label the UMAP intermediate with density clustering.
+    """Cluster the rows of a UMAP projection.
 
-    ``metric="euclidean"`` is fixed rather than taken from the config: the input
-    is a UMAP embedding, and that space is euclidean whichever metric the
-    projection was fitted with.
-
-    ``copy=True`` is passed explicitly because scikit-learn 1.9 defaults it to
-    ``"warn"`` (it becomes ``True`` in 1.10); the suite runs at zero warnings and
-    the future default is the one we want anyway.
-
-    ``from sklearn.cluster import HDBSCAN`` is deliberately function-scope
-    (ADR-007 §6).
+    The metric is always euclidean, because a UMAP projection is euclidean whatever
+    metric it was fitted with. ``copy=True`` avoids a warning in scikit-learn 1.9
+    about the changing default.
     """
 
-    from sklearn.cluster import HDBSCAN  # noqa: PLC0415 — lazy by design
+    from sklearn.cluster import HDBSCAN  # noqa: PLC0415
 
     clusterer = HDBSCAN(
         min_cluster_size=config.hdbscan.min_cluster_size,
@@ -194,10 +146,9 @@ def cluster_centroids_2d(
     coords: Sequence[tuple[float, float]] | np.ndarray,
     labels: Sequence[int] | np.ndarray,
 ) -> dict[int, tuple[float, float]]:
-    """Mean **Embedding map** point per non-noise cluster — where the legend points.
+    """Return the mean map point of each cluster.
 
-    Noise is excluded: the mean of every unplaceable chunk is a point in the
-    middle of the map that means nothing.
+    Noise is excluded, because the mean of unrelated chunks has no meaning.
     """
 
     points = np.asarray(coords, dtype=float)
@@ -212,7 +163,7 @@ def cluster_centroids_2d(
 
 
 def cluster_sizes(labels: Sequence[int] | np.ndarray) -> dict[int, int]:
-    """Member count per non-noise cluster, by cluster id."""
+    """Count the members of each cluster, without the noise."""
 
     label_array = np.asarray(labels)
     return {
@@ -222,12 +173,8 @@ def cluster_sizes(labels: Sequence[int] | np.ndarray) -> dict[int, int]:
 
 
 def noise_count(labels: Sequence[int] | np.ndarray) -> int:
-    """How many rows HDBSCAN refused to place (label ``-1``)."""
-
     return int(np.count_nonzero(np.asarray(labels) == NOISE_LABEL))
 
 
 def _cluster_labels(label_array: np.ndarray) -> list[int]:
-    """The distinct non-noise labels, ascending."""
-
     return sorted({int(label) for label in label_array} - {NOISE_LABEL})

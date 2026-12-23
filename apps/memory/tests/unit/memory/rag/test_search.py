@@ -1,5 +1,3 @@
-"""Unit tests for the hybrid seed search (``tree.memory.rag.search``)."""
-
 from __future__ import annotations
 
 import asyncio

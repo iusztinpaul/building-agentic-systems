@@ -7,9 +7,6 @@ from beanie import Link, PydanticObjectId
 from pydantic import AwareDatetime, Field, field_validator
 from pymongo import IndexModel
 
-# Query keys that only track how a link was shared, never which page it is.
-# Identity-bearing keys (YouTube ``v``, Hacker News ``id``) are deliberately
-# absent: dropping them would merge distinct documents onto one natural key.
 _TRACKING_PARAM_PREFIXES: tuple[str, ...] = ("utm_",)
 _TRACKING_PARAMS: frozenset[str] = frozenset(
     {"fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid", "si"}
@@ -19,11 +16,8 @@ _TRACKING_PARAMS: frozenset[str] = frozenset(
 def clean_source_uri(source_uri: str) -> str:
     """Reduce an ``http(s)`` URI to the clean form stored as ``source_uri``.
 
-    Lowercases the scheme and host, drops the ``#fragment`` and every tracking
-    query param, and keeps every other param byte-identical, in order (the
-    query is split on ``&`` rather than re-encoded). Any other scheme
-    (``file://``, ``conversation://``, bare paths) is returned unchanged: a
-    file name may legitimately contain ``#``. Idempotent.
+    The kept query parameters stay byte-identical and in order. Any other
+    scheme is returned unchanged, because a file name may contain ``#``.
 
     e.g. ``https://X.com/Post?utm_source=x&id=7#top`` -> ``https://x.com/Post?id=7``
     """
@@ -43,6 +37,12 @@ def clean_source_uri(source_uri: str) -> str:
 
 
 def _is_tracking_param(key: str) -> bool:
+    """Tell whether ``key`` only tracks how a link was shared.
+
+    A key that identifies the page, such as YouTube ``v`` or Hacker News
+    ``id``, must not match. Dropping it would merge different documents.
+    """
+
     key = key.lower()
     return key in _TRACKING_PARAMS or key.startswith(_TRACKING_PARAM_PREFIXES)
 
@@ -58,6 +58,14 @@ class SourceType(StrEnum):
 
 
 class Document(BeanieDocument):
+    """A source document of one user.
+
+    ``source_type`` is not part of the unique key, because an upgrade of a
+    ``latent`` row rewrites it. ``ingest_error`` has the form
+    ``"<code>: <message>"``, never a raw exception. A row that carries it has
+    no ``content``, so extraction skips it.
+    """
+
     source_type: SourceType
     source_uri: str
     user_id: PydanticObjectId
@@ -67,38 +75,23 @@ class Document(BeanieDocument):
     authors: list[str] = []
     date: AwareDatetime | None = None
     references: list[Link["Document"]] = []
-    # Per-source free-form metadata. Phase-2 conversation ingestion stores
-    # ``session_started_at`` (tz-aware UTC ``datetime``) here when the
-    # caller supplies one; other sources are free to add their own keys.
-    # No index is created on this field — it is a bag, not a queryable
-    # surface.
     metadata: dict[str, Any] = Field(default_factory=dict)
-    # Normalized ingest-failure marker: ``"<code>: <message>"`` — a short
-    # stable code, a colon, then a human message (e.g.
-    # ``"no_transcript: no captions on either backend"``,
-    # ``"invalid_url: no video id in input"``). NEVER a raw exception dump.
-    # Set when ingestion could not produce content, so a failure row carries
-    # ``content=None`` and is excluded from extraction by the existing
-    # ``{"content": {"$ne": None}}`` filters. ``None`` on every successfully
-    # ingested row. Nullable → no migration; not indexed (inspected ad hoc,
-    # not a query surface).
     ingest_error: str | None = None
 
     @field_validator("source_uri")
     @classmethod
     def _clean_source_uri(cls, value: str) -> str:
-        # Every row stores the clean form, so every layer downstream
-        # (chunks, memory row ids, receipts) inherits it. Lookups must key on
-        # ``clean_source_uri`` too, or a raw URI misses the stored row.
+        """Store the clean form.
+
+        A lookup must also pass its URI through :func:`clean_source_uri`, or it
+        misses the row.
+        """
+
         return clean_source_uri(value)
 
     class Settings:
         name = "documents"
         indexes = [
-            # Tenant-scoped uniqueness: the same source_uri may be ingested
-            # independently by different users; only (user_id, source_uri) is
-            # unique. source_type is a row attribute a LATENT upgrade
-            # rewrites, not part of the key (ADR-010).
             IndexModel(
                 [("user_id", 1), ("source_uri", 1)],
                 unique=True,

@@ -6,7 +6,7 @@ from tree.models.base import BaseLLM, BaseEmbeddingModel, EmbeddingRole
 
 
 class FakeLLM(BaseLLM):
-    """Returns canned JSON responses. For testing only."""
+    """LLM for tests. It returns ``responses`` in order, then empty graphs."""
 
     def __init__(self, responses: list[dict[str, Any]] | None = None) -> None:
         self._responses = list(responses) if responses else []
@@ -28,7 +28,7 @@ class FakeLLM(BaseLLM):
 
 
 class FakeEmbeddingModel(BaseEmbeddingModel):
-    """Returns zero vectors. For testing only."""
+    """Embedding model for tests. It returns zero vectors."""
 
     def __init__(self, dimensions: int | None = None) -> None:
         dimensions = dimensions or app_config.models.search_embedding.dimensions
@@ -41,13 +41,11 @@ class FakeEmbeddingModel(BaseEmbeddingModel):
     async def embed(
         self, texts: list[str], input_type: EmbeddingRole | None = None
     ) -> list[list[float]]:
-        """Zero vectors. The **Embedding role** is accepted and ignored."""
-
         return [[0.0] * self._dimensions for _ in texts]
 
 
 class MockEmbeddingModel(BaseEmbeddingModel):
-    """Returns random vectors in [0, 1]. Drop-in replacement when the real API is unavailable."""
+    """Embedding model for runs without a provider API. It returns random vectors."""
 
     def __init__(self, dimensions: int | None = None) -> None:
         dimensions = dimensions or app_config.models.search_embedding.dimensions
@@ -60,6 +58,4 @@ class MockEmbeddingModel(BaseEmbeddingModel):
     async def embed(
         self, texts: list[str], input_type: EmbeddingRole | None = None
     ) -> list[list[float]]:
-        """Random vectors. The **Embedding role** is accepted and ignored."""
-
         return [[random.random() for _ in range(self._dimensions)] for _ in texts]

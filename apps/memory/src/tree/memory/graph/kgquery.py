@@ -1,16 +1,7 @@
-"""Tenant-locked reader for ``memory``.
+"""Tenant-scoped reads of the ``memory`` collection.
 
-Every read of the ``memory`` collection in production code MUST
-go through :class:`KGQuery`. The class binds a ``user_id`` in its
-constructor; every method derives its ``user_id`` filter from
-``self.user_id`` and **silently drops any caller-supplied ``user_id``** in
-``filter=`` dicts. This eliminates the "forgot to include ``user_id``"
-class of bug at the call-site level.
-
-By convention, raw ``MemoryEntry.find(...)`` /
-``MemoryEntry.find_one(...)`` calls live only in this module and
-the ``tree.entities.users`` self-person hook; every other read goes
-through :class:`KGQuery`.
+Read ``MemoryEntry`` through :class:`KGQuery` and never directly, so that no
+query can miss its ``user_id`` filter.
 """
 
 from __future__ import annotations
@@ -31,34 +22,23 @@ _PREFERENCE_TYPE = NodeType.PREFERENCE.value
 
 
 class KGQuery:
-    """Tenant-locked reader for ``memory``.
+    """Reader bound to one user.
 
-    Every method derives its ``user_id`` filter from ``self.user_id``,
-    never from caller-supplied ``filter`` dicts. Passing ``user_id`` in a
-    ``filter`` keyword is silently stripped (with a debug log) so that
-    even a maliciously-crafted argument cannot leak rows from another
-    tenant.
+    Every read filters by the bound ``user_id``. A ``user_id`` in a caller's
+    ``filter`` is dropped, so no argument can return another tenant's rows.
     """
 
     def __init__(self, user_id: PydanticObjectId | None) -> None:
-        # ``user_id`` is typed as optional so the runtime guard below is
-        # honest: real callers (e.g. a freshly-instantiated ``User`` whose
-        # ``.id`` hasn't been populated yet) DO pass ``None``, even though
-        # most code paths bind a non-None id. The check converts the
-        # silent-leak risk ("filtering by ``user_id=None`` would return
-        # rows from any document missing the field") into a loud, early
-        # failure.
+        """Reject a missing ``user_id``, such as the id of an unsaved ``User``.
+
+        A filter on ``None`` would match every row that lacks the field.
+        """
+
         if user_id is None:
             raise ValueError("KGQuery requires a non-None user_id")
         self.user_id: PydanticObjectId = user_id
 
-    # ------------------------------------------------------------------
-    # Filter helpers
-    # ------------------------------------------------------------------
-
     def _scrub_user_id(self, filter: dict[str, Any] | None) -> dict[str, Any]:
-        """Strip ``user_id`` from caller-supplied filters and warn in DEBUG."""
-
         if not filter:
             return {}
         if "user_id" in filter:
@@ -70,22 +50,12 @@ class KGQuery:
             )
         return {k: v for k, v in filter.items() if k != "user_id"}
 
-    # ------------------------------------------------------------------
-    # Node reads
-    # ------------------------------------------------------------------
-
     async def find_nodes(
         self,
         type: NodeType | None = None,
         name: str | None = None,
         filter: dict[str, Any] | None = None,
     ) -> list[MemoryEntry]:
-        """Return every node row matching the supplied predicates.
-
-        ``user_id=self.user_id`` and ``kind="node"`` are added unconditionally.
-        Caller-supplied ``user_id`` is silently stripped.
-        """
-
         f: dict[str, Any] = {"user_id": self.user_id, "kind": "node"}
         if type is not None:
             f["type"] = type.value
@@ -95,19 +65,11 @@ class KGQuery:
         return await MemoryEntry.find(f).to_list()
 
     async def find_node_by_id(self, node_id: str) -> MemoryEntry | None:
-        """Return the node with the given ``_id`` if it belongs to ``self.user_id``."""
-
         return await MemoryEntry.find_one(
             {"_id": node_id, "user_id": self.user_id, "kind": "node"}
         )
 
     async def find_self_person(self) -> MemoryEntry | None:
-        """Return the user's ``person:self`` node (``properties.is_active_user=True``).
-
-        The flag is the single source of truth for "who am I?" — see
-        :mod:`tree.entities.users` for the upsert contract.
-        """
-
         return await MemoryEntry.find_one(
             {
                 "user_id": self.user_id,
@@ -117,10 +79,6 @@ class KGQuery:
             }
         )
 
-    # ------------------------------------------------------------------
-    # Edge reads
-    # ------------------------------------------------------------------
-
     async def find_edges(
         self,
         type: EdgeType | None = None,
@@ -128,11 +86,6 @@ class KGQuery:
         target_node_id: str | None = None,
         filter: dict[str, Any] | None = None,
     ) -> list[MemoryEntry]:
-        """Return every edge row matching the supplied predicates.
-
-        ``user_id=self.user_id`` and ``kind="edge"`` are added unconditionally.
-        """
-
         f: dict[str, Any] = {"user_id": self.user_id, "kind": "edge"}
         if type is not None:
             f["type"] = type.value
@@ -143,10 +96,6 @@ class KGQuery:
         f.update(self._scrub_user_id(filter))
         return await MemoryEntry.find(f).to_list()
 
-    # ------------------------------------------------------------------
-    # Fact reads (#031) — island-style; no edge traversal
-    # ------------------------------------------------------------------
-
     async def find_facts(
         self,
         *,
@@ -154,17 +103,10 @@ class KGQuery:
         predicate: str | None = None,
         object: str | None = None,
     ) -> list[MemoryEntry]:
-        """Return ``fact`` nodes matching any combination of
-        ``(subject, predicate, object)``.
+        """Return the facts whose properties equal every given value.
 
-        Each provided filter is an exact-match against the
-        corresponding entry in ``properties.<key>`` (the wire-form
-        key — the LLM emits ``"object"``, which is the alias for
-        :attr:`tree.entities.ontology.FactProperties.object_`). Filters
-        omitted are treated as "any". Always filtered by
-        ``self.user_id`` and ``type == "fact"`` (per #031's island rule
-        — facts are retrievable only by string match or vector
-        similarity, never by graph traversal).
+        Facts have no edges, so graph traversal never reaches them. The stored
+        key is ``object``, the alias of ``FactProperties.object_``.
         """
 
         f: dict[str, Any] = {
@@ -177,9 +119,6 @@ class KGQuery:
         if predicate is not None:
             f["properties.predicate"] = predicate
         if object is not None:
-            # Wire-form key — ``FactProperties.object_`` has
-            # ``alias="object"`` so the stored document carries
-            # ``properties.object``.
             f["properties.object"] = object
         return await MemoryEntry.find(f).to_list()
 
@@ -189,30 +128,12 @@ class KGQuery:
         *,
         k: int = 5,
     ) -> list[MemoryEntry]:
-        """Vector-search ``fact`` nodes by embedding similarity.
+        """Return the ``k`` facts closest to ``query_embedding``, best first.
 
-        Reuses the existing Phase-1 Atlas ``$vectorSearch`` plumbing
-        on the ``vector_index`` — the only difference vs. the generic
-        node search is the pre-filter on ``type == "fact"``. The
-        caller supplies a query embedding directly (computed against
-        the same model the indexing pipeline uses); this method does
-        not call the embedding model itself, which keeps it
-        unit-testable without an embedding dependency.
-
-        Args:
-            query_embedding: The query vector, dimension-matched to
-                the live vector index.
-            k: Maximum number of results to return (default 5).
-
-        Returns:
-            The top-``k`` ``fact`` nodes for ``self.user_id`` ranked
-            by cosine similarity. Empty list when mongot is
-            unavailable (logged at WARNING).
+        The embedding must come from the model that embeds the stored nodes. The
+        list is empty when the vector search is unavailable.
         """
 
-        # Use the Beanie-managed PyMongo collection so we can issue
-        # the ``$vectorSearch`` aggregation directly (Beanie's typed
-        # ``find()`` doesn't expose ``$vectorSearch`` natively).
         collection = MemoryEntry.get_pymongo_collection()
         pipeline = [
             {
@@ -240,30 +161,16 @@ class KGQuery:
             )
             return []
 
-        # Re-hydrate to Beanie objects so callers get the typed shape.
         rows: list[MemoryEntry] = []
         for doc in docs:
             rows.append(MemoryEntry.model_validate(doc))
         return rows
 
-    # ------------------------------------------------------------------
-    # Preference reads (#032) - bi-temporal queries
-    # ------------------------------------------------------------------
-
     async def find_current_preferences(
         self,
         category: PreferenceCategory | None = None,
     ) -> list[MemoryEntry]:
-        """Return preferences that are CURRENTLY valid for ``self.user_id``.
-
-        "Current" = ``valid_until is None`` (the row hasn't been
-        superseded). Optionally filtered by ``category``.
-
-        Pinned by the integration tests in #032 - a supersession
-        flips the old preference's ``valid_until`` to ``now()`` so
-        this query stops returning it the instant the new preference
-        wins the contradiction judge.
-        """
+        """Return the preferences that no newer preference has superseded."""
 
         f: dict[str, Any] = {
             "user_id": self.user_id,
@@ -283,14 +190,9 @@ class KGQuery:
         ts: datetime,
         category: PreferenceCategory | None = None,
     ) -> list[MemoryEntry]:
-        """Return preferences that were valid at the point in time ``ts``.
+        """Return the preferences that were valid at ``ts``.
 
-        A row was valid at ``ts`` when ``valid_from <= ts`` AND
-        (``valid_until > ts`` OR ``valid_until is None``). Optional
-        ``category`` narrows the slice.
-
-        Useful for "what was the user's UI preference last month?"
-        queries when reviewing supersession history.
+        A row without ``valid_from`` counts as valid from the start.
         """
 
         f: dict[str, Any] = {
@@ -324,12 +226,7 @@ class KGQuery:
         edge_types: list[EdgeType] | None = None,
         max_hops: int = 1,
     ) -> list[MemoryEntry]:
-        """Return every edge incident to ``node_id`` (within ``max_hops``).
-
-        ``max_hops`` is enforced via repeated 1-hop traversals so the
-        caller does not pay for an explicit ``$graphLookup`` when one hop
-        is enough.
-        """
+        """Return the edges, not the nodes, within ``max_hops`` of ``node_id``."""
 
         if max_hops < 1:
             return []

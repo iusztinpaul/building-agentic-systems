@@ -1,8 +1,4 @@
-"""Unit tests for :mod:`tree.models.modal_warmup`: the poller that waits out a
-Modal cold start, and the :class:`WarmGate` both Modal clients compose.
-
-``fetch``, ``sleep`` and ``clock`` are injected, so no test waits or connects.
-"""
+"""``fetch``, ``sleep`` and ``clock`` are injected, so no test waits or connects."""
 
 import asyncio
 import logging
@@ -33,8 +29,8 @@ _REQUEST = httpx.Request("POST", "https://acme--embed.modal.run/v1/embeddings")
 class _Server:
     """A polled server on a clock that only moves when the poller sleeps.
 
-    Serves ``outcomes`` in order, an ``int`` as an HTTP status and an exception
-    as a raise, then repeats the last one for ever.
+    It serves ``outcomes`` in order and then repeats the last one. An ``int`` is an HTTP
+    status and an exception is raised.
     """
 
     def __init__(self, *outcomes: int | Exception) -> None:
@@ -118,7 +114,9 @@ class TestPollHealth:
     async def test_what_waiting_cannot_fix_fails_after_one_attempt(
         self, outcome: int | Exception
     ) -> None:
-        """Exactly ``ModelError``: its subclass means "retry me"."""
+        """The error must be exactly ``ModelError``, as its subclass means that a retry
+        may help.
+        """
 
         server = _Server(outcome)
 
@@ -196,8 +194,8 @@ def _cold() -> openai.InternalServerError:
 class _Warm:
     """A warm body that counts, suspends, and raises ``errors`` in order.
 
-    It ALWAYS suspends: one that never yields lets a burst of callers run one
-    at a time, which would hide a check-then-act race.
+    A body that never yields would let a burst of callers run one at a time, which would
+    hide a check-then-act race.
     """
 
     def __init__(self, *errors: Exception | None) -> None:
@@ -264,8 +262,9 @@ class TestEnsureWarm:
 
 
 def test_the_gate_survives_a_second_event_loop() -> None:
-    """An ``asyncio.Lock`` binds to one loop, and so does the HTTP pool the
-    warm built, so a new loop warms again."""
+    """An ``asyncio.Lock`` and the HTTP pool that the warm-up built both bind to one
+    loop, so a new loop warms again.
+    """
 
     warm = _Warm()
     gate = WarmGate(warm, label="app")
@@ -322,8 +321,9 @@ class TestCall:
     async def test_a_timeout_is_a_slow_server_not_a_cold_one(
         self, cold_first: bool
     ) -> None:
-        """``APITimeoutError`` IS an ``APIConnectionError``, but a cold server
-        answers 503 at once, so re-sending a slow call only doubles the wait."""
+        """``APITimeoutError`` is an ``APIConnectionError``, but a cold server answers
+        503 at once, so sending a slow call again only doubles the wait.
+        """
 
         timeout = openai.APITimeoutError(request=_REQUEST)
         warm = _Warm()
