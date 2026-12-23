@@ -1,12 +1,12 @@
 # Running the memory pipeline
 
-The guide for running the memory pipeline end-to-end, from Chapter 5, section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md). For how long each run takes on your key, see [Costs](../../README.md#costs).
+This guide follows section `5.2` of the book. It assumes your Voyage key and rate limits are set, as shown in [Setting up the memory pipeline](01_setup_memory_pipeline.md). [Costs](../../README.md#costs) shows how long a full run takes on your key.
 
-> **Note:** Duplicates are not ingested again. If you already ran the light run or the full backfill, the pipeline skips what is already in and processes only the rest. Thus, if you ran the Chapter 3 backfill but not the memory pipeline, the first run embeds all of its ~10,000 documents, which takes about 10 minutes on Tier 1.
+> **Note:** Every run skips what is already done and processes all the rest. If you ran the Chapter 3 backfill, the first run also embeds its ~10,000 documents, which takes about 10 minutes on Tier 1.
 
 ## 1. A light run
 
-Run the whole pipeline (data → ingestion → indexing) over the 10 Substack articles from Chapter 2:
+Run the whole pipeline over the 10 Substack articles from Chapter 2:
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/light.yaml"
@@ -21,7 +21,7 @@ indexing: user_id=<user-id> embedded=0
 Done. Flow completed successfully.
 ```
 
-`embedded=0` is expected: the ingestion already embedded the chunks, and indexing only fills in the missing ones. On a free key, the run takes longer, and the logs show `429 Too Many Requests` errors, which the pipeline retries by itself.
+`embedded=0` is expected, as indexing embeds only the chunks that the extraction missed. On a free key, the run takes longer, and the logs show `429 Too Many Requests` errors, which the pipeline retries by itself.
 
 ## 2. Running the full offline pipeline
 
@@ -31,13 +31,10 @@ We recommend [adding a payment method](01_setup_memory_pipeline.md#3-recommended
 make memory-run-pipeline SOURCE_FILE="sources/backfill.yaml"
 ```
 
-Expected output, at the end of the logs:
+Expected output, at the end of the logs, is the same as for the light run, except for the first line:
 
 ```text
 data: shards=5 succeeded=5 failed=0 items_failed=0
-extraction: user_id=<user-id> shards=4 succeeded=4 failed=0
-indexing: user_id=<user-id> embedded=0
-Done. Flow completed successfully.
 ```
 
 Check that the memory landed:
@@ -55,9 +52,9 @@ tree.memory: 35371 docs
 
 Your numbers will differ a little, depending on what you ingested.
 
-You can also run the two memory phases one at a time. They skip what is already done, so now both finish in seconds, with `shards=0` and `embedded=0`.
+You can also run the two memory phases one at a time. After a full run, both finish in seconds, with `shards=0` and `embedded=0`.
 
-Process the pending documents into the memory:
+Process the pending documents:
 
 ```bash
 make memory-run-memory-pipeline
@@ -71,13 +68,13 @@ Embed the chunks that miss a vector:
 make memory-run-indexing-pipeline
 ```
 
-Optionally, ingest the RSS feeds from `sources/listen.yaml`, the ones the nightly schedule polls once you [turn it on](../ch03/01_offline_pipeline.md). It ends with `Done. Flow completed successfully.`:
+Optionally, ingest the RSS feeds from `sources/listen.yaml`, which the [nightly cron job](../ch03/01_offline_pipeline.md) reads. The run ends with `Done. Flow completed successfully.`:
 
 ```bash
 make memory-run-pipeline SOURCE_FILE="sources/listen.yaml"
 ```
 
-The pipeline splits the pending documents into 4 shards, processed in parallel. To change it, set `extraction.num_shards` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/02_the_local_stack.md#rebuilding-the-worker).
+The pipeline processes the pending documents in 4 parallel shards. To change the number, set `extraction.num_shards` in [`default.yaml`](../../apps/memory/src/tree/config/default.yaml) and [rebuild the worker](../../setup/02_the_local_stack.md#rebuilding-the-worker).
 
 ## 3. Visualizing the memory
 
@@ -104,7 +101,7 @@ make memory-visualize-embeddings
 
 The map shows only the chunks from the latest clustering run, so run the clustering again after you ingest more. It needs at least 15 chunks.
 
-Open the structure of the memory, which links each document to its parent and child chunks:
+Open the structure of the memory:
 
 ```bash
 make memory-visualize-structure

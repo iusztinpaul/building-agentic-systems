@@ -17,7 +17,7 @@ make harness-dev
 ## Guides
 
 1. [Running the harness](01_running_the_harness.md)
-2. Bonus: [Configuring hooks](02_bonus_configuring_hooks.md) (optional)
+2. Bonus: [Configuring hooks](02_bonus_configuring_hooks.md)
 
 ## Code
 

@@ -5,13 +5,13 @@ description: "Look up authoritative documentation for this repo's stack (Gemini,
 
 # Tech docs lookup
 
-**Reference docs (`llms.txt` — fetch on demand).** Each link below is an *index* of doc pages. Fetch the index first, then fetch only the specific page(s) you need. Do **not** pull whole `llms-full.txt` files into context unless a task truly requires the full reference, as it's large and consume tons of tokens.
+Each `llms.txt` link is an index of doc pages. Fetch the index first, then only the pages you need. Don't fetch a full reference (`llms-full.txt`) unless the task needs all of it, as it takes a large part of your context.
 
-- **Gemini:** <https://ai.google.dev/gemini-api/docs/llms.txt> — scoped API reference index also at <https://ai.google.dev/api/llms.txt> (no Python-only variant; append .md.txt to any docs page (e.g. …/docs/libraries.md.txt) for a scoped, plain-markdown version.)
+- **Gemini:** <https://ai.google.dev/gemini-api/docs/llms.txt>, and the API reference at <https://ai.google.dev/api/llms.txt>. Append `.md.txt` to any docs page for plain markdown, such as `…/docs/libraries.md.txt`.
 - **MongoDB:** <https://www.mongodb.com/llms.txt>
-- **Voyage AI (embeddings):** <https://docs.voyageai.com/llms.txt> — [text embeddings docs](https://docs.voyageai.com/docs/embeddings) · [text API](https://docs.voyageai.com/reference/embeddings-api) · [multimodal docs](https://docs.voyageai.com/docs/multimodal-embeddings) · [multimodal API](https://docs.voyageai.com/reference/multimodal-embeddings-api)
-- **Modal:** <https://modal.com/llms.txt> — full reference at <https://modal.com/llms-full.txt>
-- **Opik:** <https://www.comet.com/docs/opik/llms.txt> — also append /llms.txt to any section URL for a scoped index.
-- **Prefect:** <https://docs.prefect.io/llms.txt> — full reference at <https://docs.prefect.io/llms-full.txt>
-- **FastMCP & Prefect Horizon:** <https://gofastmcp.com/llms.txt> — full reference at <https://gofastmcp.com/llms-full.txt>
-- **Bright Data:** <https://docs.brightdata.com/llms.txt> — full reference at <https://docs.brightdata.com/llms-full.txt>
+- **Voyage AI:** <https://docs.voyageai.com/llms.txt>. Embeddings: [text docs](https://docs.voyageai.com/docs/embeddings), [text API](https://docs.voyageai.com/reference/embeddings-api), [multimodal docs](https://docs.voyageai.com/docs/multimodal-embeddings), [multimodal API](https://docs.voyageai.com/reference/multimodal-embeddings-api).
+- **Modal:** <https://modal.com/llms.txt>, full: <https://modal.com/llms-full.txt>
+- **Opik:** <https://www.comet.com/docs/opik/llms.txt>. Append `/llms.txt` to any section URL for that section's index.
+- **Prefect:** <https://docs.prefect.io/llms.txt>, full: <https://docs.prefect.io/llms-full.txt>
+- **FastMCP and Prefect Horizon:** <https://gofastmcp.com/llms.txt>, full: <https://gofastmcp.com/llms-full.txt>
+- **Bright Data:** <https://docs.brightdata.com/llms.txt>, full: <https://docs.brightdata.com/llms-full.txt>
