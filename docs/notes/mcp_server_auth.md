@@ -111,7 +111,7 @@ trusts the gateway's actor, not a proof that the person owns the mailbox.
 - **Local stdio:** keep `TREE_USER_IDENTIFIER` in `.env`; `.mcp.json` / `.pi/mcp.json` need no change.
 - **Local HTTP:** the client sets the header itself, e.g.
   `fastmcp.Client(StreamableHttpTransport(url, headers={"horizon-actor-email": "<you>"}))` (the
-  `run-pipelines-e2e` skill has a runnable snippet).
+  `verify-memory` skill's `features/mcp-server.md` has runnable commands).
 - **Existing handle-style users** keep working on stdio; FastMCP Gateway needs a signup with the FastMCP Gateway email,
   which is a separate memory (no re-keying).
 

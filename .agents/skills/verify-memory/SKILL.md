@@ -1,0 +1,122 @@
+---
+name: verify-memory
+description: "Drive the real memory app (`apps/memory`: the Prefect pipelines, the `make memory-*` commands and the MCP server) end to end on an isolated local stack and capture proof. Use when a memory change is ready for a PR, when asked to run or verify a pipeline, or to check one memory feature by hand."
+---
+
+# Verify the memory app
+
+`make memory-verify` ingests the pinned corpus `sources/end_to_end.yaml` into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
+
+Local only: preflight fails on the `prod` env target. One run at a time: a second run is refused while the first holds `tree_verify`. The harness app (`apps/harness`) is not covered.
+
+## Launch
+
+```bash
+make local-start-infra                  # MongoDB + mongot; skip when `make memory-verify-doctor` passes
+make memory-verify-scope                # last line: the modules your diff needs (BASE=origin/main)
+make memory-verify MODULES=<modules>    # no MODULES = every default module
+```
+
+| Flag | Use it to |
+| --- | --- |
+| `MEMORY_MODE=rag\|graphrag\|both` | Pick the Memory mode. Default: `memory.mode` in `default.yaml`. Run `both` before a PR that touches extraction, indexing or retrieval. |
+| `MODULES=data,storage` | Check only those modules. The pipeline runs only the phases they need. `clustering` is opt-in. |
+| `FROM_DOCUMENTS=yes` | Skip the data phase and start from the documents `tree_verify` holds. |
+| `REUSE=yes` | Dispatch nothing and re-check what `tree_verify` holds. Refused when it holds another mode. |
+| `HOLD=yes` | Keep the stack up after the checks, to drive features by hand. |
+
+The run needs no readiness wait: it ends with `RESULT: PASS` (exit 0) or `RESULT: FAIL` (non-zero exit) and tears its stack down. It took 135 s in `rag` and 210 s in `graphrag` on 2026-12-23.
+
+With `HOLD=yes`, start it in the background and wait for its last line, which is the readiness signal:
+
+```
+HOLD: checks passed; the stack is up for `make memory-<target> VERIFY=yes` (Prefect http://127.0.0.1:<port>/api, MCP http://127.0.0.1:<port>/mcp). Run directory: <run>. Stop it with: kill <pid>
+```
+
+`HOLD: checks FAILED` holds the stack too, so you can inspect it.
+
+## Doctor
+
+```bash
+make memory-verify-doctor
+```
+
+It starts nothing and resets nothing. It prints one line per check and `RESULT: PASS` (exit 0) or `RESULT: FAIL` (non-zero exit): local env target, MongoDB and its replica set, mongot, API keys, no other verify run, no leftover processes, and what `tree_verify` holds. Run it first whenever a run misbehaves.
+
+- `FAIL no other verify run — pid <pid> … holds tree_verify`: another session is verifying. Wait, or drive its held stack only if it is yours.
+- `WARN no leftover processes`: a killed run left its stack up. Run the [cleanup](#cleanup).
+
+## Drive
+
+Start with the verifier: each module checks properties of the real pipeline output, so most changes need nothing else.
+
+For what it does not check, hold the stack and drive the same commands a user runs:
+
+```bash
+make memory-verify HOLD=yes REUSE=yes    # REUSE=yes when tree_verify already holds this mode
+make memory-search QUERY="RDF triples versus labeled property graphs" VERIFY=yes
+```
+
+`VERIFY=yes` works on every `make memory-*` target. It points the command at `tree_verify`, the verify user and the held Prefect server. Without a held stack, targets that only read or write MongoDB still work, and targets that dispatch a flow fail at `http://verify-stack-not-held.invalid/api`.
+
+- Good: `make memory-run-indexing-pipeline VERIFY=yes` while the stack is held.
+- Bad: `make memory-run-indexing-pipeline` to "check quickly": it writes to the `tree` database through whichever serve process or Docker worker is up, and the worker runs the main checkout's code.
+
+[`features/README.md`](features/README.md) maps each user-facing feature to its commands and the output that proves it. Read the file of each feature your change touches.
+
+When you add a module or move code, update `verify.scope` in `apps/memory/src/tree/config/default.yaml` in the same commit, so the scope keeps matching the diff.
+
+## Evidence
+
+Every run writes its run directory, `apps/memory/.tree/verify/<stamp>-<mode>/`:
+
+- `report.json`: the commit (`-dirty` when uncommitted), every check with its status and detail, phase latency, query p50, cost by model.
+- `serve.log`, `mcp.log`, `prefect-server.log`: read these first when a phase fails.
+- `manual/`: put what you capture by hand here (graph HTML, screenshots, command transcripts).
+
+A proof quotes the check line or the command with its output, and names the run directory:
+
+- Good: "`make memory-verify MEMORY_MODE=both`: rag PASS, graphrag PASS at `ac5dc0e`; WARN `cost measured — Opik read-back failed: HTTP 401`. Report: `apps/memory/.tree/verify/20261223T123228Z-graphrag/report.json`."
+- Bad: "E2E passes." It names no mode, no modules and no WARN.
+
+Rules for a proof:
+
+- **Drive the user's command, then read the stored result.** After a write, a search or a row count must show it. Good: the hook's receipt line, then `make memory-search … VERIFY=yes` returning the session. Bad: the receipt line alone.
+- **Report every WARN and every module you skipped.** A WARN does not fail the run (latency over budget, cost not measured), but the reader decides whether it matters.
+- **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
+- **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
+
+On GitHub, the `e2e` PR label runs the same scope in both modes (`.github/workflows/e2e.yml`) and uploads the run directory as an artifact.
+
+## Cleanup
+
+A run without `HOLD=yes` cleans up after itself. End a held run with the pid on its `HOLD:` line:
+
+```bash
+kill <pid>
+```
+
+It stops its three processes, writes the report and releases `tree_verify`. Never `kill -9` it and never kill by name: other sessions may run their own stack.
+
+After a crash or a `kill -9`:
+
+```bash
+make memory-verify-cleanup
+```
+
+It stops only the processes a dead run recorded (matched by pid and start time), releases its lock and removes its private `PREFECT_HOME`. It leaves a live run alone.
+
+Both keep every report, log and `manual/` file, and the `tree_verify` database, which `REUSE=yes` reads. Restore anything you broke on purpose (a dropped index, emptied vectors) before you end the hold.
+
+## Helpers
+
+Every helper but one is a make target:
+
+| Command | Does |
+| --- | --- |
+| `make memory-verify-scope [BASE=origin/main]` | Prints the modules each changed file needs. |
+| `make memory-verify-doctor` | Read-only readiness check. |
+| `make memory-verify [flags]` | The run. Flags: see [Launch](#launch). |
+| `make memory-<target> VERIFY=yes` | Any memory command against `tree_verify`. |
+| `make memory-verify-cleanup` | Removes what a killed run left. |
+| `node .agents/skills/verify-memory/scripts/render.js <graph.html> <out.png>` | Renders a graph page in headless Chromium, screenshots it, and exits 1 when it does not draw. Used by [Visualize memory](features/visualize.md). |
