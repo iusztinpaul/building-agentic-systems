@@ -20,6 +20,8 @@ golden_queries:
     expect_uri: https://www.decodingai.com/p/how-does-memory-for-ai-agents-work
   - query: harness design for long-running agent applications
     expect_uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+  - query: make the harness disposable and keep your context layer when switching from Claude Code to Codex
+    expect_uri: https://x.com/pauliusztin_/status/2078457256362877087
   - query: RDF triples versus labeled property graphs
     expect_uri: data/notes/rdf-vs-labeled-property-graphs.md
   - query: SQLite embedded database being rewritten in Rust

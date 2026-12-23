@@ -11,6 +11,7 @@
   max_items: 1
 
 - uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
+- uri: https://x.com/pauliusztin_/status/2078457256362877087
 
 - uri: data/notes/rdf-vs-labeled-property-graphs.md
   type: local_file
