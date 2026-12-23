@@ -122,6 +122,10 @@ youtube:
   brightdata_timeout_seconds: 600
   brightdata_poll_interval_seconds: 10
 
+x:
+  brightdata_timeout_seconds: 600
+  brightdata_poll_interval_seconds: 3
+
 modal:
   autoinference_utils_version: "0.2.6"
   engines:

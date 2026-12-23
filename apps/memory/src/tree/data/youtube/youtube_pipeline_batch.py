@@ -56,8 +56,12 @@ def _resolve_feed_items(entries: list[dict]) -> list[_ResolvedItem]:
     return items
 
 
-async def _resolve_feed(feed_url: str) -> list[_ResolvedItem]:
-    return _resolve_feed_items(await fetch_rss_feed(feed_url))
+async def _resolve_feed(feed: YouTubeRssSource) -> list[_ResolvedItem]:
+    """Resolve the feed's items. It lists its newest video first, so the slice keeps
+    the newest videos.
+    """
+
+    return _resolve_feed_items((await fetch_rss_feed(feed.uri))[: feed.max_items])
 
 
 @flow(name="ingest-youtube-batch-etl", log_prints=True, validate_parameters=False)
@@ -81,18 +85,16 @@ async def ingest_youtube_batch(
         settings.mongo.mongo_initdb_database,
     )
 
-    feed_urls = [e.uri for e in entries if isinstance(e, YouTubeRssSource)]
+    feeds = [e for e in entries if isinstance(e, YouTubeRssSource)]
     video_urls = [e.uri for e in entries if isinstance(e, YouTubeVideoSource)]
 
     items: list[_ResolvedItem] = []
     invalid_inputs: list[str] = []
 
-    if feed_urls:
-        per_feed, failures = await gather_isolated(feed_urls, _resolve_feed)
+    if feeds:
+        per_feed, failures = await gather_isolated(feeds, _resolve_feed)
         if failures:
-            logger.warning(
-                "Feed resolve failed for %d/%d feeds", failures, len(feed_urls)
-            )
+            logger.warning("Feed resolve failed for %d/%d feeds", failures, len(feeds))
         items.extend(item for feed_items in per_feed for item in feed_items)
 
     if video_urls:
@@ -123,7 +125,7 @@ async def ingest_youtube_batch(
     logger.info(
         "YouTube: ingested %d items (%d feeds, %d single videos)",
         len(ingested),
-        len(feed_urls),
+        len(feeds),
         len(video_urls),
     )
     return ingested

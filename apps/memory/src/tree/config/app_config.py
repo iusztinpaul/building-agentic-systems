@@ -191,15 +191,27 @@ class YouTubeConfig(BaseModel):
     brightdata_poll_interval_seconds: float = 10.0
 
 
+class XConfig(BaseModel):
+    """Timing of one Bright Data collection of an X post.
+
+    A collection took 10 seconds in one run and more than 120 in another, so the
+    timeout matches the one of YouTube.
+    """
+
+    brightdata_timeout_seconds: float = 600.0
+    brightdata_poll_interval_seconds: float = 3.0
+
+
 class QueryConfig(BaseModel):
     """Retrieval knobs shared by both **Memory mode**s.
 
-    ``min_vector_score`` filters the vector results before fusion. With
-    ``voyage-4`` a nonsense query peaks at 0.649 and an on-topic one at 0.735, and
-    0.70 separates them. ``text_min_match_ratio`` is the **Minimum match ratio** of
-    the text results. 0.5 is the lowest step of 0.1 that drops every text match of
-    the off-topic test queries. Both values, and the embedding timeout, are
-    provisional until the evals of Chapter 8 tune them.
+    ``min_vector_score`` filters the vector results before fusion. With ``voyage-4``
+    a nonsense query peaks at 0.649 and an on-topic one at 0.735, and 0.70 separates
+    them. Set it again when the embedding model changes, because each model has its
+    own score range. ``text_min_match_ratio`` is the **Minimum match ratio** of the
+    text results. 0.5 is the lowest step of 0.1 that drops every text match of the
+    off-topic test queries. Both values, and the embedding timeout, are provisional
+    until the evals of Chapter 8 tune them.
 
     ``embedding_timeout_seconds`` limits how long a query waits for its embedding
     before it falls back to text search. The client's own backoff waits up to 240
@@ -783,6 +795,7 @@ class AppConfig(BaseModel):
     prefect: PrefectConfig = PrefectConfig()
     observability: ObservabilityConfig = ObservabilityConfig()
     youtube: YouTubeConfig = YouTubeConfig()
+    x: XConfig = XConfig()
     modal: ModalConfig = ModalConfig()
 
 

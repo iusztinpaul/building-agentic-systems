@@ -2,6 +2,8 @@
 
 The page loads its libraries from a CDN. Without a network connection it shows
 an empty canvas.
+
+Every view uses this renderer. Do not add a second renderer or layout engine.
 """
 
 import json

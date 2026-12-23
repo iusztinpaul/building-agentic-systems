@@ -5,6 +5,7 @@ from hypothesis import strategies as st
 
 from tree.config.sources import (
     HuggingFaceDatasetSource,
+    LocalFileSource,
     SourceEntry,
     SubstackArticleSource,
     SubstackRssSource,
@@ -20,6 +21,7 @@ _PLATFORM_OF_TYPE = {
     "substack_article": "substack",
     "youtube_rss": "youtube",
     "youtube_video": "youtube",
+    "local_file": "local_file",
     "web": "custom",
 }
 
@@ -32,6 +34,7 @@ _PLATFORM_OF_TYPE = {
                 SubstackArticleSource,
                 YouTubeRssSource,
                 YouTubeVideoSource,
+                LocalFileSource,
                 WebSource,
             ]
         ),
@@ -79,3 +82,13 @@ def test_each_huggingface_window_is_its_own_shard_after_the_url_platforms() -> N
         (10, 10),
         (20, 10),
     ]
+
+
+def test_local_files_form_one_shard_before_web() -> None:
+    web = WebSource(uri="https://d.example/page")
+    note = LocalFileSource(uri="data/notes/a.md")
+    absolute_note = LocalFileSource(uri="/abs/b.md")
+
+    shards = _partition_sources_by_platform([web, note, absolute_note])
+
+    assert shards == [[note, absolute_note], [web]]

@@ -139,6 +139,26 @@ async def test_feed_and_loose_videos_share_chunks_stored_one_at_a_time(
     assert {doc.user_id for doc in result} == {_USER_ID}
 
 
+async def test_max_items_keeps_the_first_videos_of_its_own_feed(
+    world: _World,
+) -> None:
+    world.feeds = {"feed://capped": _IDS[:3], "feed://whole": _IDS[3:]}
+
+    result = await ingest_youtube_batch.fn(
+        [
+            YouTubeRssSource(uri="feed://capped", max_items=1),
+            YouTubeRssSource(uri="feed://whole"),
+        ],
+        _USER_ID,
+    )
+
+    assert [doc.source_uri for doc in result] == [
+        _url(_IDS[0]),
+        _url(_IDS[3]),
+        _url(_IDS[4]),
+    ]
+
+
 async def test_each_failure_only_costs_its_own_items(world: _World) -> None:
     world.feeds = {"feed://ok": ["not-an-id", _IDS[0]]}
     world.failing = {"feed://down", f"oembed:{_IDS[1]}", f"load:{_IDS[2]}"}

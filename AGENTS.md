@@ -80,8 +80,11 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
 ### Agent-facing
 
 - `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
-- `docs/agents/`: core agent documentation.
-- `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps.
+- `docs/agents/GLOSSARY.md`: the one name of each concept that is easy to confuse, as the code already explains the rest. Use that name in code, tests, docs, and issues.
+  - Update it when two names compete for one concept or one name means two things. Propose the name to the user, as later sessions treat a row as fact, then change the row and every use of the name together. Good example: "Coordinator", because "orchestrator" means Prefect here. Bad example: "Graph file", which has one name and one meaning.
+  - Qualify a generic noun with the concept that owns it, so that it cannot clash. Good example: "Memory mode" and "Search mode". Bad example: "mode".
+  - A row says what the concept is and which name or concept it is not, in one or two sentences. Good example: the **Worker** row. Bad example: a row that explains how the concept works, which goes stale when the code changes.
+- `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps. The ADRs that they cite are deleted, so read one with `git show 3a10c9b:docs/adrs/<file>`.
 
 # Running commands
 
@@ -113,14 +116,8 @@ After any other commit:
 2. Pre-commit: `make pre-commit`
 3. Tests: `make memory-tests`
 
-When a feature is done and ready for PR, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
+When a feature is done and the PR is taken out of draft mode, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
 # Git
 
 - **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.
-
-# Agent skills
-
-- **Issue tracker:** GitHub Issues, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-- **Triage labels:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-- **Domain docs:** one `GLOSSARY.md` at the repo root. See `docs/agents/domain.md`.
