@@ -80,7 +80,7 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
 ### Agent-facing
 
 - `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
-- `GLOSSARY.md`: the one name of each concept that is easy to confuse. Use that name in code, tests, docs, and issues. Add a term only when two names compete or a docstring references it in bold, as the code already explains the rest. Good example: **Coordinator**, because "orchestrator" means Prefect here. Bad example: a row that explains how clustering works.
+- `GLOSSARY.md`: the one name of each concept that is easy to confuse. Use that name in code, tests, docs, and issues. Add a term only when two names compete for one concept or one name could mean two things, as the code already explains the rest. Good example: "Coordinator", because "orchestrator" means Prefect here. Bad example: "Graph file", which has one name and one meaning.
 - `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps. The ADRs that they cite are deleted, so read one with `git show 3a10c9b:docs/adrs/<file>`.
 
 # Running commands
