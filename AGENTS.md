@@ -113,7 +113,7 @@ After any other commit:
 2. Pre-commit: `make pre-commit`
 3. Tests: `make memory-tests`
 
-When a feature is done and ready for PR, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
+When a feature is done and the PR is taken out of draft mode, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
 # Git
 
