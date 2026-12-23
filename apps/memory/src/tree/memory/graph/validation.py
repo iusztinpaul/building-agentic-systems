@@ -23,9 +23,10 @@ without a Mongo connection.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic.fields import FieldInfo
 
 from tree.entities.ontology import (
     EDGE_REGISTRY,
@@ -59,6 +60,21 @@ class FieldDrop:
     """Short structured reason: ``"unknown_field"`` or a Pydantic message."""
 
 
+def _field_adapter(field_info: FieldInfo) -> TypeAdapter[Any]:
+    """Build the adapter that validates one property on its own.
+
+    ``field_info.metadata`` holds the ``Field`` constraints
+    (``max_length``, ``ge``, ``le``, ``pattern``, ...), so they are
+    attached to the annotation and a value breaking one is rejected,
+    as it would be on the model itself.
+    """
+
+    annotation = field_info.annotation
+    if field_info.metadata:
+        annotation = Annotated[annotation, *field_info.metadata]
+    return TypeAdapter(annotation)
+
+
 def validate_properties(
     raw: dict[str, Any],
     schema: type[BaseModel] | None,
@@ -74,7 +90,8 @@ def validate_properties(
     Unknown keys (not in either schema) → dropped with
     ``reason="unknown_field"``.
 
-    Type-validation failures → dropped with ``reason=<pydantic-msg>``.
+    Type or ``Field``-constraint failures → dropped with
+    ``reason=<pydantic-msg>``.
     Valid fields are kept verbatim in the returned dict. The function
     **never raises** — that's the whole point: a single bad LLM
     emission must not destroy the row.
@@ -138,11 +155,9 @@ def validate_properties(
         if python_name is None:
             drops.append(FieldDrop(field=key, value=value, reason="unknown_field"))
             continue
-        field_info = combined_fields[python_name]
-        annotation = field_info.annotation
         wire_key = python_name_to_wire_key[python_name]
         try:
-            adapter = TypeAdapter(annotation)
+            adapter = _field_adapter(combined_fields[python_name])
             validated[wire_key] = adapter.validate_python(value)
         except ValidationError as e:
             # Compact the Pydantic error message — full validators

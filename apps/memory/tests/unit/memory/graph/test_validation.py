@@ -14,6 +14,7 @@ from tree.entities.ontology import (
     FactProperties,
     MentionsProperties,
     PersonProperties,
+    PreferenceProperties,
 )
 from tree.entities.ontology_tree_extensions import ProjectExtras
 from tree.memory.graph.validation import (
@@ -95,6 +96,27 @@ def test_unknown_and_mistyped_properties_are_told_apart() -> None:
     assert drops[0] == FieldDrop(field="colour", value="blue", reason="unknown_field")
     assert drops[1].field == "email"
     assert drops[1].reason != "unknown_field"
+
+
+def test_property_breaking_a_field_constraint_is_dropped() -> None:
+    raw = {"statement": "x" * 200, "category": "ui", "strength": "strong"}
+
+    validated, drops = validate_properties(raw, PreferenceProperties)
+
+    assert "statement" not in validated
+    assert validated == {"category": "ui", "strength": "strong"}
+    assert [drop.field for drop in drops] == ["statement"]
+    assert drops[0].value == "x" * 200
+    assert "80" in drops[0].reason
+
+
+def test_property_at_the_constraint_limit_is_kept() -> None:
+    validated, drops = validate_properties(
+        {"statement": "x" * 80}, PreferenceProperties
+    )
+
+    assert validated == {"statement": "x" * 80}
+    assert drops == []
 
 
 @pytest.mark.parametrize("object_key", ["object", "object_"])
