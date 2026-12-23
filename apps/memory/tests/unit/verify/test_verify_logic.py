@@ -168,17 +168,61 @@ class TestCost:
         status = {r.name: r.status for r in checks.results}
         assert status["cost under ceiling"] == Status.FAIL
         assert status["data latency"] == Status.WARN
-        assert status["voyage cost recorded"] == Status.PASS
+        assert status["every model priced"] == Status.PASS
 
-    def test_unpriced_voyage_model_warns(self) -> None:
-        metrics = Metrics(cost_usd=0.0, cost_lines=[CostLine(model="voyage-9")])
+    def test_billed_model_without_a_price_warns_by_name(self) -> None:
+        metrics = Metrics(
+            cost_usd=0.002,
+            cost_lines=[
+                CostLine(model="voyage-4", provider="voyage", usd=0.002, tokens=30000),
+                CostLine(model="gemini-helium", provider="google_ai", tokens=170190),
+            ],
+        )
+        checks = Checks()
+
+        gate_metrics(metrics, checks)
+
+        priced = next(r for r in checks.results if r.name == "every model priced")
+        assert priced.status == Status.WARN
+        assert "gemini-helium" in priced.detail
+        assert "voyage-4" not in priced.detail
+
+    def test_self_hosted_model_at_zero_cost_is_priced(self) -> None:
+        metrics = Metrics(
+            cost_usd=0.0,
+            cost_lines=[
+                CostLine(model="Qwen/Qwen3-Embedding-0.6B", provider="modal", tokens=9)
+            ],
+        )
         checks = Checks()
 
         gate_metrics(metrics, checks)
 
         assert {r.name: r.status for r in checks.results}[
-            "voyage cost recorded"
-        ] == Status.WARN
+            "every model priced"
+        ] == Status.PASS
+
+    def test_report_names_an_unpriced_model_instead_of_zero_dollars(self) -> None:
+        report = RunReport(
+            mode="graphrag",
+            corpus="sources/end_to_end.yaml",
+            database="tree_verify",
+            started_at=datetime(2026, 12, 23, tzinfo=UTC),
+            metrics=Metrics(
+                cost_usd=0.0018,
+                cost_lines=[
+                    CostLine(model="voyage-4", provider="voyage", usd=0.0018, tokens=3),
+                    CostLine(
+                        model="gemini-helium", provider="google_ai", tokens=170190
+                    ),
+                ],
+            ),
+        )
+
+        lines = render(report)
+
+        assert lines[0].endswith("cost $0.0018 + unpriced")
+        assert "gemini-helium unpriced (170190 tok)" in "\n".join(lines)
 
     def test_no_cost_data_is_a_warning_not_a_failure(self) -> None:
         checks = Checks()
@@ -363,6 +407,51 @@ class TestScope:
 
         for rule in app_config.verify.scope:
             assert set(rule.modules) <= names, rule
+
+    def test_changed_paths_count_commits_and_uncommitted_work(
+        self, tmp_path: Path
+    ) -> None:
+        from tree.verify.scope import changed_paths
+
+        def git(*args: str) -> None:
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=verify",
+                    "-c",
+                    "user.email=verify@tree.local",
+                    "-c",
+                    "commit.gpgsign=false",
+                    *args,
+                ],
+                cwd=tmp_path,
+                check=True,
+                capture_output=True,
+            )
+
+        git("init", "-q", "-b", "main")
+        (tmp_path / ".gitignore").write_text("ignored.log\n")
+        (tmp_path / "base.py").write_text("base\n")
+        (tmp_path / "edited.py").write_text("before\n")
+        git("add", ".")
+        git("commit", "-q", "-m", "base")
+        git("checkout", "-q", "-b", "feature")
+        (tmp_path / "committed.py").write_text("committed\n")
+        git("add", "committed.py")
+        git("commit", "-q", "-m", "feature")
+        (tmp_path / "staged.py").write_text("staged\n")
+        git("add", "staged.py")
+        (tmp_path / "edited.py").write_text("after\n")
+        (tmp_path / "untracked.py").write_text("untracked\n")
+        (tmp_path / "ignored.log").write_text("ignored\n")
+
+        assert changed_paths("main", tmp_path) == [
+            "committed.py",
+            "edited.py",
+            "staged.py",
+            "untracked.py",
+        ]
 
 
 class _LockCollection:

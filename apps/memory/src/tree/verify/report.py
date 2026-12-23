@@ -23,6 +23,8 @@ def render(report: RunReport) -> list[str]:
         if report.metrics.cost_usd is not None
         else "n/a"
     )
+    if any(line.unpriced for line in report.metrics.cost_lines):
+        cost += " + unpriced"
     lines = [
         f"memory-verify  mode={report.mode}  corpus={report.corpus}  "
         f"db={report.database}  commit={report.commit or 'n/a'}  {elapsed}  "
@@ -64,7 +66,9 @@ def render(report: RunReport) -> list[str]:
         lines.append(
             "cost by model  "
             + "  ".join(
-                f"{c.model} ${c.usd:.4f} ({c.tokens} tok)" for c in m.cost_lines
+                f"{c.model} {'unpriced' if c.unpriced else f'${c.usd:.4f}'} "
+                f"({c.tokens} tok)"
+                for c in m.cost_lines
             )
         )
     if m.cost_note:

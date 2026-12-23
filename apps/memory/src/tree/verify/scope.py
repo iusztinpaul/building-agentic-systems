@@ -61,17 +61,30 @@ def resolve_scope(
     )
 
 
-def changed_paths(base: str) -> list[str]:
-    """Repo-relative paths changed between ``base``'s merge base and ``HEAD``."""
-
+def _git_lines(args: list[str], repo_root: Path) -> list[str]:
     out = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
-        cwd=REPO_ROOT,
+        ["git", *args],
+        cwd=repo_root,
         check=True,
         capture_output=True,
         text=True,
     ).stdout
     return [line for line in out.splitlines() if line.strip()]
+
+
+def changed_paths(base: str, repo_root: Path = REPO_ROOT) -> list[str]:
+    """Repo-relative paths that differ from ``base``'s merge base with ``HEAD``.
+
+    Counts commits, staged and unstaged edits and untracked files, because a
+    change is verified before it is committed. Good: an uncommitted edit to
+    ``retrieval/`` scopes ``retrieval``. Bad: ``nothing to verify`` for a
+    working tree full of edits.
+    """
+
+    merge_base = _git_lines(["merge-base", base, "HEAD"], repo_root)[0]
+    tracked = _git_lines(["diff", "--name-only", merge_base], repo_root)
+    untracked = _git_lines(["ls-files", "--others", "--exclude-standard"], repo_root)
+    return sorted({*tracked, *untracked})
 
 
 def working_tree_id() -> str | None:

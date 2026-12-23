@@ -1,7 +1,7 @@
 """
 ``make memory-verify-scope`` — the ``memory-verify`` modules a change needs.
 
-Glue only: reads the changed files (``git diff BASE...HEAD``), maps them with
+Glue only: reads the changed files (commits since BASE plus uncommitted work), maps them with
 :func:`tree.verify.scope.resolve_scope` and logs the result. ``--github-output``
 also appends ``modules=<csv>`` to that file, which is how the labeled-PR E2E
 workflow passes the scope on; an empty value means nothing to verify.

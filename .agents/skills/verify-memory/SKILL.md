@@ -82,7 +82,7 @@ A proof quotes the check line or the command with its output, and names the run 
 Rules for a proof:
 
 - **Drive the user's command, then read the stored result.** After a write, a search or a row count must show it. Good: the hook's receipt line, then `make memory-search … VERIFY=yes` returning the session. Bad: the receipt line alone.
-- **Report every WARN and every module you skipped.** A WARN does not fail the run (latency over budget, cost not measured), but the reader decides whether it matters.
+- **Report every WARN and every module you skipped.** A WARN does not fail the run (latency over budget, cost not measured, a model without a price), but the reader decides whether it matters.
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 

@@ -117,17 +117,17 @@ def gate_metrics(metrics: Metrics, checks: Checks) -> None:
                 metrics.cost_usd <= cfg.cost_ceiling_usd,
                 f"${metrics.cost_usd:.4f} vs ceiling ${cfg.cost_ceiling_usd:.4f}",
             )
-        voyage = [
-            line for line in metrics.cost_lines if line.model.startswith("voyage")
-        ]
-        if voyage:
-            checks.expect(
-                "voyage cost recorded",
-                sum(line.usd for line in voyage) > 0,
-                "a voyage model priced at $0 is missing from "
-                "observability.embedding_price_per_1m_tokens",
-                warn=True,
-            )
+        unpriced = sorted(line.model for line in metrics.cost_lines if line.unpriced)
+        checks.expect(
+            "every model priced",
+            not unpriced,
+            f"{', '.join(unpriced)} cost $0, so the total and the ceiling leave "
+            "them out. Add an LLM's price in Opik's Cost center, a Voyage model's "
+            "in observability.embedding_price_per_1m_tokens"
+            if unpriced
+            else f"{len(metrics.cost_lines)} model(s)",
+            warn=True,
+        )
     for phase, seconds in metrics.phase_latency_s.items():
         budget = cfg.latency_budgets_s.get(phase)
         if budget is not None:

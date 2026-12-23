@@ -69,12 +69,22 @@ class PhaseRun(BaseModel):
         return self.state in {"Completed", REUSED_STATE}
 
 
+SELF_HOSTED_PROVIDERS = frozenset({"modal"})
+"""Providers billed by GPU time, whose spans carry ``total_cost=0`` on purpose."""
+
+
 class CostLine(BaseModel):
     model: str
     provider: str | None = None
     usd: float = 0.0
     tokens: int = 0
     spans: int = 0
+
+    @property
+    def unpriced(self) -> bool:
+        """A billed model with no cost: Opik and the YAML price map both lack its price."""
+
+        return self.usd == 0 and self.provider not in SELF_HOSTED_PROVIDERS
 
 
 class Metrics(BaseModel):
