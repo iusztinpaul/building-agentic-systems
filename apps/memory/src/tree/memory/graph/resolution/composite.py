@@ -158,4 +158,4 @@ class CompositeResolver:
         entity_type: NodeType,
         top_k: int = 5,
     ) -> list[ResolutionMatch]:
-        raise NotImplementedError("Reserved for future review tooling — see RESOLUTION_MODULE.md §7.4")
+        raise NotImplementedError("Reserved for future review tooling")

@@ -194,7 +194,7 @@ async def _interactive_async(
     "user_id",
     required=True,
     type=str,
-    help="Tenant ObjectId. Required for every subcommand (#023).",
+    help="Tenant ObjectId. Required for every subcommand.",
 )
 @click.option(
     "--limit",

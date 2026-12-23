@@ -260,7 +260,7 @@ async def _drop_legacy_text_index(collection: Any) -> None:
         )
         return
     logger.info(
-        "Dropped legacy $text index '%s' (replaced by '%s', ADR-015)",
+        "Dropped legacy $text index '%s' (replaced by '%s')",
         _LEGACY_TEXT_INDEX_NAME,
         TEXT_SEARCH_INDEX_NAME,
     )

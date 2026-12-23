@@ -773,7 +773,7 @@ async def dream_consolidation_all_users() -> FanOutStats:
     if app_cfg.memory.mode != "graphrag":
         log.info(
             "dream_consolidation_all_users: skipped — memory.mode=%s has no "
-            "entity nodes to consolidate (ADR-006)",
+            "entity nodes to consolidate",
             app_cfg.memory.mode,
         )
         return FanOutStats(enabled=False)
