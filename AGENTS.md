@@ -7,11 +7,11 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
 # Key principles you will respect all over your work
 
 - Always prioritize removing instructions over adding more.
-- Whenever you add a new harness rule within AGENTS.md or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Good examples: "a 200-token chunk size", "sub-100ms latency". Bad examples: "a powerful architecture", "a robust pipeline".
+- Whenever you add a new harness rule within AGENTS.md or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Example: "File names have at most 4 words, number and prefix included, so they stay easy to scan. Good examples: `chapters/ch03/02_optional_deploying_mongodb.md`, `chapters/ch05/03_bonus_modal_embeddings.md`. Bad examples: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name), `04_deploy_memory_pipeline_to_prefect_cloud.md` (8 words)."
 
 # Application 
 
-The application is a mono repo split into two core modules: 
+The application is a monorepo split into two core modules: 
 - apps/harness (custom harness; replacement for Claude Code/Pi)
 - apps/memory (the assistant's memory)
 
@@ -36,11 +36,13 @@ The application is a mono repo split into two core modules:
   - Infrastructure we don't plan to change (MongoDB, Prefect, Opik) is imported directly — not made modular.
   - Flat structure and naming based on actionability rather than dogmatic clean architecture.
 
-# Finding documentation
+# Documentation 
+
+## Finding tech docs
 
 Before writing code against any dependency or external service, use the `tech-docs` skill to ground your answer in real docs.
 
-# Writing documentation
+## General writing docs rules
 
 Written around the book for a top-notch reader experience. Prioritize clarity and use the minimum number of words that convey an idea.
 
@@ -53,13 +55,13 @@ The code is the only source of truth, so the docs never explain what it does. Th
 
 State each idea once and link to it from everywhere else.
 
-## Code documentation
+## Writing code docs
 
-Write no comments, only function and class docstrings. A docstring holds what the code cannot show, such as a reason, a constraint or a unit. Good example: "The ids are sorted so that the shard order is the same on every run." Bad examples: a comment that names the next step, an `Args:` entry that repeats the name and the type, a reference to an issue or to a deleted ADR.
+Write no comments in code, only function and class docstrings. A docstring holds what the code cannot show, such as a reason, a constraint or a unit. Good example: "The ids are sorted so that the shard order is the same on every run." Bad examples: a comment that names the next step, an `Args:` entry that repeats the name and the type, a reference to an issue or to a deleted ADR.
 
 The docstring of an MCP tool or of an ontology `*Properties` class is sent to the model, so edit it as a prompt.
 
-## Repository documentation
+## Repository docs
 
 ### User-facing
 
@@ -68,8 +70,12 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
 - `setup/` and `chapters/chNN/` (one folder per book chapter): all setup and usage docs, so readers run each step as the book reaches it.
   - Every guide reflects a step from the book. Every chapter has a folder, even with no code.
   - Each `chapters/chNN/README.md` holds only the chapter's scope image, quick start, guides, code, commands and resources.
-  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever the chapter's `parts` in `assets/journey/chapters.js` change.
+  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever `assets/journey/map.html` changes.
   - File names have at most 4 words, number and prefix included, so they stay easy to scan. Good examples: `chapters/ch03/02_optional_deploying_mongodb.md`, `chapters/ch05/03_bonus_modal_embeddings.md`. Bad examples: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name), `04_deploy_memory_pipeline_to_prefect_cloud.md` (8 words).
+- `assets/journey`: shows the journey through the 12 chapters of the book. This is the source of truth. Whenever we change it, recapture the derivatives:
+    - the chapter images: `assets/chapters/chNN.png`
+    - the system architecture of the whole design (from ch01): `assets/system_architecture.png` (plus `.svg`)
+    - the journey so far GIF (created by taking a screenshot from `map.html` over the 12 chapter): `assets/journey_so_far.gif` 
 
 ### Agent-facing
 
@@ -95,7 +101,7 @@ Run the `uv`-managed CLIs (`python`, `prefect`, `modal`, `opik`) from the repo r
 
 - **Run tests via the `make memory-*` targets, never a bare `uv run pytest`.** The Makefile exports `.env` and a bare run does not, so live-model tests fail with "Voyage API key is required".
 - **Run tests only in the local environment.** With `.env.target=prod` the suite writes to the Atlas cluster, where index-creating tests fail with "The maximum number of FTS indexes has been reached for this instance size". direnv exports the prod vars into every shell and an `--env-file` override does not win over them, so switch with `make env-local`.
-- **Neither app has an integration test suite,** as it was too slow for feedback loops. Each `make <app>-tests` target runs the unit suite, and running the real pipelines is the e2e check.
+- **Neither app has an integration test suite,** as it was too slow for feedback loops. Each `make <app>-tests` target runs the unit suite, and for e2e checks, run the `verify-memory` skill or, for targeted features, run the `verify-formally` skill
 
 ## Verification cadence
 
@@ -107,11 +113,10 @@ After any other commit:
 2. Pre-commit: `make pre-commit`
 3. Tests: `make memory-tests`
 
-When a feature is done and ready for PR, also run and verify the code end-to-end with the `run-pipelines-e2e` skill, adapted to the changes you made.
+When a feature is done and ready for PR, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
 # Git
 
-- **Commit and push only when the user asks,** so they can review the change first. Good example: finish the edit, then ask whether to commit. Bad example: committing because the tests passed.
 - **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.
 
 # Agent skills
