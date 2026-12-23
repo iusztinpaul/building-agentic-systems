@@ -1,5 +1,3 @@
-"""Unit tests for the embedding texts and the request batcher."""
-
 from __future__ import annotations
 
 import json
@@ -327,16 +325,19 @@ _TOO_LONG = "graph memory retrieval " * 12000
 
 
 def _fingerprint(text: str) -> list[float]:
-    """A 2048-d (voyage-4-nano native) vector whose first component names
-    the input it was embedded from, so a swapped slot cannot pass."""
+    """A 2048-d vector whose first component names the input it was embedded from, so a
+    swapped slot cannot pass.
+    """
 
     return [float(len(text))] + [1.0] * 2047
 
 
 class _VllmStub:
-    """A vLLM ``/v1/embeddings`` the REAL ``AsyncOpenAI`` talks to: one vector
-    per input, and the 400 vLLM answers when ANY input is over
-    ``max_model_len`` (the whole request fails, as on the live App)."""
+    """A vLLM ``/v1/embeddings`` server for the real ``AsyncOpenAI``.
+
+    Like vLLM, it answers 400 to the whole request when any input is over
+    ``max_model_len``.
+    """
 
     def __init__(self) -> None:
         self.requests: list[list[str]] = []
@@ -374,8 +375,6 @@ class _VllmStub:
 
 @pytest.fixture
 async def vllm(mocker: MockerFixture) -> AsyncIterator[SimpleNamespace]:
-    """A real ``ModalEmbeddingModel`` whose SDK talks to ``_VllmStub``."""
-
     stub = _VllmStub()
     server = patch_server(
         mocker, modal_embedding, url=_MODAL_URL, served_model="served/stub"

@@ -1,14 +1,10 @@
 import { Text } from "ink";
 import type React from "react";
 
-// Tiny inline-markdown renderer. Handles **bold**, *italic*, `code` — the 90%
-// case of what Gemini actually emits. Code fences and lists stay plain; a richer
-// renderer lands in M7 polish if needed.
-
 interface Token {
   kind: "text" | "bold" | "italic" | "code";
   value: string;
-  pos: number; // byte offset in the input — used as React key
+  pos: number;
 }
 
 function tokenize(md: string): Token[] {
@@ -27,6 +23,7 @@ function tokenize(md: string): Token[] {
   return out;
 }
 
+/** Render inline bold, italic and code. Code fences and lists stay plain text. */
 export function Markdown({ children }: { children: string }): React.ReactElement {
   const tokens = tokenize(children);
   return (

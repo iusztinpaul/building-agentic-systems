@@ -1,20 +1,4 @@
-"""The **Contextual header**: what a **Child chunk** is actually embedded on.
-
-ADR-006 §4. A 256-token child says "It stores parents without vectors." and
-nothing about which document or section it came from, so the vector misses every
-query phrased in the document's own vocabulary. ``child_embedding_text``
-prefixes the document title and the parent's heading path::
-
-    Memory for AI Agents
-    Retrieval > Parent-document retrieval
-
-    It stores parents without vectors.
-
-This is the ONLY text embedded for a child. The stored ``properties.content``
-stays the RAW child text, and both header inputs are denormalised onto the child
-row (``properties.title`` / ``properties.heading_path``) so the indexing backfill
-rebuilds a byte-identical string without joining back to the document.
-"""
+"""The **Contextual header** and the embedding text of a **Child chunk**."""
 
 from __future__ import annotations
 
@@ -26,16 +10,19 @@ _HEADING_SEPARATOR = " > "
 def child_embedding_text(
     *, title: str | None, heading_path: list[str], content: str
 ) -> str:
-    """Build the embedding text for one child chunk.
+    """Prefix ``content`` with the document title and the heading path.
 
-    Empty header parts are omitted rather than emitted blank: a document with no
-    title and no headings embeds its plain content, never a leading empty line
-    (which would spend tokens on punctuation and pull unrelated chunks
-    together in vector space).
+    A small chunk does not name its document or section, so its vector alone
+    misses queries that do. Example::
 
-    The result goes through ``strip_invalid_chars`` — the ONE definition, shared
-    with :mod:`tree.memory.rag.embedding_text` — because Voyage's embeddings
-    endpoint 400s on control characters and unpaired surrogates.
+        Memory for AI Agents
+        Retrieval > Parent-document retrieval
+
+        It stores parents without vectors.
+
+    The child row stores both header inputs, so the indexing backfill rebuilds
+    the same text without a join. Empty header parts are left out, because a
+    leading blank line would pull unrelated chunks together in vector space.
     """
 
     header_lines: list[str] = []

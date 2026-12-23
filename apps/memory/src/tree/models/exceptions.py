@@ -3,13 +3,10 @@ class ModelError(Exception):
 
 
 class ExtractionError(ModelError):
-    """Raised when LLM extraction or embedding fails (bad JSON, schema mismatch, etc.).
+    """Raised when an LLM or embedding call fails.
 
-    Carries an optional structured ``status_code`` so callers can branch on the
-    underlying HTTP status (e.g. an embedding client raising HTTP 400 for a
-    content rejection vs. 429/5xx for transient failures) instead of matching on
-    the human-readable message, which interpolates server response bodies
-    verbatim and is unsafe to discriminate on.
+    Branch on ``status_code``, the HTTP status, and never on the message. The
+    message can contain the raw response of the server.
     """
 
     def __init__(self, *args: object, status_code: int | None = None) -> None:

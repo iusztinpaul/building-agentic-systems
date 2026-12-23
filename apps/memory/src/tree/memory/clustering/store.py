@@ -1,32 +1,4 @@
-"""Every Mongo touch of the clustering feature (ADR-007 §3).
-
-Four operations, and nothing else reads or writes these rows:
-
-* :func:`load_child_embeddings` — the run's INPUT: one user's embedded **Child
-  chunk**s, in ``_id`` order. The order is load-bearing, not cosmetic: UMAP and
-  HDBSCAN are deterministic for a fixed input ORDER and seed, so a re-run on an
-  unchanged corpus reproduces the same labels and the same map.
-* :func:`write_clustering_run` — the run's OUTPUT, in three statements: delete
-  the user's previous cluster rows, upsert this run's clusters on their
-  deterministic ``_id``s, and stamp every listed chunk with its ``cluster_id``
-  and ``viz``. Idempotent for a given ``run_id``.
-* :func:`latest_run_id` — which **Clustering run** the surfaces should read.
-* :func:`unchanged_run_id` — the clustering cache: would a re-run reproduce
-  the latest run?
-* :func:`load_embedding_map` — the **Embedding map** a surface renders, read
-  from the run (ADR-007 §8): the chunks of the most-recent documents, counted
-  against the whole run (ADR-013 §3). With no run yet, no points at all.
-* :func:`load_query_map` — a query view: the matches over a grey reference
-  cloud, both at the run's UMAP coordinates.
-
-Raw pymongo on ``MEMORY_COLLECTION`` / ``MEMORY_CLUSTERS_COLLECTION``, following
-``rag/indexing.py``'s style rather than Beanie's: these are bulk statements over
-projections, not object graphs, and the ODMs (:class:`MemoryEntry`,
-:class:`MemoryCluster`) stay the schema of record.
-
-Every query is ``user_id``-scoped. There is no cross-tenant read here, and no
-"latest run" that spans users.
-"""
+"""MongoDB reads and writes of the clustering rows."""
 
 from __future__ import annotations
 
@@ -67,57 +39,39 @@ _POINT_PROJECTION: dict[str, int] = {
     "properties.heading_path": 1,
     "properties.content": 1,
 }
-"""What a drawn point reads — the tooltip fields, never the vector."""
 
 _LEGACY_CLUSTER_FIELDS: dict[str, str] = {
     "summary": "",
     "keywords": "",
     "sample_chunk_ids": "",
 }
-"""``memory_clusters`` fields of the LLM-labelled era, ``$unset`` on every write
-so a surviving cluster id never keeps an old run's summary."""
-"""How much chunk text a tooltip carries. The map draws points, not documents."""
 
 _CHILD_ROW_FILTER: dict[str, Any] = {
     "kind": "node",
     "type": "chunk",
     "subtype": "child",
 }
-"""What a **Child chunk** row IS — the only row type clustering ever touches."""
 
 _CHILD_FILTER: dict[str, Any] = {
     **_CHILD_ROW_FILTER,
-    # A stored float32 ``binData`` vector (task 175); a pending child has no
-    # ``embedding`` at all. The complement of the backfill's ``{"embedding":
-    # None}`` in ``rag/indexing.py``.
     "embedding": STORED_VECTOR_QUERY,
 }
-"""The ONE definition of "a chunk a **Clustering run** may cluster"."""
 
 
 def _embedded_children_filter(user_id: PydanticObjectId) -> dict[str, Any]:
-    """:data:`_CHILD_FILTER`, scoped to one tenant."""
-
     return {"user_id": user_id, **_CHILD_FILTER}
 
 
 class ChildEmbeddingRow(BaseModel):
-    """One **Child chunk** as the clustering recipe consumes it.
-
-    Only the id and the vector (the input to both UMAP fits): the run names
-    clusters by size, so it reads no text.
-    """
-
     chunk_id: str = Field(description="The child chunk row's ``_id``.")
     embedding: list[float] = Field(description="Its Voyage vector, non-empty.")
 
 
 class ClusterWriteCounts(BaseModel):
-    """What :func:`write_clustering_run` actually changed, for the run's log.
+    """The rows that ``write_clustering_run`` touched.
 
-    ``clusters_written`` and ``chunks_updated`` count rows the writer TOUCHED,
-    not rows whose values changed — a second run with the same ``run_id`` writes
-    the same numbers, which is what "idempotent" means here.
+    ``clusters_written`` and ``chunks_updated`` include rows whose values did not
+    change.
     """
 
     clusters_written: int = Field(description="Cluster rows upserted for this run.")
@@ -129,33 +83,13 @@ class ClusterWriteCounts(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Read — the run's input
-# ---------------------------------------------------------------------------
-
-
 async def load_child_embeddings(
     client: AsyncMongoClient, database: str, user_id: PydanticObjectId
 ) -> list[ChildEmbeddingRow]:
-    """Load ``user_id``'s embedded **Child chunk**s in ``_id`` order.
+    """Load the user's embedded **Child chunks**, sorted by ``_id``.
 
-    Parents, ``document`` rows, entity nodes and children that have not been
-    embedded yet are excluded BY QUERY (see :data:`_CHILD_FILTER`) — an
-    unembedded child has no vector to project, and every other row type is
-    deliberately vector-less.
-
-    The projection is narrow on purpose: the whole user's corpus is loaded into
-    memory at once, so a run must not also drag along the fields nothing here
-    reads.
-
-    Returns:
-        The rows sorted by ``_id`` — the deterministic input order the recipe's
-        reproducibility rests on.
-
-    Raises:
-        ValueError: A child's ``embedding`` is binData but not a float32 vector
-            (e.g. raw subtype 0). The run fails loudly rather than skipping the
-            row or clustering its bytes as floats.
+    UMAP and HDBSCAN reproduce a result only for the same input order. A vector
+    that is not stored as float32 raises a ``ValueError``.
     """
 
     collection = client[database][MEMORY_COLLECTION]
@@ -175,18 +109,10 @@ async def load_child_embeddings(
 
 
 def _to_child_row(document: dict[str, Any]) -> ChildEmbeddingRow:
-    """Project one raw Mongo row onto :class:`ChildEmbeddingRow`."""
-
     return ChildEmbeddingRow(
         chunk_id=str(document["_id"]),
-        # ``list(Binary)`` would yield BYTE ints — decode the float32 vector.
         embedding=from_stored_vector(document.get("embedding")),
     )
-
-
-# ---------------------------------------------------------------------------
-# Write — the run's output
-# ---------------------------------------------------------------------------
 
 
 async def write_clustering_run(
@@ -202,40 +128,12 @@ async def write_clustering_run(
     now: datetime,
     config_fingerprint: str | None = None,
 ) -> ClusterWriteCounts:
-    """Persist one **Clustering run**, replacing the previous one wholesale.
+    """Replace the user's previous **Clustering run** with this one.
 
-    Three statements, in this order:
-
-    1. ``delete_many`` every ``memory_clusters`` row of this user whose
-       ``run_id`` is not this run's. A cluster id that the previous run had and
-       this one does not (7 clusters became 5) is removed here — nothing else
-       would ever delete it.
-    2. One unordered ``bulk_write`` of ``UpdateOne(..., upsert=True)`` per
-       cluster, keyed on the DETERMINISTIC ``_id`` ``{user}:cluster:{id}``. So a
-       cluster id that survives from the previous run is OVERWRITTEN by this
-       run's label rather than duplicated, and no stale label can outlive step 1.
-    3. One unordered ``bulk_write`` per chunk setting ``cluster_id``, ``viz``
-       and ``updated_at``. NOISE is written too (``cluster_id = -1`` plus
-       coordinates): the map draws it grey, and a chunk left carrying an older
-       run's ``viz`` would be plotted in a space nothing else shares.
-
-    Idempotent for a given ``run_id``: re-running it writes the same values to
-    the same ``_id``s and deletes nothing.
-
-    Args:
-        run_id: This run's id (the Prefect flow-run id), stamped on every row.
-        chunk_ids: The chunk ``_id``s, in the order they were clustered.
-        labels: One HDBSCAN label per entry of ``chunk_ids``.
-        coords: One ``(x, y)`` map point per entry of ``chunk_ids``.
-        clusters: One entry per NON-noise cluster of this run.
-        now: Timezone-aware UTC write timestamp.
-        config_fingerprint: Stamped on every cluster row — the key
-            :func:`unchanged_run_id` checks before a re-run.
-
-    Raises:
-        ValueError: ``chunk_ids`` / ``labels`` / ``coords`` disagree in length
-            (a silent ``zip`` truncation would leave chunks holding a previous
-            run's position), or ``now`` is naive.
+    ``chunk_ids``, ``labels`` and ``coords`` are aligned by position. Noise chunks
+    are written too, because a chunk with coordinates from an older run would be
+    drawn in the wrong place. A rerun with the same ``run_id`` writes the same
+    values.
     """
 
     if not (len(chunk_ids) == len(labels) == len(coords)):
@@ -326,13 +224,7 @@ def _cluster_row(
     now: datetime,
     config_fingerprint: str | None,
 ) -> dict[str, Any]:
-    """The FULL ``memory_clusters`` row body — every field, every write.
-
-    ``$set`` of the whole row (rather than the changed keys), plus the ``$unset``
-    of :data:`_LEGACY_CLUSTER_FIELDS`, is what makes an overwrite of a
-    surviving cluster id total: an older run's LLM ``summary`` can never linger
-    beside a new run's ``Cluster N`` label.
-    """
+    """Build every field of the row, so that no value of an older run remains."""
 
     return {
         "user_id": user_id,
@@ -346,21 +238,13 @@ def _cluster_row(
     }
 
 
-# ---------------------------------------------------------------------------
-# Read — the map
-# ---------------------------------------------------------------------------
-
-
 async def latest_run_id(
     client: AsyncMongoClient, database: str, user_id: PydanticObjectId
 ) -> str | None:
-    """The **Clustering run** a surface should read, or ``None`` if there is none.
+    """Return the id of the user's latest **Clustering run**.
 
-    Normally the newest ``memory_clusters`` row's ``run_id``. An ALL-NOISE run
-    writes no cluster row at all, though, and its chunks still carry
-    coordinates — so fall back to the ``viz.run_id`` of any clustered child.
-    Without the fallback such a run would read as "never clustered" and the
-    operator would be told to run a phase that just ran.
+    A run that found only noise has no cluster rows, so its id is read from the
+    chunks.
     """
 
     db = client[database]
@@ -386,20 +270,11 @@ async def unchanged_run_id(
     *,
     config_fingerprint: str,
 ) -> str | None:
-    """The latest run's id when re-running it would reproduce it, else ``None``.
+    """Return the latest run's id when a rerun would give the same result.
 
-    The clustering cache: a run is seeded, so the same chunks under the same
-    config give the same clusters and labels — re-running only spends a UMAP
-    fit. Current means all of:
-
-    * the run has cluster rows, every one stamped with ``config_fingerprint``
-      (an all-noise run has none and always re-runs);
-    * every embedded child carries the run's ``viz.run_id`` (nothing added or
-      re-embedded since);
-    * the rows' sizes still sum to the run's clustered children (nothing
-      deleted from a cluster since).
-
-    Counts only — no vector is loaded.
+    A run is seeded, so the same chunks and the same config give the same clusters.
+    The comparison of the cluster sizes detects deleted chunks. A run that found
+    only noise has no cluster rows to compare, so it always runs again.
     """
 
     run_id = await latest_run_id(client, database, user_id)
@@ -438,28 +313,12 @@ async def load_embedding_map(
     max_docs: int | None = None,
     capped: bool = True,
 ) -> EmbeddingMap | None:
-    """Read the **Embedding map** of ``user_id``'s latest run, capped by document.
+    """Read the **Embedding map** of the user's latest run.
 
-    ``capped=False`` plots every document (``max_docs`` ignored): the make
-    command writes a local file, so no delivery limit applies.
-
-    Surfaces READ a run's coordinates (ADR-007 §8). Points are the embedded
-    children carrying THIS run's ``viz.run_id`` whose document (``sources``) is
-    among the ``max_docs`` most-recent ones (default
-    ``query.full_graph_max_docs``; ranked by ``rank_recent_documents``, the
-    **Memory structure**'s ranking — ADR-013 §3). Everything else describes the
-    WHOLE run: the clusters, ``clustered``, ``noise``, and ``unclustered`` =
-    children with no assignment or a stale one, computed from counts — never
-    from the plotted set, or the cap would read as staleness in the warning.
-
-    With NO run yet nothing has 2D coordinates: the map comes back with no
-    points and every child ``unclustered`` (``run_id=None``), so the caller
-    answers the missing-2D warning instead of a picture. Surfaces never compute
-    coordinates (ADR-007 §8) — they only ever draw what a run stored.
-
-    Returns:
-        The map, or ``None`` when the user has no embedded child at all — a
-        caller shows an explanatory message, never an empty picture.
+    Only the points are limited to the ``max_docs`` most recent documents. The
+    counts cover the whole run, or the chunks cut by the limit would count as
+    unclustered. ``capped=False`` ignores ``max_docs``. The result is ``None`` when
+    the user has no embedded chunk.
     """
 
     run_id = await latest_run_id(client, database, user_id)
@@ -543,17 +402,10 @@ async def load_query_map(
     capped: bool = True,
     with_reference: bool = True,
 ) -> QueryMap:
-    """The query view: ``chunk_ids`` over the rest of the memory, at UMAP coordinates.
+    """Read the chunks in ``chunk_ids`` and the other chunks around them.
 
-    Both lists are drawn at the latest **Clustering run**'s stored ``viz`` — the
-    same 2D space as the whole-memory map, so a match sits where the topic map
-    puts it. The reference cloud is every placed child of the ``max_docs``
-    most-recent documents (every document with ``capped=False``); a match is
-    added even when its document is older. ``with_reference=False`` reads the
-    matches alone (``reference`` empty): the MCP tool's view, kept to the hits.
-    A match without this run's coordinates (ingested since, never clustered,
-    or a pending child the text leg hit) is counted in ``matched_without_2d``,
-    never drawn. Surfaces compute no coordinates (ADR-007 §8).
+    A match is drawn even when its document is not among the ``max_docs`` most
+    recent ones. ``capped=False`` ignores ``max_docs``.
     """
 
     run_id = await latest_run_id(client, database, user_id)
@@ -596,12 +448,7 @@ async def _recent_documents(
     *,
     capped: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """``(kept, all)`` document rows: the ``max_docs`` most-recent, and every one.
-
-    ``max_docs`` defaults to ``query.full_graph_max_docs``; ranked by
-    ``rank_recent_documents``, the **Memory structure**'s ranking (ADR-013 §3).
-    ``capped=False`` keeps every document.
-    """
+    """Return the ``max_docs`` most recent document rows, and all document rows."""
 
     max_docs = (
         max_docs if max_docs is not None else app_config.query.full_graph_max_docs
@@ -616,14 +463,12 @@ async def _recent_documents(
 
 
 def _sources_of(documents: list[dict[str, Any]]) -> list[Any]:
-    """The ``sources[0]`` provenance id of each document — what a child names."""
+    """Return the ids that the chunks of these documents carry in ``sources``."""
 
     return list({row["sources"][0] for row in documents if row.get("sources")})
 
 
 def _to_cluster_info(row: dict[str, Any]) -> MemoryClusterInfo:
-    """Flatten one ``memory_clusters`` row onto the legend's transit shape."""
-
     centroid = row.get("centroid") or {}
     return MemoryClusterInfo(
         cluster_id=int(row["cluster_id"]),
@@ -635,8 +480,6 @@ def _to_cluster_info(row: dict[str, Any]) -> MemoryClusterInfo:
 
 
 def _to_map_point(document: dict[str, Any]) -> MapPoint:
-    """Project one clustered child row onto a drawable point."""
-
     properties = document.get("properties") or {}
     viz = document.get("viz") or {}
     cluster_id = document.get("cluster_id")
@@ -644,9 +487,6 @@ def _to_map_point(document: dict[str, Any]) -> MapPoint:
         chunk_id=str(document["_id"]),
         x=float(viz["x"]),
         y=float(viz["y"]),
-        # The writer always sets both fields in the same ``$set``; a row with
-        # coordinates but no label could only come from a hand-edit, and grey
-        # noise is the honest way to draw "we don't know which cluster".
         cluster_id=NOISE_LABEL if cluster_id is None else int(cluster_id),
         title=properties.get("title"),
         heading_path=list(properties.get("heading_path") or []),

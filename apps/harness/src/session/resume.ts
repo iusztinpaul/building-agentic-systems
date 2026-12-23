@@ -28,9 +28,7 @@ export function listSessions(cwd: string, limit = 10): SessionSummary[] {
     try {
       const summary = summarize(path, cwd);
       if (summary) out.push(summary);
-    } catch {
-      // skip unreadable / corrupt
-    }
+    } catch {}
   }
   out.sort((a, b) => b.mtime - a.mtime);
   return out.slice(0, limit);

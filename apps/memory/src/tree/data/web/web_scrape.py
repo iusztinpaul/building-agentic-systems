@@ -1,13 +1,7 @@
-"""Multi-URL scrape over the Bright Data Web Unlocker.
+"""Scrape one URL into a result dict for the ``scrape_web`` MCP tool and its CLI.
 
-Pure helper layer used by the ``scrape_web`` MCP tool and its CLI sibling
-(``scripts/scrape_web.py``). No MongoDB, no Prefect, no FastMCP — just
-``fetch_url`` calls fanned out with ``asyncio.gather`` and an exception
-table that maps every failure mode to a typed error envelope.
-
-The module exists to keep the CLI from pulling FastMCP into its import
-graph (FastMCP reconfigures the root logger, which suppresses the CLI's
-INFO output).
+Keep FastMCP out of this module's imports. FastMCP reconfigures the root
+logger, which hides the CLI's INFO output.
 """
 
 from __future__ import annotations
@@ -37,10 +31,10 @@ async def scrape_one(
     max_chars: int | None,
     timeout_seconds: float,
 ) -> dict[str, Any]:
-    """Scrape one URL, mapping every failure mode to a typed error envelope.
+    """Scrape one URL and report a known failure in the result instead of raising.
 
-    Always returns a dict — never raises. The dict shape is identical for
-    success and failure cases so callers can iterate uniformly.
+    Success and failure results have the same keys. ``length`` is the number of
+    characters before truncation to ``max_chars``.
     """
 
     base: dict[str, Any] = {

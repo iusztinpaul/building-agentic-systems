@@ -1,7 +1,4 @@
-"""The two Modal App scripts serve behind auth and never leak the HF token.
-
-Each script runs for real against a fake Modal SDK, so nothing reaches Modal.
-"""
+"""The two Modal App scripts, run for real against a fake Modal SDK."""
 
 import logging
 import runpy

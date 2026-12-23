@@ -1,20 +1,6 @@
-"""
-Core business logic for knowledge-graph extraction.
+"""LLM entity extraction and the deterministic structural edges.
 
-Pure functions (aside from the LLM call) that:
-1. Ask an LLM to extract nodes & edges from one **Parent chunk**.
-2. Build the structural EDGES (PART_OF, NEXT, REFERENCED) deterministically
-   from the chunk hierarchy.
-
-Chunking moved to :mod:`tree.memory.rag.chunking` (ADR-006 decision 6) and the
-``document`` / ``chunk`` NODE rows are written by :mod:`tree.memory.rag.load` in
-BOTH memory modes — this module only adds what ``graphrag`` layers on top.
-
-Nothing here writes to Mongo. Resolution, deduplication and the entry upserts
-live in :mod:`tree.memory.graph.resolution` (composite chain),
-:mod:`tree.memory.graph.dedup` (vector-search decision) and
-:mod:`tree.memory.graph.add_entity` (write-side orchestrator); the pipeline in
-:mod:`tree.memory.pipeline` is the single caller that ties them together.
+Nothing here writes to MongoDB.
 """
 
 import json
@@ -45,9 +31,6 @@ from tree.models.base import BaseLLM
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# 1. LLM extraction
-# ---------------------------------------------------------------------------
 
 _SYSTEM_PROMPT = """\
 You are a knowledge-graph extraction engine.
@@ -173,25 +156,19 @@ async def extract_entities(
         node.chunk_id = chunk_id
     for edge in result.edges:
         edge.chunk_id = chunk_id
-    # #030: raw rejections from this chunk carry the same chunk_id so
-    # the audit collection's ``chunk_id`` column points at the source.
     for rejection in result.raw_rejections:
         rejection.chunk_id = chunk_id
 
     return result
 
 
-# --- Phase-3 #028: LLM-output normalisation. The prompt's ontology lists
-# ``task`` as a subtype of ``object``, so the LLM still occasionally emits it
-# as the top-level ``type``; re-route that to the (parent, subtype) shape
-# instead of rejecting the node.
 _LEGACY_NODE_TYPE_REWRITES: dict[str, tuple[NodeType, str]] = {
     "task": (NodeType.OBJECT, "task"),
 }
 
 
 def _strip_invalid(value: Any) -> Any:
-    """``value`` without control characters and lone surrogates, at any depth.
+    """Remove control characters and lone surrogates at any depth.
 
     An LLM can emit either as a JSON escape, and MongoDB refuses to store a lone
     surrogate.
@@ -209,16 +186,11 @@ def _strip_invalid(value: Any) -> Any:
 
 
 def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
-    """Validate and filter the raw LLM output against the ontology.
+    """Validate the raw LLM output against the ontology.
 
-    #030: rows that this function drops (unknown type, missing type,
-    non-extractable type, invalid endpoint types, edge-constraint
-    violations) are carried forward as
-    :class:`tree.memory.graph.types.RawRejection` entries on
-    :attr:`ExtractionResult.raw_rejections`. The validator-pipeline
-    step at :mod:`tree.memory.pipeline` then turns each one
-    into an ``extraction_rejections`` row so the signal is structured
-    rather than lost to ``logger.warning``.
+    Dropped rows are returned in ``raw_rejections`` so that the pipeline can
+    store them for audit. The LLM sometimes emits the ``task`` subtype as a
+    type. That is rewritten to ``object`` instead of rejected.
     """
 
     raw = _strip_invalid(raw)
@@ -234,14 +206,10 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
             )
             continue
 
-        # Legacy → POLE+O subtype re-route (see _LEGACY_NODE_TYPE_REWRITES).
         legacy_rewrite = _LEGACY_NODE_TYPE_REWRITES.get(type_value)
         emitted_subtype = n.get("subtype")
         if legacy_rewrite is not None:
             node_type, derived_subtype = legacy_rewrite
-            # An LLM that already learned the new shape may emit the
-            # legacy ``type`` but pre-populate ``subtype``; trust the
-            # caller's value when present.
             subtype: str | None = (
                 emitted_subtype if emitted_subtype is not None else derived_subtype
             )
@@ -306,8 +274,6 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
             )
             continue
 
-        # #029: same normalisation for an endpoint typed ``task`` (a subtype
-        # the LLM mistook for a node type) — edges carry parent type names.
         if src_type_value == "task":
             src_type_value = "object"
         if tgt_type_value == "task":
@@ -323,11 +289,8 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
             )
             continue
 
-        # The prompt surfaces the ``related_to`` discriminator as ``semantic_type``.
         semantic_type = e.get("semantic_type")
 
-        # Per-semantic constraint check for ``related_to``. Constraints
-        # for the other edges fall through to the umbrella check below.
         if edge_type == EdgeType.RELATED_TO:
             if not isinstance(semantic_type, str) or not semantic_type:
                 logger.warning(
@@ -381,7 +344,6 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
                     RawRejection(kind="edge", reason="disallowed_pair", raw=dict(e))
                 )
                 continue
-            # Non-related_to edges must NOT carry a semantic_type.
             semantic_type = None
 
         edges.append(
@@ -399,36 +361,18 @@ def _parse_extraction(raw: dict[str, Any]) -> ExtractionResult:
     return ExtractionResult(nodes=nodes, edges=edges, raw_rejections=raw_rejections)
 
 
-# ---------------------------------------------------------------------------
-# 2. Structural edges (deterministic, not LLM)
-# ---------------------------------------------------------------------------
-
-
 def build_structural_entries(
     *,
     source_uri: str,
     parents: list[ParentChunk],
     reference_uris: list[str] | None = None,
 ) -> ExtractionResult:
-    """Build the ``graphrag``-only structural EDGES over one document's hierarchy.
+    """Build the edges between a document, its chunks, and its references.
 
-    ADR-006 decision 3. Two levels, so four edge families:
-
-    * ``part_of`` child chunk -> its parent chunk,
-    * ``part_of`` parent chunk -> the document,
-    * ``next`` between sibling children AND between sibling parents,
-    * ``referenced`` document -> every already-resolved reference.
-
-    Endpoints are the deterministic ROW NAMES the RAG loader wrote
-    (:func:`tree.memory.rag.load.parent_chunk_name` /
-    :func:`~tree.memory.rag.load.child_chunk_name`); the pipeline remaps them to
-    ``_id``s in ``apply_writes`` through the same ``name_to_target_id`` map the
-    LLM-extracted edges use.
-
-    NODES are NOT returned: ``document`` / ``chunk`` rows are written by
-    :func:`tree.memory.rag.load.build_rag_row_ops` in BOTH modes. ``mentions``
-    edges are NOT built here either — they need the resolved PERSON target ids,
-    so ``apply_writes`` owns them (unchanged).
+    The endpoints are row names, which the pipeline maps to ids before it
+    writes them. The pipeline also builds the ``mentions`` edges, because they
+    need the resolved person ids. :mod:`tree.memory.rag.load` writes the
+    ``document`` and ``chunk`` nodes.
     """
 
     doc_name = source_uri

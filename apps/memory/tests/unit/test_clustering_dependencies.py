@@ -1,6 +1,5 @@
-"""Paths that do not cluster must not pay for ``import umap`` (~40 s when cold).
-
-Each probe runs in a fresh interpreter, as this one may have loaded the stack.
+"""Paths that do not cluster must not pay for ``import umap``, which takes about 40 s
+when cold.
 """
 
 import json
@@ -15,7 +14,9 @@ _CLUSTERING_STACK = {"umap", "sklearn", "numba", "pynndescent"}
 
 
 def _run_probe(source: str, **env: str) -> dict:
-    """Run ``source``, which prints JSON last, in a fresh interpreter."""
+    """Run ``source`` in a fresh interpreter, as this one may have loaded the stack, and
+    read the JSON it prints last.
+    """
 
     result = subprocess.run(
         [sys.executable, "-c", textwrap.dedent(source)],

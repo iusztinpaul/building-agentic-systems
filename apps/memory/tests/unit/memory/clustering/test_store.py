@@ -1,7 +1,5 @@
-"""Every Mongo touch of the clustering feature, against the real test database.
-
-The claims are about what lands in, and disappears from, Mongo. Each test owns
-a fresh ``user_id``, so a leak between tenants shows up as an off-by-N count.
+"""The MongoDB reads and writes of the clustering feature, run against the real test
+database.
 """
 
 from __future__ import annotations
@@ -44,8 +42,6 @@ _NOW = datetime(2026, 9, 6, 12, 0, tzinfo=UTC)
 
 @pytest.fixture
 async def mongo_client():
-    """A client on the unit-test database; both collections cleared afterwards."""
-
     client = await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(), TEST_DATABASE
     )
@@ -57,7 +53,7 @@ async def mongo_client():
 
 @pytest.fixture
 def user_id() -> PydanticObjectId:
-    """A fresh tenant per test — every query in the store is user-scoped."""
+    """A fresh tenant per test, so a leak between tenants shows up as a wrong count."""
 
     return PydanticObjectId()
 
@@ -74,13 +70,12 @@ async def _insert_child(
     viz: ChunkViz | None = None,
     source: PydanticObjectId | None = None,
 ) -> MemoryEntry:
-    """Insert one **Child chunk** row through the ODM, its vector as ``binData``.
+    """Insert one **Child chunk** row with its vector as ``binData``.
 
-    Beanie would persist ``embedding`` as a float array, which no production
-    writer does, so the vector is set raw after the insert;
-    ``embedding=[]`` leaves the child pending (``null``). ``source`` is the
-    owning document's ``sources[0]`` — the map plots a child only when it names
-    one of the most-recent documents.
+    The ODM would store ``embedding`` as a float array, which no production writer does,
+    so the vector is set after the insert. ``embedding=[]`` leaves the child without a
+    vector. ``source`` is the owning document's ``sources[0]``, which the map needs to
+    plot the child.
     """
 
     entry = MemoryEntry(
@@ -111,7 +106,7 @@ async def _insert_child(
 
 
 async def _insert_parent(user_id: PydanticObjectId, chunk_id: str) -> None:
-    """A **Parent chunk**: deliberately vector-less, never clustered."""
+    """A **Parent chunk**, which has no vector by design."""
 
     await MemoryEntry(
         id=chunk_id,
@@ -133,10 +128,9 @@ async def _insert_document(
     source: PydanticObjectId | None = None,
     date: str | None = None,
 ) -> PydanticObjectId:
-    """A ``document`` row; returns its ``sources[0]`` (fresh unless given).
+    """Insert a ``document`` row and return its ``sources[0]``.
 
-    ``date`` is ``properties.date`` (ISO string) — what the map's recency
-    ranking reads first.
+    ``date`` is an ISO string, which the map's recency ranking reads first.
     """
 
     source = source or PydanticObjectId()
@@ -199,6 +193,8 @@ class TestLoadChildEmbeddings:
     async def test_loads_only_embedded_child_chunks(
         self, mongo_client, user_id
     ) -> None:
+        """Parents and documents have no vector by design."""
+
         await _insert_document(user_id, "doc1")
         await _insert_parent(user_id, "p1")
         await _insert_child(user_id, "c1")
@@ -206,25 +202,25 @@ class TestLoadChildEmbeddings:
 
         rows = await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
 
-        # Parents and documents are vector-less by design; an unembedded child
-        # has nothing to project. All three are excluded BY QUERY.
         assert [row.chunk_id for row in rows] == ["c1"]
 
     async def test_returns_rows_sorted_by_id(self, mongo_client, user_id) -> None:
+        """The same corpus and seed give the same labels and map only in a stable row
+        order.
+        """
+
         for chunk_id in ("c3", "c1", "c2"):
             await _insert_child(user_id, chunk_id)
 
         rows = await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
 
-        # Determinism of the whole recipe rests on this order: same corpus +
-        # same seed => same labels and the same map.
         assert [row.chunk_id for row in rows] == ["c1", "c2", "c3"]
 
     async def test_decodes_the_stored_bindata_into_floats(
         self, mongo_client, user_id
     ) -> None:
-        # ``list(Binary)`` yields BYTE ints (18 of them for a 4-d vector), not
-        # the vector — the load must go through ``from_stored_vector``.
+        """``list(Binary)`` yields the raw bytes instead of the vector."""
+
         await _insert_child(user_id, "c1", embedding=[0.5, -0.25, 0.125, 1.0])
 
         rows = await load_child_embeddings(mongo_client, TEST_DATABASE, user_id)
@@ -234,9 +230,10 @@ class TestLoadChildEmbeddings:
     async def test_a_raw_subtype_0_vector_fails_loudly(
         self, mongo_client, user_id
     ) -> None:
-        # ``$type: binData`` matches every subtype, and PyMongo hands subtype 0
-        # back as plain ``bytes`` — decoded naively a 16-byte value is a 16-d
-        # "vector" of byte ints, and the run would cluster garbage.
+        """``$type: binData`` matches every subtype, and PyMongo returns subtype 0 as
+        plain ``bytes``, which would be clustered as a vector of byte values.
+        """
+
         await _insert_child(user_id, "c1")
         await _insert_child(user_id, "c2")
         await MemoryEntry.get_pymongo_collection().update_one(
@@ -260,7 +257,7 @@ class TestLoadChildEmbeddings:
 class TestWriteClusteringRun:
     @pytest.fixture
     async def previous_run(self, mongo_client, user_id) -> None:
-        """A user clustered yesterday into three clusters (run ``r0``)."""
+        """A user already clustered into three clusters by run ``r0``."""
 
         for cluster_id in (0, 1, 2):
             await _insert_cluster(user_id, cluster_id, run_id="r0")
@@ -300,14 +297,16 @@ class TestWriteClusteringRun:
     async def test_overwrites_a_surviving_cluster_id_with_the_new_label(
         self, mongo_client, user_id, previous_run, clustered_chunks
     ) -> None:
+        """Cluster ids are deterministic, so the delete of stale rows never sees cluster
+        0.
+        """
+
         await self._write_r1(mongo_client, user_id)
 
         row = await mongo_client[TEST_DATABASE][MEMORY_CLUSTERS_COLLECTION].find_one(
             {"_id": f"{user_id}:cluster:0"}
         )
 
-        # Deterministic ``_id``s mean the delete never sees cluster 0 — the
-        # upsert must be what stops yesterday's label from surviving.
         assert row["label"] == "Cluster 1"
         assert row["size"] == 2
         assert row["centroid"] == {"x": 0.0, "y": 0.5}
@@ -355,7 +354,6 @@ class TestWriteClusteringRun:
             {"_id": "c3"}
         )
 
-        # Noise is drawn (grey) but never summarised: coordinates yes, row no.
         assert noise["cluster_id"] == -1
         assert noise["viz"] == {"x": 5.0, "y": 6.0, "run_id": "r1"}
         rows = await _rows(mongo_client, MEMORY_CLUSTERS_COLLECTION, user_id=user_id)
@@ -465,10 +463,8 @@ class TestLatestRunId:
     async def test_falls_back_to_a_childs_viz_run_id_on_an_all_noise_run(
         self, mongo_client, user_id
     ) -> None:
-        """An all-noise run writes no cluster row, but it DID run.
-
-        Without the fallback the surfaces would report "never clustered" and
-        tell the operator to run a phase that just finished.
+        """An all-noise run writes no cluster row, and without the fallback the user
+        would read as never clustered.
         """
 
         await _insert_child(
@@ -487,11 +483,9 @@ _FINGERPRINT = "f" * 16
 
 
 class TestUnchangedRunId:
-    """The clustering cache: is the latest run still what a re-run would write?"""
-
     @staticmethod
     async def _current_run(user_id: PydanticObjectId) -> None:
-        """Run ``r1``: two clustered children, one noise child, one cluster row."""
+        """Run ``r1`` with two clustered children, one noise child and one cluster row."""
 
         for chunk_id, cluster_id in (("c1", 0), ("c2", 0), ("c3", -1)):
             await _insert_child(
@@ -521,7 +515,6 @@ class TestUnchangedRunId:
         self, mongo_client, user_id
     ) -> None:
         await self._current_run(user_id)
-        # A pending child (no vector yet) is not the run's to cover.
         await _insert_child(user_id, "pending", embedding=[])
 
         assert await self._check(mongo_client, user_id) == "r1"
@@ -540,10 +533,11 @@ class TestUnchangedRunId:
     async def test_is_none_when_a_clustered_child_was_deleted(
         self, mongo_client, user_id
     ) -> None:
+        """The cluster row still says size 2, so the legend would count too many."""
+
         await self._current_run(user_id)
         await MemoryEntry.get_pymongo_collection().delete_one({"_id": "c2"})
 
-        # The row still says size 2: the legend would over-count.
         assert await self._check(mongo_client, user_id) is None
 
     @pytest.mark.parametrize("stamp", [None, "0" * 16], ids=["unstamped", "other"])
@@ -570,8 +564,9 @@ class TestUnchangedRunId:
 class TestLoadEmbeddingMap:
     @pytest.fixture
     async def mixed_corpus(self, mongo_client, user_id) -> None:
-        """One document, 5 embedded children: 3 drawn by ``r1``, 1 stale, 1
-        never clustered."""
+        """One document with 5 embedded children, of which ``r1`` drew 3, 1 is stale and
+        1 was never clustered.
+        """
 
         source = await _insert_document(user_id, "doc1")
         for index in (1, 2, 3):
@@ -598,9 +593,7 @@ class TestLoadEmbeddingMap:
     async def three_documents(self, mongo_client, user_id) -> None:
         """Three dated documents, every child clustered by ``r1``.
 
-        ``old`` (2026-01) owns a clustered and a noise child, ``mid`` (2026-02)
-        one clustered child, ``new`` (2026-03) a clustered and a noise child.
-        Inserted oldest-first so ``_id`` order is not recency order.
+        They are inserted oldest first, so that ``_id`` order is not recency order.
         """
 
         for name, month, children in (
@@ -625,10 +618,8 @@ class TestLoadEmbeddingMap:
     async def test_returns_none_when_the_user_has_no_embedded_child(
         self, mongo_client, user_id
     ) -> None:
-        # Arrange: a pending child has no vector to project.
         await _insert_child(user_id, "c1", embedding=[])
 
-        # A caller shows an explanatory message, never an empty picture.
         assert await load_embedding_map(mongo_client, TEST_DATABASE, user_id) is None
 
     async def test_a_never_clustered_user_gets_no_points_and_all_unclustered(
@@ -640,7 +631,6 @@ class TestLoadEmbeddingMap:
 
         embedding_map = await load_embedding_map(mongo_client, TEST_DATABASE, user_id)
 
-        # Assert: surfaces compute no coordinates — nothing to draw, all counted.
         assert embedding_map.run_id is None
         assert (embedding_map.points, embedding_map.clusters) == ([], [])
         assert (embedding_map.total_children, embedding_map.unclustered) == (3, 3)
@@ -683,7 +673,6 @@ class TestLoadEmbeddingMap:
     async def test_uncapped_it_plots_every_document(
         self, mongo_client, user_id, three_documents
     ) -> None:
-        # The make command's view: ``max_docs`` is ignored.
         embedding_map = await load_embedding_map(
             mongo_client, TEST_DATABASE, user_id, max_docs=2, capped=False
         )
@@ -697,13 +686,14 @@ class TestLoadEmbeddingMap:
     async def test_the_run_wide_counts_ignore_the_document_cap(
         self, mongo_client, user_id, three_documents
     ) -> None:
+        """The chunks of a cut document are clustered, so counting them as unclustered
+        would raise the stale warning on a fresh map.
+        """
+
         embedding_map = await load_embedding_map(
             mongo_client, TEST_DATABASE, user_id, max_docs=2
         )
 
-        # The cut ``old`` chunks are clustered, not stale: they count into
-        # ``clustered`` and ``noise`` and NEVER into ``unclustered`` — otherwise
-        # the cap would raise the stale warning on a fresh map.
         assert embedding_map.total_children == 5
         assert embedding_map.clustered == 5
         assert embedding_map.noise == 2
@@ -723,7 +713,6 @@ class TestLoadEmbeddingMap:
             mongo_client, TEST_DATABASE, user_id, max_docs=1
         )
 
-        # Staleness is run-wide: the cap hides ``old``'s points, not its debt.
         assert len(embedding_map.points) == 2
         assert (embedding_map.unclustered, embedding_map.total_children) == (1, 6)
 
@@ -743,10 +732,10 @@ class TestLoadEmbeddingMap:
     async def test_clusters_are_sorted_by_size_descending(
         self, mongo_client, user_id, mixed_corpus
     ) -> None:
+        """The palette is assigned by cluster rank, so the order changes the colours."""
+
         embedding_map = await load_embedding_map(mongo_client, TEST_DATABASE, user_id)
 
-        # The legend reads biggest-topic-first, and the palette is assigned by
-        # cluster RANK, so the order is part of the picture.
         assert [cluster.size for cluster in embedding_map.clusters] == [2, 1]
         assert [cluster.label for cluster in embedding_map.clusters] == [
             "Agent memory",
@@ -785,8 +774,6 @@ class TestLoadEmbeddingMap:
 
 
 class TestLoadQueryMap:
-    """The query view: the matches over a grey cloud, at the run's UMAP coordinates."""
-
     @staticmethod
     async def _clustered(
         user_id: PydanticObjectId, chunk_id: str, source: PydanticObjectId, x: float
@@ -811,7 +798,6 @@ class TestLoadQueryMap:
             mongo_client, TEST_DATABASE, user_id, {"c0", "c2"}
         )
 
-        # Assert: the run's own UMAP points, never recomputed.
         assert [(p.chunk_id, p.x, p.y) for p in query_map.matched] == [
             ("c0", 0.0, 0.0),
             ("c2", 2.0, 1.0),
@@ -823,7 +809,6 @@ class TestLoadQueryMap:
     async def test_uncapped_the_cloud_spans_every_document(
         self, mongo_client, user_id
     ) -> None:
-        # The make command's view: a local file, so no document cap.
         old = await _insert_document(user_id, "old", date="2026-01-01T00:00:00+00:00")
         new = await _insert_document(user_id, "new", date="2026-03-01T00:00:00+00:00")
         await self._clustered(user_id, "old-a", old, 1.0)
@@ -866,17 +851,19 @@ class TestLoadQueryMap:
             mongo_client, TEST_DATABASE, user_id, {"old-a"}, max_docs=1
         )
 
-        # Assert: the cut document's match is drawn; its sibling is not.
         assert [p.chunk_id for p in query_map.matched] == ["old-a"]
         assert [p.chunk_id for p in query_map.reference] == ["new-a"]
 
     async def test_a_match_the_run_never_placed_is_counted_not_drawn(
         self, mongo_client, user_id
     ) -> None:
+        """The three such matches are a chunk ingested after the run, a chunk of an
+        older run and a chunk without a vector.
+        """
+
         source = await _insert_document(user_id, "doc1")
         await self._clustered(user_id, "c1", source, 1.0)
         await _insert_cluster(user_id, 0, run_id="r1", size=1)
-        # Ingested since the run, a stale older run, and a pending child.
         await _insert_child(user_id, "new", source=source)
         await _insert_child(
             user_id, "stale", cluster_id=0, viz=ChunkViz(x=9, y=9, run_id="r0")

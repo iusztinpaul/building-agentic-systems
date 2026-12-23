@@ -18,8 +18,6 @@ ARXIV_HTML_URL = "https://arxiv.org/html/"
 
 
 def parse_update_date(date_value: str | datetime | None) -> datetime:
-    """Parse an arxiv update_date string (YYYY-MM-DD) or datetime into a timezone-aware datetime."""
-
     if isinstance(date_value, datetime):
         if date_value.tzinfo is None:
             return date_value.replace(tzinfo=timezone.utc)
@@ -46,11 +44,6 @@ def parse_authors(authors_str: str | None) -> list[str]:
 
 
 def extract_document(raw_entry: dict, user_id: PydanticObjectId) -> Document | None:
-    """Transform a single raw arxiv dataset entry into a Document.
-
-    Returns None if the entry has no ID.
-    """
-
     arxiv_id = raw_entry.get("id", "")
     if not arxiv_id:
         logger.warning(
@@ -78,17 +71,7 @@ def extract_document(raw_entry: dict, user_id: PydanticObjectId) -> Document | N
 def fetch_dataset_batches(
     max_samples: int, batch_size: int, offset: int | None = None
 ) -> Generator[list[dict], None, None]:
-    """Stream the arxiv dataset from HuggingFace and yield batches of entries.
-
-    Yields lists of up to ``batch_size`` entries, stopping after ``max_samples`` total.
-
-    ``offset`` selects a disjoint window of the stream (#071): when it is a positive
-    int the first ``offset`` rows are discarded via ``IterableDataset.skip(offset)``
-    BEFORE iteration, so the yielded rows cover exactly ``[offset, offset + max_samples)``
-    (``max_samples`` is counted WITHIN the post-skip window). A falsy ``offset``
-    (``None`` or ``0``) applies NO skip — byte-for-byte today's single-run ingest. A
-    negative ``offset`` is rejected (``.skip`` is never called with a negative value).
-    """
+    """Yield the dataset rows ``[offset, offset + max_samples)`` in batches."""
 
     if offset is not None and offset < 0:
         raise ValueError(f"offset must be >= 0, got {offset}")
@@ -134,11 +117,7 @@ def fetch_dataset_batches(
 
 
 async def fetch_paper_content(source_uri: str) -> str:
-    """Fetch the full paper content from the arXiv HTML endpoint.
-
-    Returns the extracted text or an empty string if the paper
-    is not available in HTML format.
-    """
+    """Return the paper text, or ``""`` when its HTML page cannot be read."""
 
     arxiv_id = source_uri.removeprefix(ARXIV_BASE_URL)
     if not arxiv_id:
@@ -174,11 +153,6 @@ async def fetch_paper_content(source_uri: str) -> str:
 
 
 async def load_document(doc: Document) -> Document | None:
-    """Dedup and persist a single arxiv document (scoped to ``doc.user_id``).
-
-    Returns the persisted Document, or None if skipped as duplicate.
-    """
-
     existing = await Document.find_one(
         {"user_id": doc.user_id, "source_uri": doc.source_uri}
     )

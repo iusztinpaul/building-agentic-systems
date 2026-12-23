@@ -1,11 +1,4 @@
-"""Bright Data Web Unlocker HTTP client.
-
-Thin async wrapper around the Bright Data Web Unlocker REST endpoint
-(``POST https://api.brightdata.com/request``). The module is intentionally
-pure: no MongoDB, no Prefect, no ``Document`` — just credential handling,
-URL validation, and the HTTP call. Persistence and orchestration live in
-the data pipeline that builds on top of this client.
-"""
+"""HTTP client for the Bright Data Web Unlocker."""
 
 from __future__ import annotations
 
@@ -26,11 +19,13 @@ class BrightDataConfigurationError(Exception):
 
 
 class BrightDataRequestError(Exception):
-    """Raised when Bright Data returns a non-2xx response."""
+    """Raised when Bright Data cannot be reached, or answers with an error or an
+    unusable response.
+    """
 
 
 def _validate_url(url: str) -> None:
-    """Reject URLs Bright Data would either bill us for or refuse."""
+    """Reject URLs that Bright Data would either bill or refuse."""
 
     if not isinstance(url, str) or not url.strip():
         raise ValueError("URL must start with http:// or https://")
@@ -40,8 +35,6 @@ def _validate_url(url: str) -> None:
 
 
 def _resolve_credentials() -> tuple[str, str]:
-    """Read credentials from settings, raising a clear error if missing."""
-
     api_key = settings.brightdata_api_key.get_secret_value()
     if not api_key:
         raise BrightDataConfigurationError("BRIGHTDATA_API_KEY is not set")
@@ -59,33 +52,13 @@ async def fetch_url(
     data_format: Literal["markdown", "html"] = "markdown",
     timeout_seconds: float = 60.0,
 ) -> str:
-    """Fetch the rendered content of a URL via Bright Data Web Unlocker.
-
-    Posts to ``https://api.brightdata.com/request`` with::
-
-        Authorization: Bearer <BRIGHTDATA_API_KEY>
-        json={"zone": <BRIGHTDATA_UNLOCKER_ZONE>,
-              "url": url,
-              "format": "raw",
-              "data_format": data_format}
-
-    Args:
-        url: Absolute ``http://`` or ``https://`` URL to fetch.
-        data_format: ``"markdown"`` (default, best for LLM input) or ``"html"``.
-        timeout_seconds: Per-request timeout passed to ``httpx``.
-
-    Returns:
-        The response body verbatim — markdown text by default, raw HTML when
-        ``data_format="html"``.
+    """Return the rendered content of ``url`` as markdown or raw HTML.
 
     Raises:
-        BrightDataConfigurationError: If ``BRIGHTDATA_API_KEY`` or
-            ``BRIGHTDATA_UNLOCKER_ZONE`` is empty.
-        ValueError: If ``url`` is empty or does not start with
-            ``http://``/``https://``.
-        BrightDataRequestError: On any non-2xx response (message includes the
-            status code and the response body).
-        httpx.TimeoutException: Propagated as-is on network timeout.
+        BrightDataConfigurationError: If the API key or the unlocker zone is empty.
+        ValueError: If ``url`` is not an ``http://`` or ``https://`` URL.
+        BrightDataRequestError: On any non-2xx response.
+        httpx.TransportError: On a timeout or a network failure.
     """
 
     _validate_url(url)

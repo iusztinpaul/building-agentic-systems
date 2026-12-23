@@ -1,5 +1,6 @@
-"""The Graph renderer: rows to **Graph payload**, payload to a safe page, and
-the file the CLI writes."""
+"""The **Graph renderer**, from rows to **Graph payload** to a safe page and the file
+the CLI writes.
+"""
 
 import copy
 import json

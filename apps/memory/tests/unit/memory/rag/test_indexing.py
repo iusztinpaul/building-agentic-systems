@@ -1,5 +1,3 @@
-"""Unit tests for the search indexes, the embedding backfill and the reset."""
-
 from __future__ import annotations
 
 import copy
@@ -61,8 +59,8 @@ def _index_collection(
 ) -> AsyncMock:
     """A collection double that records every index change in ``events``.
 
-    An unnamed ``list_search_indexes`` answers ``live``; a named one is the
-    readiness poll and answers an entry that is ready at once.
+    ``list_search_indexes`` answers ``live``. With a name it is the readiness poll, and
+    answers an entry that is ready at once.
     """
 
     collection = AsyncMock()

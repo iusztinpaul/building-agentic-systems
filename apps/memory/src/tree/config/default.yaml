@@ -1,52 +1,25 @@
-# Bundled package data of `tree.config`: every install (editable, wheel, the
-# Prefect Managed pip install, the Docker worker) ships it next to app_config.py.
-# Override per-environment by setting APP_CONFIG_PATH to a different YAML file.
-#
-# This file holds ONLY static memory config (models, extraction, query, dream,
-# concurrency, prefect, mcp, observability).
-
-# Memory modes (ADR-006). ONE switch decides how much of the memory half runs:
-#   rag      — clean -> two-level chunk (parent/child) -> embed children ->
-#              load rows; retrieval is parent-document hybrid search
-#              (vector + text, RRF) over child chunks. Node rows only:
-#              no edges, no LLM entity extraction. (The Chapter-5 system.)
-#   graphrag — everything `rag` does PLUS structural edges (part_of, next),
-#              LLM entity extraction over parent chunks, entity resolution,
-#              dedup, `mentions` edges, and graph expansion at retrieval.
-#              (What Chapter 9 adds.)
+# Set APP_CONFIG_PATH to load a different file.
 
 memory:
-  mode: rag
-  # Two-level chunking (ADR-006 §6). Sizes are tiktoken `cl100k_base` TOKENS.
-  #   strategy — the same splitter at both levels:
-  #     recursive     markdown headings -> paragraphs -> sentences -> tokens,
-  #                   greedily merged up to `size`; parents carry a heading_path.
-  #     fixed_tokens  plain sliding token window (the Chapter-5 first version).
-  #   parent — retrieval + LLM-extraction unit, never embedded.
-  #   child  — the embedded search unit; must stay smaller than the parent.
-  # Env overrides work as usual, e.g. TREE_MEMORY__CHUNKING__CHILD__SIZE=128.
-  chunking:
-    strategy: recursive
+  mode: rag # rag | graphrag
+  chunking: # sizes and overlaps in tiktoken cl100k_base tokens
+    strategy: recursive # recursive (headings, paragraphs, sentences) | fixed_tokens (sliding window)
     parent:
       size: 4096
       overlap: 0
-    child:
+    child: # size must be smaller than the parent size
       size: 256
       overlap: 32
-  # Embedding clustering (ADR-007 §1) — the BERTopic-shaped recipe:
-  #   UMAP to `umap.n_components` dims -> HDBSCAN there -> a SEPARATE UMAP to
-  #   2-D (fit on the RAW 1024-d embeddings, same seed) for display. Clusters
-  #   are named `Cluster N` by size — no LLM, so a run costs CPU only.
   clustering:
     umap:
-      n_neighbors: 15 # local neighbourhood size; clamped to n-1 on small corpora
-      min_dist: 0.0 # 0 = tightest clumps (BERTopic default for clustering)
-      metric: cosine # embeddings are cosine-normalised
-      n_components: 5 # the intermediate space HDBSCAN clusters in (display is always 2D)
-      random_state: 42 # one seed for both UMAP fits
+      n_neighbors: 15
+      min_dist: 0.0 # 0 to 1
+      metric: cosine # cosine | euclidean
+      n_components: 5
+      random_state: 42
     hdbscan:
-      min_cluster_size: 15
-      min_samples: null # null = min_cluster_size (sklearn default)
+      min_cluster_size: 15 # lower it for a small corpus
+      min_samples: null # null = min_cluster_size
 
 models:
   # Serve the LLM yourself instead; deploy it first:
@@ -54,12 +27,7 @@ models:
   # llm: {provider: modal, model: LiquidAI/LFM2.5-350M}
   # Or route it through OpenRouter (needs OPENROUTER_API_KEY):
   # llm: {provider: openrouter, model: google/gemini-helium}
-  # The same embedding models on every provider that serves them, so you can
-  # compare them; keep dimensions at 1024 to match the vector index:
-  #   voyage-4:             voyage -> voyage-4, openrouter -> mongodb/voyage-4
-  #   voyage-4-nano:        modal -> voyageai/voyage-4-nano
-  #   Qwen3-Embedding-0.6B: modal -> Qwen/Qwen3-Embedding-0.6B
-  #   Qwen3-Embedding-8B:   modal -> Qwen/Qwen3-Embedding-8B, openrouter -> qwen/qwen3-embedding-8b
+  # Alternatives to `search_embedding`. Keep dimensions at 1024 to match the vector index:
   # search_embedding: {provider: voyage, model: voyage-4, dimensions: 1024}
   # search_embedding: {provider: openrouter, model: mongodb/voyage-4, dimensions: 1024}
   # search_embedding: {provider: modal, model: voyageai/voyage-4-nano, dimensions: 1024}
@@ -69,38 +37,30 @@ models:
   llm:
     provider: gemini
     model: gemini-helium
-  # Transient embedding used only by resolution's semantic stage
-  # (computed on the entity NAME, dropped afterward, never persisted).
   resolution_embedding:
     provider: voyage
     model: voyage-4
     dimensions: 1024
-  # Persisted embedding used for dedup + search/query. Its output is the
-  # node `embedding` field and the live mongot `vector_index`
   search_embedding:
     provider: voyage
     model: voyage-4
     dimensions: 1024
-  embedding_batch:
-    max_inputs: 1000
-    # Tokens per embed request. 10K fits the no-credit-card key's 10K
-    # tokens/minute window; voyage-4's hard per-request cap is 320K.
+  embedding_batch: # per embed request
+    max_inputs: 1000 # Voyage allows at most 1,000
+    # Voyage allows at most 320,000, but 10,000 per minute without a payment method.
     max_total_tokens: 10000
-    max_input_tokens: 32000
+    max_input_tokens: 32000 # Voyage allows at most 32,000
 
 extraction:
-  # Across runs: worker runs per user (min(num_shards, pending docs)).
-  # Read by the process that RUNS the flow, so a change needs a `make memory-serve-workflows` restart (local) or a push
-  # (Prefect Managed). Every shard still waits on the embedding-requests limit.
-  num_shards: 4
-  # Within ONE worker run (a shard, or the online pipeline's single doc):
-  llm_concurrency: 5 # parallel LLM calls over one document's parent chunks
-  doc_concurrency: 1 # documents chunked in parallel
-  dedup_concurrency: 8 # entities deduped in parallel
+  num_shards: 4 # worker runs per user
+  # Within one worker run:
+  llm_concurrency: 5 # parallel LLM calls per document
+  doc_concurrency: 1 # documents in parallel
+  dedup_concurrency: 8 # entities in parallel
   resolution:
     fuzzy_threshold: 0.85
     semantic_threshold: 0.80
-    type_strict: true
+    type_strict: true # must equal dedup.match_same_type_only
     max_candidates_per_type: 1000
     embedding_cache_max_size: 10000
   dedup:
@@ -111,190 +71,92 @@ extraction:
     fuzzy_threshold: 0.90
     max_candidates: 10
     match_same_type_only: true
-    merge_strategy: keep_primary
+    merge_strategy: keep_primary # keep_primary | merge_properties | keep_aliases
     supersession_candidate_cap: 8
 
 query:
   top_k: 10
   max_hops: 1
   rrf_k: 60
-  # Bar the VECTOR leg of the hybrid search must clear BEFORE fusion (the text
-  # leg is gated by text_min_match_ratio below). Atlas normalises cosine to
-  # (1 + cos) / 2, so this is an absolute similarity (the RRF score is not).
-  # PROVISIONAL and owned by Chapter 8's evals. Override with
-  # TREE_QUERY__MIN_VECTOR_SCORE=...
-  # re-pinned on voyage-4, 2026-09: voyage-4 scores lower than
-  # voyage-3.5 did, so 0.75 (on voyage-3.5) kept NOTHING for an
-  # on-topic query. Live, corpus 4 ADRs in tree_e2e_141: nonsense
-  # "zxqv plorb wumbus" top=0.649, on-topic "how does the coordinator shard
-  # documents?" top=0.735 — 0.70 is the 0.05 step that answers nothing_found
-  # for the first (0 kept) and found for the second (7 of 10 kept).
-  min_vector_score: 0.70
-  # Minimum match ratio of the TEXT leg (ADR-015): a row is a text candidate
-  # iff it contains K of the query's M distinct content terms (stop words
-  # dropped), K = max(1, ceil(ratio x M)) — e.g. "ReAct agent tool calling",
-  # M = 4 → K = 2 at 0.5. 0.0 = any one term. No score bar on that leg. Every
-  # text leg logs `text leg: N candidate(s), M query term(s),
-  # min_should_match=K`. PROVISIONAL and owned by Chapter 8's evals. Override
-  # with TREE_QUERY__TEXT_MIN_MATCH_RATIO=...
-  # pinned live, 2026-10-09: local corpus 14 documents / 372
-  # child chunks, 4 off-topic vs 6 on-topic queries, N = text candidates.
-  # Decisive rows: "dark photon vector-like fermions" (M = 5) keeps 6 at 0.4
-  # (K = 2, every one on "vector" + "like") and 0 at 0.5 (K = 3); "recipe for
-  # sourdough bread" (M = 3) 1 at 0.3 ("recipe"), 0 from 0.4; "MongoDB Atlas
-  # Vector Search scalar binary quantization int8" (M = 8) 1 at 0.3, 0 from
-  # 0.4. On-topic never drops to 0 at any step (fewest at 0.5: "pydantic" 19).
-  # 0.5 is the lowest 0.1 step with every off-topic N = 0 and every on-topic
-  # N >= 1 (the separating window is 0.5-1.0). Re-pin with the same 10-query
-  # protocol after the corpus grows.
+  min_vector_score: 0.70 # 0 to 1, where Atlas maps cosine to (1 + cos) / 2
+  # Share of the query's terms, without stop words, that a text match must contain.
+  # 0 = any one term, 1 = all of them.
   text_min_match_ratio: 0.5
-  # Bound on embedding the QUERY (the vector leg's first step). Past it, or on
-  # any embed error, the vector leg is unavailable and the query runs text_only
-  # (ADR-008 §3) instead of waiting out the ingestion client's 240 s 429 backoff
-  # past Horizon's 170 s request cut. PROVISIONAL and owned by Chapter 8's
-  # evals. Override with TREE_QUERY__EMBEDDING_TIMEOUT_SECONDS=...
   embedding_timeout_seconds: 10
-  # The no-query cap on EVERY whole-memory view, most-recent first
-  # (`properties.date`, else `created_at`) — Full graph / rag Memory structure
-  # (documents embedded) and the Embedding map (documents whose chunks are
-  # plotted). 500 → 250 on 2026-10-03: Horizon's resource read failed
-  # (JSON-RPC -32603) on the 17k-chunk / 11 MB map while 0.06–0.7 MB structure
-  # views downloaded fine; the per-view Documents slider still shows
-  # `full_graph_shown_docs`.
+  # Most recent documents in a whole-memory view, from the MCP tools and from the make command:
   full_graph_max_docs: 250
-  # The same cap for the make commands (`visualize-structure`,
-  # `visualize-embeddings`): a local HTML file, so Horizon's limit does not
-  # apply; 1000 keeps the browser responsive (10k documents = 35k nodes).
   cli_max_docs: 1000
-  full_graph_shown_docs: 100
+  full_graph_shown_docs: 100 # documents visible when the view opens
 
 dream:
   enabled: true
-  cron: "0 4 * * *"
-  dry_run: true
-  # Cap on candidate pairs examined per run. Once hit, the sweep stops
-  # driving and records cap_hit=True in its stats.
-  max_pairs: 10000
-  # Gate for the LLM contradiction/supersession sweep (#052). Off by
-  # default: prefs/facts get the normal semantic + fuzzy dedup with ZERO
-  # LLM calls. Flip to true to run the Gemini contradiction judge over the
-  # incremental delta (cost: bounded LLM calls per partition).
-  enable_supersession_judge: false
+  cron: "0 4 * * *" # UTC
+  dry_run: true # true reports the duplicates and writes nothing
+  max_pairs: 10000 # candidate pairs per run
+  enable_supersession_judge: false # true adds LLM calls that look for contradictions
 
-# Pipeline-parallelism + embedding rate-limiting
 concurrency:
-  # Embedding requests/minute across every run, whatever the provider (Voyage,
-  # Modal, OpenRouter). Drives the server-side `embedding-requests` Prefect
-  # global concurrency limit (limit = embedding_rpm, slot-decay-per-second =
-  # embedding_rpm / 60), which `make memory-deploy-prefect-setup-up`
-  # creates/updates — re-run it after changing this, no code change needed.
-  # 2000 matches Voyage Tier 1 (https://docs.voyageai.com/docs/rate-limits).
-  # Free-tier mode: a Voyage key without a payment method is capped at
-  # 3 RPM / 10K TPM, so swap in the commented value (the TPM side is held by
-  # models.embedding_batch.max_total_tokens):
+  # Embedding requests per minute across every run and provider. 2000 is Voyage Tier 1
+  # (https://docs.voyageai.com/docs/rate-limits). Run `make memory-deploy-prefect-setup-up` after a change.
+  # For a Voyage key without a payment method:
   # embedding_rpm: 3
-  #
-  # Fail-open: an unreachable limiter warns and the call proceeds (task 178);
-  # each client's own 429 backoff remains the quota guard.
   embedding_rpm: 2000
-  # Prefect runner global concurrency limit
-  runner_global_limit: 6
-  # Wall-clock bound (s) on one `embedding-requests` slot acquire (task 178). A
-  # limiter that accepts but never replies fails open after this instead of
-  # Prefect's ~6-8 min retry budget. It also caps a LEGITIMATE throttling wait,
-  # so keep it above runner_global_limit x one slot's decay (60 / embedding_rpm):
-  # 6 x 0.03 s at 2000 RPM, 6 x 20 s = 120 s at the free-tier 3 RPM.
+  runner_global_limit: 6 # concurrent flow runs
+  # Keep it above runner_global_limit x 60 / embedding_rpm, the longest normal wait.
   embedding_slot_acquire_timeout_seconds: 120
 
-# Data-pipeline batching, shared by every platform's ETL.
 data:
-  # Items per ETL batch: the unit of memory, retry and Prefect task run.
-  batch_size: 500
-  # Max in-flight requests inside one batch (gather_isolated's cap).
-  concurrency: 50
+  batch_size: 500 # items per batch
+  concurrency: 50 # parallel requests per batch
 
 prefect:
-  # Nightly offline-pipeline schedule (UTC): ingests sources/listen.yaml for every
-  # active user, then extracts, indexes and clusters it.
-  offline_cron: "0 3 * * *"
-  # false registers the schedule PAUSED. Every deploy re-sends the schedule, so a
-  # pause in the Prefect UI only lasts until the next push to main; this flag is
-  # the durable one. Flip to true (then deploy) to resume the nightly run.
-  offline_cron_active: false
+  offline_cron: "0 3 * * *" # UTC
+  offline_cron_active: false # false registers the schedule paused
 
 mcp:
   max_retries: 1
   max_results: 10
-  # How long a rendered graph download (`graphs://…html.gz`) stays readable.
-  # Mongo's TTL monitor runs about every 60 s, so a file can outlive this by a
-  # minute. Override: TREE_MCP__GRAPH_FILE_TTL_SECONDS=… — a change is applied
-  # at the next boot by `collMod`, no index drop.
-  graph_file_ttl_seconds: 300
+  graph_file_ttl_seconds: 300 # MongoDB can delete a file up to a minute later
 
-# YouTube ETL: the bounded wait for ONE Bright Data transcript collection
-# (ADR-004). Credential presence is the backend switch — there is no `enabled`
-# flag and no new env var.
 youtube:
-  # Measured: ~173s to collect a single video; 600 matches the Bright Data CLI
-  # default. Hitting it falls the whole batch back to Gemini, it is not a failure.
   brightdata_timeout_seconds: 600
   brightdata_poll_interval_seconds: 10
 
 modal:
-  autoinference_utils_version: "0.2.6" # App scripts only
-  engines: # App scripts only; per ENGINE, not per model
+  autoinference_utils_version: "0.2.6"
+  engines:
     vllm:
-      version: "0.26.0" # a PyPI version (`vllm==0.26.0`); Modal's own embedding recipe pin (serve.py, 2026-09-20)
+      version: "0.26.0" # a PyPI version
     sglang:
-      version: "v0.5.18"
+      version: "v0.5.18" # a Docker tag of lmsysorg/sglang
   warmup_deadline_s: 600
   request_timeout_s: 300
   embedding_models:
-    # In Modal's endpoint catalog (2026-09-20) -> auto-routes to a Dedicated
-    # endpoint; the App fields below keep their defaults.
+    # Modal offers the Qwen models as Dedicated endpoints, so they need no App fields such as `gpu`.
     - repo_id: Qwen/Qwen3-Embedding-0.6B
-      revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 # HF sha of `main`, 2026-09-19
+      revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
       native_dimensions: 1024
-      # The card says MRL 32-1024; empty because the 1024-d vector_index needs
-      # nothing smaller. The client truncates client-side (ADR-009 §3) — list a
-      # size only when a config asks for it.
       matryoshka_dimensions: []
-      # Byte-exact from the model card's helper:
-      #   f'Instruct: {task_description}\nQuery:{query}'  (no space after Query:)
-      # MUST stay double-quoted: single quotes would make \n a literal backslash-n.
-      query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
-      document_prompt: "" # Qwen3 instructs the query side only
-    - repo_id: Qwen/Qwen3-Embedding-8B
-      revision: 1d8ad4ca9b3dd8059ad90a75d4983776a23d44af # HF sha of `main`, 2026-12-19
-      native_dimensions: 4096
-      matryoshka_dimensions: [1024] # the client truncates to the 1024-d vector_index
+      # Copy the prompt from the model card byte for byte. Keep the double quotes, or \n is not a newline.
       query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
       document_prompt: ""
-    # NOT in Modal's catalog, and its Hub card names no base model -> vLLM App,
-    # which is also the only way to get the architecture override + MEAN
-    # pooling a managed recipe cannot express.
+    - repo_id: Qwen/Qwen3-Embedding-8B
+      revision: 1d8ad4ca9b3dd8059ad90a75d4983776a23d44af
+      native_dimensions: 4096
+      matryoshka_dimensions: [1024]
+      query_prompt: "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+      document_prompt: ""
     - repo_id: voyageai/voyage-4-nano
-      revision: 67fabc9bef010dabc5f6024aa1b1b6b93410426f # HF sha of `main`, 2026-09-19
-      gpu: A10 # Modal's GPU string (docs/guide/gpu, 2026-09-19); there is no "A10G"
+      revision: 67fabc9bef010dabc5f6024aa1b1b6b93410426f
+      gpu: A10 # Modal has no "A10G"
       cpu: 4
       memory_mb: 16384
-      # config.json `num_labels: 2048`, NOT `hidden_size: 1024`: the custom
-      # modeling_qwen3_bidirectional.py AutoModel applies a learned
-      # nn.Linear(1024, 2048) head to last_hidden_state (safetensors
-      # `linear.weight` is [2048, 1024]), and vLLM's own
-      # VoyageQwen3BidirectionalEmbedModel returns it untruncated. The head is
-      # NOT a sentence-transformers Dense module, so modules.json never shows
-      # it — 1_Pooling/config.json's `word_embedding_dimension: 2048` does.
-      # 1024 is a Matryoshka TRUNCATION of this, which is exactly what
-      # models.search_embedding.dimensions: 1024 asks the server for.
+      # The model ends in a linear layer of 2048, so ignore `hidden_size: 1024` in its config.json.
       native_dimensions: 2048
       matryoshka_dimensions: [256, 512, 1024, 2048]
       max_model_len: 32768
       query_prompt: "Represent the query for retrieving supporting documents: "
       document_prompt: "Represent the document for retrieval: "
-      # Model-specific extras for the APP scripts only. `--max-num-seqs` is
-      # accepted here too (Modal's own 8B embedding recipe sets it to 32 to
-      # bound the KV cache); no seed needs it — vLLM's default holds.
       extra_server_args:
         "--convert": embed
         "--pooler-config": '{"pooling_type":"MEAN"}'
@@ -303,39 +165,23 @@ modal:
         "--enforce-eager": ""
         "--trust-remote-code": ""
   llm_models:
-    # In Modal's endpoint catalog (2026-09-20) -> auto-routes to a Dedicated
-    # endpoint; the App fields keep their defaults. Chosen over the equally
-    # listed google/gemma-3-1b-it, which is `gated: manual` on the Hub
-    # (HF API, 2026-09-20) while this one is ungated Apache-2.0.
     - repo_id: Qwen/Qwen3.5-0.8B
-      revision: 2fc06364715b967f1860aea9cf38778875588b17 # HF sha of `main`, 2026-09-20
-      # The two CLIENT-side request knobs (ADR-009 §10): sent by ModalLLM and
-      # by the chat smoke test from one helper, identical on both Serving
-      # paths, and changing either needs no redeploy.
+      revision: 2fc06364715b967f1860aea9cf38778875588b17
       max_tokens: 4096
       chat_template_kwargs:
-        # a THINKING model: with thinking on it spent 256 tokens reasoning and answered nothing
-        enable_thinking: false
-    # NOT in Modal's catalog (arch Lfm2ForCausalLM; its base
-    # LiquidAI/LFM2.5-350M-Base is not either) -> SGLang App.
+        enable_thinking: false # with thinking on, the model can use all its tokens before it answers
     - repo_id: LiquidAI/LFM2.5-350M
-      revision: 9e6c6ccf47cd318696e137d381a7ded8fe4df09f # HF sha of `main`, 2026-09-20
+      revision: 9e6c6ccf47cd318696e137d381a7ded8fe4df09f
       gpu: A10
       n_gpus: 1
       cpu: 4
       memory_mb: 16384
-      max_model_len: 32768 # the card's context is 128000; 32K keeps the KV cache small on one A10
-      max_tokens: 4096 # bounds a runaway constrained-JSON generation on a 32K context
+      max_model_len: 32768 # the model allows 128000, but a smaller KV cache suits one A10
+      max_tokens: 4096 # stops a runaway JSON generation
 
 observability:
   enabled: true
-  # Per-model USD price per 1,000,000 tokens. Used to compute the manual
-  # total_cost on Voyage embedding spans (Opik does not natively cost Voyage).
-  # Verified against https://docs.voyageai.com/docs/pricing (September 2026).
-  # A model absent from this map yields total_cost=0 (usage still recorded).
-  # The 4 series is the current text family; the voyage-3.x rows are LEGACY but
-  # still served, so a `TREE_MODELS__SEARCH_EMBEDDING__MODEL=voyage-3.5`
-  # override still costs instead of silently reporting $0.
+  # USD per 1,000,000 tokens (https://docs.voyageai.com/docs/pricing). A model that is not listed costs 0.
   embedding_price_per_1m_tokens:
     voyage-4-large: 0.12
     voyage-4: 0.06

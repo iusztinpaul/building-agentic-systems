@@ -1,7 +1,6 @@
 ENV_TARGET := $(strip $(shell cat .env.target 2>/dev/null))
 ifeq ($(ENV_TARGET),prod)
 ENV_FILE := .env.prod
-# Prod talks to Prefect Cloud — no `local`-profile services (prefect-server).
 COMPOSE_PROFILES :=
 else
 ENV_FILE := .env
@@ -19,8 +18,6 @@ endif
 export
 
 .PHONY: help docker-secret-perms env-prod env-local env-status generate-secret-key tests format-check lint-check typecheck pre-commit check-setup local-start local-start-infra local-stop local-restart
-
-# --- Utilities ---
 
 help: # Display this help message with a list of available commands.
 	@grep -E '^[a-zA-Z0-9 _%-]+:.*#'  Makefile | sort | while read -r l; do printf "\033[1;32m%s\033[00m:%s\n" "$$(echo $$l | cut -f 1 -d':')" "$$(echo $$l | cut -f 2- -d'#')"; done
@@ -47,15 +44,11 @@ generate-secret-key: # Generate a random URL-safe secret (32 bytes) for a .env v
 generate-password: # Generate a random URL-safe secret (e.g. MONGO_INITDB_ROOT_PASSWORD).
 	@python3 -c "import secrets; print(secrets.token_urlsafe(16))"
 
-# --- Delegation to per-app Makefiles ---
-
 memory-%: # Run <target> inside apps/memory. Example: make memory-tests, make memory-serve-mcp.
 	$(MAKE) -C apps/memory $*
 
 harness-%: # Run <target> inside apps/harness. Example: make harness-tests, make harness-run PROMPT="hi".
 	$(MAKE) -C apps/harness $*
-
-# --- Shared infrastructure (MongoDB + mongot) ---
 
 docker-secret-perms: # Make the mongot password file owner-only, as mongot requires, and the MongoDB keyfile readable by the container, which makes its own owner-only copy.
 	chmod 644 docker/mongodb/keyfile
@@ -72,8 +65,6 @@ local-stop: # Stop shared infra.
 
 local-restart: docker-secret-perms # Restart shared infra.
 	docker compose --env-file $(ENV_FILE) down && docker compose --env-file $(ENV_FILE) up -d
-
-# --- Convenience aggregates ---
 
 tests: # Run all tests across all apps (unit only).
 	$(MAKE) memory-tests

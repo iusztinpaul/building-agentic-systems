@@ -1,5 +1,3 @@
-"""Unit tests for ``assert_settings_match_live_vector_index``."""
-
 from __future__ import annotations
 
 from typing import Any

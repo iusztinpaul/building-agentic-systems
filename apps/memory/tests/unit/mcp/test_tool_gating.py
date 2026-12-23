@@ -1,7 +1,5 @@
-"""The registered MCP tool set IS the **Memory mode**.
-
-``tree.mcp.server`` reads the mode ONCE at import and registers tools as a side
-effect, so each mode boots in its own fresh interpreter (cached).
+"""The tool set of each **Memory mode**, probed in a fresh interpreter because
+``tree.mcp.server`` registers its tools at import.
 """
 
 import json

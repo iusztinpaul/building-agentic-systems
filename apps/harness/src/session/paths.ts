@@ -3,17 +3,13 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Layout:
-//   ~/.tree/projects/<cwd-hash>/<session-id>.jsonl                parent session
-//   ~/.tree/projects/<cwd-hash>/<parent-id>/<subagent-id>.jsonl   sub-agent session
-//
-// cwd-hash keeps sessions scoped to the project they were recorded in without
-// exposing the real path in file names; the `meta` entry in each jsonl carries
-// the actual cwd for reconstruction.
-
 export const treeDir = (): string => join(homedir(), ".tree");
 export const projectsDir = (): string => join(treeDir(), "projects");
 
+/**
+ * Group sessions by project without the real path in a file name. The `meta` line of each
+ * session holds the path.
+ */
 export function cwdHash(cwd: string): string {
   return createHash("sha256").update(cwd).digest("hex").slice(0, 12);
 }

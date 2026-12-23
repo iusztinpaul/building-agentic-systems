@@ -82,7 +82,6 @@ class World:
         return steps
 
     def take(self, step: Step) -> None:
-        """Perform one step."""
         index = step.client
         call = self._pending[index]
         client = self.scenario.clients[index]

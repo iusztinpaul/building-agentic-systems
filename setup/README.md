@@ -1,10 +1,10 @@
 # Base setup
 
-Get the code running on your laptop, with no API keys and no GPU. This is the base every chapter builds on, not the whole system. Each chapter adds its own API keys, pipelines, and deployments.
+Get the code running on your laptop, with no API keys and no GPU. Every chapter builds on this base and adds its own API keys, pipelines, and deployments.
 
 ## Before you start
 
-You need `git`, `make`, `uv`, and Docker. If you are missing any of them, or are not sure, go through [Installing the tools](01_installing_the_tools.md) first.
+You need `git`, `make`, `uv`, and Docker. If you are missing any of them or are not sure, go through [Installing the tools](01_installing_the_tools.md) first.
 
 Keep about 10 GB of disk space free, and make sure Docker is running.
 
@@ -18,7 +18,7 @@ Open a terminal and run these commands one at a time.
 git clone https://github.com/iusztinpaul/building-agentic-systems.git
 ```
 
-Enter its folder. Run all the commands, from all the guides, from here:
+Enter its folder. Run the commands of every guide from here:
 
 ```bash
 cd building-agentic-systems
@@ -26,7 +26,7 @@ cd building-agentic-systems
 
 ### 2. Create your configuration file
 
-The defaults work as they are, so there is nothing to fill in yet. If you already have a `.env`, this keeps it:
+The defaults work, so there is nothing to fill in yet. If you already have a `.env`, this command keeps it:
 
 ```bash
 cp -n .env.example .env
@@ -50,7 +50,7 @@ Expected output, at the end, in any order:
 ✔ Container tree-mongodb-init   Exited
 ```
 
-`tree-mongodb-init` is meant to exit, as it only prepares the database for search.
+`tree-mongodb-init` is meant to exit.
 
 ### 4. Create your user
 
@@ -106,8 +106,4 @@ make local-stop
 
 - [The local stack](02_the_local_stack.md): what runs in Docker, and how to apply your changes to it
 - [Optional tools](03_optional_tools.md): browse the database, run the harness, or load `.env` into your terminal
-- [Troubleshooting](04_troubleshooting.md): fixes for the common problems, and how to [get the latest code](04_troubleshooting.md#getting-the-latest-code)
-
-## Questions?
-
-Ask in [GitHub Discussions](https://github.com/iusztinpaul/building-agentic-systems/discussions).
+- [Troubleshooting](04_troubleshooting.md): fix the common problems, [get the latest code](04_troubleshooting.md#getting-the-latest-code), or [ask for help](04_troubleshooting.md#still-stuck)

@@ -1,7 +1,5 @@
-"""Every MCP tool of both modes runs as the **Request user** its call resolves.
-
-The id the seam resolves is the id the business call receives, and a seam that
-raises answers the **Tool error envelope** before anything runs.
+"""Every MCP tool of both modes runs as the **Request user** its call resolves, or
+answers the **Tool error envelope** before anything runs.
 """
 
 import json
@@ -46,12 +44,11 @@ _REVIEW_PAIR = {"source_node_id": "a", "target_node_id": "b", "reviewed_by": "pa
 
 @dataclass(frozen=True)
 class ToolCase:
-    """One tool, the arguments that pass its input guards, and its user sink.
+    """One tool and the business call that must receive the resolved user id.
 
-    ``target`` is the business-logic call the resolved id must reach;
-    ``user_arg`` is where that call carries it — a keyword name or a
-    positional index. ``None`` for ``scrape_web``, which reads nothing per
-    user but resolves anyway ("every tool").
+    ``kwargs`` pass the tool's input guards. ``user_arg`` is the keyword name or the
+    positional index of the id in the call to ``target``. It is ``None`` for
+    ``scrape_web``, which resolves the user but reads nothing per user.
     """
 
     tool: Any

@@ -5,15 +5,15 @@ The base setup needs four tools:
 | Tool | What it's for |
 | --- | --- |
 | [git](https://git-scm.com/) | Downloads the code |
-| [GNU Make](https://www.gnu.org/software/make/) | Runs every command from the guides, as in `make local-start` |
-| [uv](https://docs.astral.sh/uv/) | Installs Python 3.14 and the Python packages. You don't have to install Python yourself |
+| [GNU Make](https://www.gnu.org/software/make/) | Runs the commands from the guides, such as `make local-start` |
+| [uv](https://docs.astral.sh/uv/) | Installs Python 3.14 and the Python packages, so you don't install Python yourself |
 | [Docker](https://www.docker.com/) | Runs the database and the pipelines |
 
 Follow the section of your operating system, then [check the tools](#check-the-tools).
 
 ## macOS
 
-Install `git` and `make`, which come with Apple's command line tools. If they are already installed, it says so:
+Install `git` and `make`, which come with Apple's command line tools. If you already have them, the command says so:
 
 ```bash
 xcode-select --install
@@ -55,7 +55,7 @@ sudo usermod -aG docker $USER
 
 ## Windows
 
-The commands need a Linux terminal, which Windows provides through WSL2. [Tell us](https://github.com/iusztinpaul/building-agentic-systems/discussions) if something doesn't work.
+The guides need a Linux terminal, which Windows provides through WSL2. [Tell us](https://github.com/iusztinpaul/building-agentic-systems/discussions) if something doesn't work.
 
 1. Open PowerShell as an administrator, install WSL2 with Ubuntu, and restart your computer:
 

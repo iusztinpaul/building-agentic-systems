@@ -1,19 +1,7 @@
-"""
-Realtime (online) ingestion orchestration — the one cross-pipeline flow.
+"""Realtime ingestion of one source, from fetching to indexing.
 
-Sits at the top level (like :mod:`tree.orchestrator`) because it spans BOTH
-pipelines: the data step (``tree.data.online_pipeline.online_ingest``) and the
-memory step (``memory_extract_etl_worker``). Neither pipeline package may
-import the other; this module imports both.
-
-Async-first: callers (MCP ingest tools + the CLI) funnel through
-:func:`dispatch_online_pipeline`, which validates at the edge and answers an
-:class:`IngestReceipt` — the Document's natural key plus a submit-time duplicate
-verdict. A new source fires the ``online-pipeline`` core deployment
-fire-and-forget: ONE flow run on a Prefect worker ingests it into ``documents``,
-runs the extraction worker inline AND runs the trailing indexing inline. Dispatch
-REQUIRES a reachable Prefect API with that deployment registered; there is no
-in-process fallback, so submission failures propagate to the caller.
+This module sits at the top level because it imports both the data and the
+memory package, and neither may import the other.
 """
 
 import logging
@@ -54,11 +42,9 @@ logger = logging.getLogger(__name__)
 
 _ONLINE_METADATA = pipeline_metadata("data")
 
-# Spans/deployment tags for the end-to-end run: it IS both pipelines, online.
 TAGS_ONLINE_PIPELINE = [TAG_DATA_PIPELINE, TAG_MEMORY_PIPELINE, TAG_ONLINE]
 _ONLINE_SOURCE_ADAPTER: TypeAdapter[OnlineSource] = TypeAdapter(OnlineSource)
 
-# Prefect caps flow-run parameter payloads (~512KB server-side)
 MAX_SOURCE_PAYLOAD_BYTES = 400_000
 
 
@@ -69,37 +55,19 @@ async def online_pipeline(
     run_extraction: bool = True,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> str | None:
-    """The realtime ingest FLOW: data step + extraction, ONE run end-to-end.
+    """Ingest one source, then extract and index it, in one flow run.
 
-    The online counterpart of :func:`tree.offline.offline_pipeline`, collapsed for a
-    single source. Callers never invoke it directly — they go through
-    :func:`dispatch_online_pipeline`, which fires it as a deployment run.
+    Extraction runs the worker flow inline instead of the coordinator. The
+    coordinator waits for child runs, so concurrent ingests could fill the
+    ``serve(limit)`` pool with waiting parents and starve their children. The
+    inline flows do not inherit the deployment tags, so they are tagged here.
 
-    ``run_extraction`` (default true) runs the memory step INSIDE this run:
-    the extraction WORKER as an inline subflow — deliberately the worker, not
-    the coordinator. The worker is pure work (no ``run_deployment``, no
-    waiting on child runs), so N concurrent online ingests can never become N
-    waiting parents starving their own children out of the ``serve(limit)``
-    pool. A single document needs no shard fan-out, which is all the
-    coordinator would add. ``memory_indexing`` then runs ONCE as an inline
-    subflow (:func:`_run_indexing`), mirroring the coordinator's
-    index-once-after-extraction contract — since ``free-tier-deployments``
-    indexing is a flow, not a deployment.
+    A failed extraction fails the run. Retry it with
+    ``make memory-run-memory-pipeline MODE=online SOURCE_URIS=<uri>``. A second
+    ingest would find a duplicate and skip the extraction.
 
-    ``source`` arrives JSON-serialized (a ``dict``) when dispatched via a
-    deployment; already-typed :data:`OnlineSource` objects pass through
-    unchanged — the same coercion contract as ``offline_pipeline._coerce_sources``.
-
-    Observability: configures Opik at entry (worker-subprocess-safe) and owns one
-    span; ``opik_trace_headers`` forwarded by the dispatcher nests it under the
-    caller's trace across the process hop (same pattern as ``data_etl_worker``).
-
-    Returns the ingested document id (a caller polling the run to completion can
-    recover it from the flow-run result), or ``None`` for a duplicate. A
-    failed extraction fails THIS run (visible, retryable via
-    ``make memory-run-memory-pipeline MODE=online DOC_IDS=<id>`` or
-    ``SOURCE_URIS=<uri>`` — the key the **Ingest receipt** carries; a
-    plain re-run would dedupe on the data step and skip the memory step).
+    ``source`` is a ``dict`` when the run comes from a deployment. Returns the id
+    of the new document, or ``None`` for a duplicate.
     """
 
     configure_opik()
@@ -126,8 +94,6 @@ async def online_pipeline(
                 )
                 return None
             if run_extraction:
-                # Inline subflow: tagged at the call site, since it inherits
-                # neither this run's deployment tags nor the worker deployment's.
                 with tags(TAG_MEMORY_PIPELINE, TAG_ONLINE):
                     summary = await memory_extract_etl_worker(
                         user_id=user_id, document_ids=[str(document.id)]
@@ -141,31 +107,21 @@ async def online_pipeline(
                 await _run_indexing(user_id)
             return str(document.id)
     finally:
-        # Fail-open telemetry flush — the worker subprocess exits after the run.
         flush_opik()
 
 
 async def _run_indexing(user_id: PydanticObjectId) -> None:
-    """Run the trailing ``memory_indexing`` flow ONCE, inline, fail-open.
+    """Index the user's memory without failing the ingest.
 
-    Indexing stopped being a deployment with ``free-tier-deployments``, so this
-    is an inline subflow of the current ``online-pipeline`` run instead of a
-    submitted flow run. Opik nesting is preserved WITHOUT passing headers: the
-    subflow runs in THIS process, inside this flow's span, so its span nests via
-    the in-process context — the same reason the inline
-    ``memory_extract_etl_worker`` call above forwards none. (The deleted
-    deployment call passed no headers either.)
-
-    Fail-open, unchanged: a failure is WARNING-logged and NEVER fails the ingest —
-    the document and its graph content are already durable, and any later
-    indexing run (it is a global backfill over unembedded nodes) covers the gap.
+    The document and its rows are already stored, and the next indexing run embeds
+    whatever this one missed.
     """
 
     try:
         with tags(*TAGS_INDEXING):
             await memory_indexing(user_id=user_id)
         logger.info("Indexed inline for user %s", user_id)
-    except Exception as exc:  # noqa: BLE001 — indexing gap, not an ingest failure.
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Inline memory_indexing failed (%s: %s); nodes stay "
             "unembedded until the next indexing run",
@@ -175,16 +131,11 @@ async def _run_indexing(user_id: PydanticObjectId) -> None:
 
 
 def validate_online_source(source: OnlineSource) -> None:
-    """Cheap edge validation run BEFORE submitting a deployment run — no I/O.
+    """Check the URL and the payload size before a run is submitted.
 
-    Deployment dispatch is fire-and-forget, so anything not validated here
-    surfaces only as a remote flow-run failure. Checks what a caller can get
-    wrong synchronously: URL shape (:func:`validate_url`) and the flow-run
-    parameter payload cap.
-
-    Raises:
-        ValueError: invalid URL, or payload over :data:`MAX_SOURCE_PAYLOAD_BYTES`
-            (the caller should split or summarize the content and retry).
+    Dispatch is fire-and-forget, so any later error shows only in the flow run.
+    Prefect caps the parameters of a flow run at about 512 KB, and
+    :data:`MAX_SOURCE_PAYLOAD_BYTES` stays below that.
     """
 
     if isinstance(source, UrlSource):
@@ -199,13 +150,10 @@ def validate_online_source(source: OnlineSource) -> None:
 
 
 class IngestReceipt(BaseModel):
-    """What an ingest submit answers: the Document's natural key + the verdict.
+    """The **Ingest receipt** of a submitted source.
 
-    The **Ingest receipt** of ADR-008 §1, returned by
-    :func:`dispatch_online_pipeline` and serialized by the three MCP ingest
-    tools. ``Document._id`` stays a random ObjectId, so identity is
-    ``(user_id, source_uri)`` — the same key every leaf dedupes on and the
-    operator retries with (``SOURCE_URIS=<uri>``).
+    ``Document._id`` is random, so a caller identifies a document by
+    ``(user_id, source_uri)``.
     """
 
     source_uri: str = Field(
@@ -243,14 +191,10 @@ class IngestReceipt(BaseModel):
 async def find_duplicate(
     source_uri: str, user_id: PydanticObjectId
 ) -> IngestReceipt | None:
-    """Return the duplicate receipt when the user already has ``source_uri``.
+    """Return the receipt of an already ingested source, or ``None``.
 
-    ONE indexed ``Document.find_one`` on ``(user_id, source_uri)``. A LATENT row
-    is a placeholder the leaf upgrades in place, so it is not a duplicate.
-
-    Returns:
-        An :class:`IngestReceipt` with ``duplicate=True`` and the existing
-        ``document_id``, or ``None`` when the source must be dispatched.
+    A ``LATENT`` document is a placeholder that the ingest upgrades in place, so it
+    is not a duplicate.
     """
 
     existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
@@ -272,32 +216,10 @@ async def dispatch_online_pipeline(
     *,
     run_extraction: bool = True,
 ) -> IngestReceipt:
-    """Submit ``source`` to the online pipeline; the ONE entry point for callers.
+    """Submit ``source`` to the online pipeline and return without waiting.
 
-    Async-first: validates at the edge, derives the Document's natural key
-    (:func:`tree.data.online_pipeline.source_uri_for`), then asks
-    :func:`find_duplicate`:
-
-    * a duplicate answers with its receipt and dispatches NOTHING;
-    * otherwise it fires the ``online-pipeline`` core deployment
-      fire-and-forget (``timeout=0``) — ONE worker-side flow run does the data
-      step AND the extraction, so the caller returns in the time it takes to
-      create a flow run.
-
-    ``duplicate`` is the verdict KNOWN AT SUBMIT TIME: two concurrent submits of
-    the same ``source_uri`` can both read ``False``, and the worker still dedupes
-    them on its ``DuplicateKeyError`` path (one Document either way).
-
-    Callers must have Beanie initialised (``mcp/server.py``, ``cli.py`` both do).
-    Dispatch requires a reachable Prefect API with the deployment registered;
-    submission failures (unreachable API, missing deployment, parameter
-    validation, auth) PROPAGATE — a caller must see them rather than have them
-    silently swapped for a long blocking in-process run.
-
-    Raises:
-        ValueError: from :func:`validate_online_source` (bad URL / oversized
-            payload) — the only failure raised before a run exists; ingest
-            errors live in the flow run.
+    Beanie must be initialised. Two concurrent submits of the same source can both
+    report ``duplicate=False``, and the worker still stores one document.
     """
 
     validate_online_source(source)

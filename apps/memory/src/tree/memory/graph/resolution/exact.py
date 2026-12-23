@@ -1,8 +1,4 @@
-"""Exact-match resolver.
-
-Case-insensitive, whitespace-collapsed equality against ``candidate_names``.
-Returns the first matching candidate with its ORIGINAL casing.
-"""
+"""Resolver that matches names equal after normalization."""
 
 from collections.abc import Iterable, Mapping
 

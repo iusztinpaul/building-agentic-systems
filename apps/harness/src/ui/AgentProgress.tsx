@@ -3,8 +3,6 @@ import InkSpinner from "ink-spinner";
 import type React from "react";
 import type { SpawnSubagentResult } from "../tools/types";
 
-// Matches the Ui-layer subagent state built in app.tsx.
-
 export interface AgentProgressBlockState {
   subagentId: string;
   subagentType: "general" | "explore" | "plan";

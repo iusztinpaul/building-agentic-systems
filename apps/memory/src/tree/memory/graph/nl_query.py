@@ -1,4 +1,4 @@
-"""NL-to-MongoDB: translate natural language to aggregation pipelines via LLM."""
+"""Answer natural-language questions with LLM-written MongoDB pipelines."""
 
 import json
 import logging
@@ -19,31 +19,6 @@ logger = logging.getLogger(__name__)
 
 _EMBED_PLACEHOLDER = "__EMBED__"
 
-# Stages that carry nested sub-pipelines are deliberately omitted from the
-# allow-list. ``_inject_user_id`` only walks the TOP level of the outer
-# pipeline, so any sub-pipeline-bearing stage is a tenant-isolation escape
-# hatch: the inner stages never receive a ``user_id`` predicate and Mongo
-# happily scans the entire collection across every tenant. The known
-# offenders, all explicitly NOT in the allow-list:
-#
-#   * ``$lookup`` — both forms leak. The sub-pipeline form
-#     (``{"from": ..., "pipeline": [...], "as": ...}``) is never walked,
-#     and the ``localField``/``foreignField`` form has no place to attach
-#     a ``user_id`` predicate, so the join silently matches across every
-#     tenant in the collection.
-#   * ``$facet`` — each output field is itself a sub-pipeline. The
-#     adversarial shape ``[$match, $facet{leaked: [$lookup{...}]}, $limit]``
-#     was demonstrated to leak rows from other tenants at runtime, even
-#     after the cycle-1 ``$lookup`` fix, because the ``$facet`` sub-pipeline
-#     is never walked. Removing ``$facet`` (rather than recursively
-#     validating it) keeps the validator simple and the blast radius low.
-#   * ``$unionWith`` — same shape: its ``pipeline`` argument is never
-#     walked, so a union against ``memory`` would merge in
-#     documents from every tenant.
-#
-# ``$graphLookup`` IS in the allow-list because it does NOT take a
-# sub-pipeline — it carries a flat ``restrictSearchWithMatch`` predicate
-# that ``_inject_user_id`` enforces. It is the supported join shape.
 _ALLOWED_STAGES = frozenset(
     {
         "$vectorSearch",
@@ -68,20 +43,13 @@ _ALLOWED_STAGES = frozenset(
 _JAVASCRIPT_OPERATORS = frozenset({"$where", "$function", "$accumulator"})
 
 
-# ---------------------------------------------------------------------------
-# System prompt builder
-# ---------------------------------------------------------------------------
-
-
 def build_nl_query_system_prompt() -> str:
-    """Build the system prompt dynamically from ALL ontology registries.
+    """Build the system prompt from every ontology registry.
 
-    Unlike ``get_ontology_schema()`` (which only covers LLM-extractable types),
-    this includes every node type, edge type, property schema, and constraint so
-    the LLM can generate queries over the full knowledge graph.
+    ``get_ontology_schema`` covers only the types that the LLM may extract. A
+    query can target all of them.
     """
 
-    # Node types and their property schemas.
     node_sections: list[str] = []
     for nt in NodeType:
         props_cls = NODE_PROPERTIES.get(nt)
@@ -93,7 +61,6 @@ def build_nl_query_system_prompt() -> str:
         node_sections.append(f"  - {nt.value}: properties schema = {props_json}")
     node_types_block = "\n".join(node_sections)
 
-    # Edge types and their constraints.
     edge_sections: list[str] = []
     for et in EdgeType:
         constraints = EDGE_CONSTRAINTS.get(et)
@@ -214,35 +181,16 @@ leading `$match` for clarity; just don't try to set `user_id` yourself.
 """
 
 
-# ---------------------------------------------------------------------------
-# Pipeline validation
-# ---------------------------------------------------------------------------
-
-
 def validate_pipeline(
     pipeline: list[dict[str, Any]],
     user_id: PydanticObjectId,
     *,
     max_results: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Validate that a pipeline is read-only and safe.
+    """Check that ``pipeline`` is read-only and return it with safety guards.
 
-    Raises ``PipelineValidationError`` on any violation.
-    Returns the (possibly modified) pipeline with safety guards injected.
-
-    Tenant scoping (see ``_inject_user_id`` for the full contract):
-
-    - If the pipeline doesn't already lead with ``$match`` or
-      ``$vectorSearch`` (the only stages whose injected filter scopes the
-      initial collection scan), a fresh ``{"$match": {"user_id": user_id}}``
-      is **prepended** as the new leading stage. This stops a leading
-      ``$group`` / ``$sample`` / ``$sort`` / ``$project`` / ``$unwind`` /
-      ``$bucket`` / ``$count`` / ``$sortByCount`` from running against
-      the unfiltered collection and surfacing cross-tenant rows.
-    - In every walked stage (``$match`` / ``$vectorSearch.filter`` /
-      ``$graphLookup.restrictSearchWithMatch``), any attacker-supplied
-      ``user_id`` is overwritten with the bound ``user_id`` — we never
-      trust the LLM to pick the right tenant.
+    The guards scope it to ``user_id``, cap it at ``max_results`` rows, and
+    remove ``embedding`` from the output.
     """
 
     max_results = max_results if max_results is not None else app_config.mcp.max_results
@@ -271,9 +219,6 @@ def validate_pipeline(
                 "$vectorSearch must be the first stage of the pipeline"
             )
 
-        # $graphLookup must target our collection. (``$lookup`` is rejected
-        # earlier by the allow-list check; see the ``_ALLOWED_STAGES``
-        # comment for the rationale.)
         if stage_name == "$graphLookup":
             from_col = stage[stage_name].get("from", "")
             if from_col != MEMORY_COLLECTION:
@@ -284,7 +229,6 @@ def validate_pipeline(
         if stage_name == "$limit":
             has_limit = True
 
-    # Return a new list with safety guards injected (avoid mutating the input).
     safe_pipeline = _inject_user_id(list(pipeline), user_id)
     if not has_limit:
         safe_pipeline.append({"$limit": max_results})
@@ -300,8 +244,7 @@ def validate_pipeline(
 def _reject_javascript(value: Any) -> None:
     """Refuse operators that run JavaScript on the server, at any depth.
 
-    They nest inside allowed stages (``$match``, ``$project``, ``$group``), where
-    the stage allow-list cannot see them.
+    They nest inside allowed stages, where the stage allow-list cannot see them.
     """
 
     if isinstance(value, dict):
@@ -318,68 +261,21 @@ def _inject_user_id(
     pipeline: list[dict[str, Any]],
     user_id: PydanticObjectId,
 ) -> list[dict[str, Any]]:
-    """Splice ``user_id`` into ``pipeline`` so every stage is tenant-scoped.
+    """Scope ``pipeline`` to ``user_id``.
 
-    Two complementary mechanisms:
+    The LLM is never trusted to pick the tenant, so any ``user_id`` it supplies
+    is overwritten. A first stage such as ``$group`` would read every tenant's
+    rows, so a ``$match`` on ``user_id`` is put in front of it.
+    ``$vectorSearch`` must be the first stage, so its ``filter`` is scoped
+    instead.
 
-    1. **Prepend a tenant ``$match``** as the new leading stage IFF the
-       pipeline doesn't already lead with a tenant-scoping stage
-       (``$match`` or ``$vectorSearch``). Without this, a pipeline whose
-       first stage is e.g. ``$group``, ``$sample``, ``$sort``,
-       ``$project``, ``$unwind``, ``$bucket``, ``$count``, or
-       ``$sortByCount`` would run that first stage against the unfiltered
-       collection and surface every other tenant's rows in its output
-       (``items`` arrays, sample picks, count totals, etc.). Mongo's
-       ``$vectorSearch`` must be the first stage, so we cannot prepend
-       ahead of it — its ``filter`` is updated in (2) instead.
-    2. **Overwrite the tenant key in every walked stage.** The LLM may
-       emit a pipeline whose ``$match`` / ``$vectorSearch`` / ``$graphLookup``
-       carries an attacker-supplied ``user_id`` (e.g. ``{"$ne": <bound>}``
-       or a victim's id). We silently overwrite it with the bound
-       ``user_id`` — we never trust the LLM to pick the right tenant.
-
-    Top-level stages walked for overwrite (step 2):
-
-    - ``$match`` — ``user_id`` is merged into the predicate dict
-      (overwriting any LLM-supplied ``user_id`` key).
-    - ``$vectorSearch`` — ``user_id`` is merged into ``filter``.
-    - ``$graphLookup`` — ``user_id`` is merged into
-      ``restrictSearchWithMatch`` so cross-tenant traversals are blocked.
-
-    Stages NOT walked are still safe BECAUSE step (1) guarantees a
-    tenant ``$match`` runs upstream of them. Sub-pipeline-bearing stages
-    (``$lookup``, ``$facet``, ``$unionWith``) are explicitly NOT in the
-    allow-list and so never reach this function. The specific stages
-    removed for that reason — and why each one would otherwise leak —
-    are:
-
-      * ``$lookup`` — its sub-pipeline / ``localField`` join is never
-        tenant-scoped; Mongo joins across every tenant in the collection.
-        Use ``$graphLookup`` instead.
-      * ``$facet`` — each output field is a sub-pipeline. The shape
-        ``[$match, $facet{leaked: [$lookup{pipeline: [$match {kind:
-        edge}]}]}]`` was demonstrated to leak rows from other tenants at
-        runtime even after ``$lookup`` was removed at the top level. The
-        per-field sub-pipelines never receive ``user_id``.
-      * ``$unionWith`` — its ``pipeline`` argument is never walked, so
-        unioning ``memory`` against itself merges in documents
-        from every tenant.
-
-    Contract for future maintainers: any new stage added to
-    ``_ALLOWED_STAGES`` must be flat (no nested ``pipeline`` argument,
-    no per-field sub-pipelines) AND not reach into the
-    ``memory`` collection on its own. If a new stage carries a
-    sub-pipeline, EITHER omit it from the allow-list (preferred — keeps
-    the validator simple and the blast radius low) OR teach this function
-    to walk into it. Silently adding a sub-pipeline-bearing stage breaks
-    the tenant-isolation contract.
+    Only top-level stages are scoped. A stage in ``_ALLOWED_STAGES`` must
+    therefore hold no sub-pipeline and must not read the collection on its own.
+    ``$lookup``, ``$facet``, and ``$unionWith`` break that rule and would leak
+    rows from other tenants. ``$graphLookup`` is allowed because its
+    ``restrictSearchWithMatch`` can be scoped.
     """
 
-    # --- Step 1: ensure a tenant filter precedes any other stage ----------
-    # If the pipeline doesn't lead with $match or $vectorSearch — the only
-    # two stages whose injected filter scopes the collection scan — prepend
-    # a fresh tenant $match so downstream operators always see a
-    # tenant-scoped subset.
     needs_prepend = True
     if pipeline:
         first_stage_keys = list(pipeline[0].keys())
@@ -390,9 +286,6 @@ def _inject_user_id(
         [{"$match": {"user_id": user_id}}, *pipeline] if needs_prepend else pipeline
     )
 
-    # --- Step 2: walk every stage and overwrite any attacker-supplied
-    # tenant key. The prepended $match in step 1 is processed by the same
-    # loop, which is a no-op for it (the user_id is already correct).
     out: list[dict[str, Any]] = []
     for stage in working:
         if "$vectorSearch" in stage:
@@ -421,24 +314,11 @@ def _inject_user_id(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Embedding placeholder replacement
-# ---------------------------------------------------------------------------
-
-
 async def _replace_embedding_placeholder(
     pipeline: list[dict[str, Any]],
     embedding_model: BaseEmbeddingModel,
 ) -> list[dict[str, Any]]:
-    """Replace the ``__EMBED__`` placeholder with the actual embedding vector.
-
-    When the LLM emitted a ``$vectorSearch`` stage, the query text is embedded
-    here inside an ``embed_query_vector`` span so the embedding model's own
-    ``llm``-type span (Voyage usage + cost, or Modal usage) nests as a named
-    child of the NL-query trace. Pipelines with no ``$vectorSearch`` stage open
-    no span (no embedding call happens), so a pure text/graph query isn't
-    cluttered with an empty embed node.
-    """
+    """Replace the ``__EMBED__`` placeholder with the vector of ``queryText``."""
 
     needs_embedding = any(
         "$vectorSearch" in stage
@@ -463,18 +343,10 @@ async def _replace_embedding_placeholder(
                     "$vectorSearch has __EMBED__ placeholder but no queryText field"
                 )
 
-            # ``queryText`` is the user's question, so it embeds under the
-            # ``query`` **Embedding role** (ADR-009 §5) — same role as the
-            # ``rag/search.py`` leg, same corpus of ``document`` vectors.
             vectors = await embedding_model.embed([query_text], input_type="query")
             vs["queryVector"] = vectors[0]
 
     return pipeline
-
-
-# ---------------------------------------------------------------------------
-# NL -> pipeline
-# ---------------------------------------------------------------------------
 
 
 @track(name="nl_to_pipeline")
@@ -482,19 +354,6 @@ async def nl_to_pipeline(
     llm: BaseLLM,
     query: str,
 ) -> list[dict[str, Any]]:
-    """Translate a natural language query to a MongoDB aggregation pipeline.
-
-    Wrapped in an Opik ``nl_to_pipeline`` span so the headline NL→aggregation
-    LLM call nests as a named child of the ``query_memory`` tool trace. The
-    Gemini ``generate_content`` call below runs through the
-    ``track_genai``-wrapped client (see :class:`tree.models.gemini.GeminiLLM`),
-    so a nested ``llm``-type span with native Gemini token usage + cost attaches
-    under THIS span — that is where Paul sees the NL-translation spend. The
-    system-prompt build is its own short ``build_system_prompt`` span so the
-    (cheap but non-trivial) ontology-schema assembly is visible separately from
-    the model latency.
-    """
-
     with span("build_system_prompt"):
         system_prompt = build_nl_query_system_prompt()
     result = await llm.generate_json(query, system=system_prompt)
@@ -506,11 +365,6 @@ async def nl_to_pipeline(
         )
 
     return pipeline
-
-
-# ---------------------------------------------------------------------------
-# End-to-end execution
-# ---------------------------------------------------------------------------
 
 
 @track(name="execute_nl_query")
@@ -525,10 +379,10 @@ async def execute_nl_query(
     max_retries: int | None = None,
     max_results: int | None = None,
 ) -> list[dict[str, Any]]:
-    """End-to-end: NL -> pipeline -> validate -> execute -> results.
+    """Answer ``query`` from the user's graph.
 
-    On failure, feeds the error back to the LLM for self-correction
-    (up to ``max_retries`` attempts).
+    A failed pipeline goes back to the LLM with its error, up to
+    ``max_retries`` times.
     """
 
     max_retries = max_retries if max_retries is not None else app_config.mcp.max_retries

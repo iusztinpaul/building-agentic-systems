@@ -1,16 +1,14 @@
 # Running the data pipeline
 
-The guide for Chapter 2, section `2.2 Run it first` of the book. It assumes you went through [Base setup](../../setup/README.md).
+This guide follows section `2.2 Run it first` of the book. It assumes you went through [Base setup](../../setup/README.md).
 
-Let's run the whole data pipeline once, to build up the intuition before going through the code. `sources/light.yaml` contains 10 Substack articles and needs no API keys.
-
-If you stopped the local stack since the base setup, bring it back with `make local-start`. Then, check that the stack and your user are in place. Every line must print `[OK]`:
+Check that the local stack and your user are in place. Every line must print `[OK]`:
 
 ```bash
 make check-setup
 ```
 
-Run the pipeline, which takes about 1 minute:
+Run the pipeline over the 10 Substack articles from `sources/light.yaml`. It takes about 1 minute and needs no API keys:
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/light.yaml"
@@ -35,9 +33,9 @@ Expected output, among the other collections:
 tree.documents: 214 docs
 ```
 
-You get 214 documents instead of 10 because the pipeline also stores the references found within the articles, as `latent` documents.
+The other 204 documents are `latent`: the references found within the articles.
 
-To see the order in which the flows ran (bottom to top), open the **Runs** tab from http://127.0.0.1:4200/dashboard:
+To see the order in which the flows ran, from bottom to top, open the **Runs** tab from http://127.0.0.1:4200/dashboard:
 
 ![Figure 2.10 The quick-start run in Prefect's dashboard](assets/2_2_1_prefect_dashboard.png)
 

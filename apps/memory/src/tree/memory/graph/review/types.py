@@ -1,22 +1,4 @@
-"""Public types for the human-review surface (#014).
-
-Three dataclasses + one StrEnum describe the inputs and outputs of the
-review API:
-
-* :class:`PendingDuplicate` — one row returned by
-  :func:`find_pending_duplicates`. Hydrated from the SAME_AS edge plus its
-  two endpoints.
-* :class:`ReviewDecision` — what the human (or external agent) decided:
-  ``CONFIRM`` (merge) or ``REJECT`` (mark as not-a-duplicate).
-* :class:`ReviewResult` — what :func:`review_duplicate` returned: which
-  node won, which lost, how many edges were transferred, and the
-  audit-trail edge id.
-
-The merge strategy enum is imported from
-:mod:`tree.memory.graph.dedup` and re-exported here so callers of the
-review API can pick a strategy without having to reach into the dedup
-module.
-"""
+"""Types of the human review API."""
 
 from __future__ import annotations
 
@@ -39,11 +21,9 @@ __all__ = [
 
 @dataclass(frozen=True)
 class PendingDuplicate:
-    """A SAME_AS edge with ``status="pending"`` plus hydrated endpoint info.
+    """A pending SAME_AS edge with the names of its two nodes.
 
-    Returned by :func:`find_pending_duplicates`. ``edge_id`` is the SAME_AS
-    edge's ``_id`` (the audit trail). ``similarity_score`` is the score
-    written by ``dedupe_entity`` at flagging time.
+    ``similarity_score`` is the score at the time of flagging.
     """
 
     source_node_id: str
@@ -58,25 +38,17 @@ class PendingDuplicate:
 
 
 class ReviewDecision(StrEnum):
-    """Outcome the reviewer chose for a flagged SAME_AS pair."""
-
     CONFIRM = "confirm"
     REJECT = "reject"
 
 
 @dataclass
 class ReviewResult:
-    """The audit record returned by :func:`review_duplicate`.
+    """Outcome of one review.
 
-    On ``CONFIRM`` all of ``winner_node_id``, ``loser_node_id`` and
-    ``applied_strategy`` are populated; ``edges_transferred`` counts how
-    many non-SAME_AS edges were re-keyed from loser to winner.
-
-    On ``REJECT`` ``winner_node_id``, ``loser_node_id`` and
-    ``applied_strategy`` are ``None`` and ``edges_transferred`` is ``0``.
-
-    ``same_as_edge_id`` is always populated — it points at the SAME_AS
-    audit edge so callers can re-query the persisted state.
+    A reject leaves the winner, the loser and the strategy as ``None``.
+    ``edges_transferred`` also counts the edges dropped because they would
+    link the winner to itself.
     """
 
     decision: ReviewDecision

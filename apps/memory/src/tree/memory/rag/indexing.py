@@ -1,34 +1,4 @@
-"""Indexing over the ``memory`` collection: embedding backfill + search indexes.
-
-Post-ingestion steps that prepare the collection for querying, in BOTH memory
-modes (ADR-006 decision 4):
-
-1. Backfill embeddings for the rows that are SUPPOSED to carry one and don't —
-   **Child chunk**s always; LLM-extractable entity nodes in ``graphrag``.
-   Parents and documents are never selected: they are deliberately vector-less,
-   so embedding them would pull them into ``$vectorSearch`` results and break
-   parent-document retrieval.
-2. Ensure BOTH mongot search indexes exist and match their declared
-   definitions: ``vector_index`` (``$vectorSearch``; ``numDimensions``
-   reconciled against the live embedding model on every call) and
-   ``text_search_index``, the **Text search index** (``$search``,
-   ``lucene.english``; definition drift → in-place update, ADR-015 §5–§7) —
-   then drop the classic ``$text`` index ``text_index`` it replaced, if a
-   database still carries one.
-
-Plus one operator-triggered inverse of (1): :func:`reset_embeddings`, the
-**Embedding reset** (ADR-009 §7), which empties exactly the vectors the backfill
-refills so a model or **Embedding role** change can be re-embedded — the two
-share their eligibility clause (:func:`_embeddable_row_clause`) so they cannot
-disagree about which rows are supposed to carry a vector.
-
-The vector-search index declares ``merged_into`` as a filter path so
-``$vectorSearch`` queries can exclude tombstoned nodes natively. Existing
-callers (e.g. ``tree.memory.graph.dedup.dedupe_entity``) still do a
-post-``$vectorSearch`` ``$match`` for backward compatibility with seeded
-fixtures; a future PR can promote that to a vector-index filter clause
-now that the path is indexed.
-"""
+"""Embedding backfill, **Embedding reset** and search indexes of ``memory``."""
 
 import asyncio
 import logging
@@ -52,7 +22,6 @@ from tree.models.base import BaseEmbeddingModel
 
 logger = logging.getLogger(__name__)
 
-
 VECTOR_INDEX_NAME = "vector_index"
 TEXT_SEARCH_INDEX_NAME = "text_search_index"
 
@@ -69,36 +38,7 @@ async def embed_nodes(
     embedding_model: BaseEmbeddingModel,
     user_id: PydanticObjectId,
 ) -> int:
-    """Backfill embeddings for ``user_id``'s rows that should carry one and don't.
-
-    Selection rule (ADR-006 decision 4) — a row is embedded when its
-    ``embedding`` is missing / ``None`` **and** it is either
-
-    * a **Child chunk** (``type="chunk"``, ``subtype="child"``), embedded on its
-      **Contextual header** text rebuilt from its OWN denormalised
-      ``properties.title`` / ``properties.heading_path`` — no join back to the
-      document, so the text is byte-identical to the one the worker's
-      ``embed_children`` task produced; or
-    * in ``graphrag`` only, an LLM-extractable entity node (``person``,
-      ``organization``, ...), embedded on its generic node-text — EXCEPT
-      ``preference`` and ``fact``, which embed their ``properties.statement`` / ``properties.object``, the
-      same text the inline writer uses, so supersession keeps comparing
-      statement to statement after an **Embedding reset**. The choice is
-      :func:`tree.memory.rag.embedding_text.entity_embedding_text`'s, not this
-      function's.
-
-    ``document`` rows and PARENT chunks are excluded BY QUERY: they carry no
-    vector by design (parent-document retrieval searches children only), so a
-    backfill that embedded them would make every run write the same rows again
-    and pollute ``$vectorSearch`` with duplicates of their children.
-
-    Rows whose embedding was written inline by the worker are skipped — running
-    this repeatedly is a no-op once every eligible row has a vector. Cross-tenant
-    rows are invisible: a two-tenant database that runs ``embed_nodes`` once per
-    user produces two disjoint embedding batches.
-
-    Returns the number of rows embedded.
-    """
+    """Embed the user's rows that lack a vector, and return how many were embedded."""
 
     db = client[database]
     collection = db[MEMORY_COLLECTION]
@@ -116,15 +56,12 @@ async def embed_nodes(
 
 
 def _embeddable_row_clause(mode: MemoryMode) -> list[dict[str, Any]]:
-    """The ``$or`` naming the rows that are SUPPOSED to carry a vector in ``mode``.
+    """Return the ``$or`` clause for the rows that carry a vector in ``mode``.
 
-    **Child chunk**s always; LLM-extractable entity nodes in ``graphrag`` only,
-    so in ``rag`` the backfill and the **Embedding reset** can only ever touch
-    children (ADR-006 §1 — a stray ``person:self`` row is never embedded).
-
-    Shared verbatim by :func:`_backfill_filter` and :func:`_reset_filter`, so a
-    row the **Embedding reset** empties is BY CONSTRUCTION a row the backfill
-    refills — the reset can never strip a vector nothing rebuilds.
+    The backfill and the **Embedding reset** share it, so that the reset never
+    removes a vector that the backfill does not rebuild. Documents and parents
+    are left out, because a vector would bring them into ``$vectorSearch``
+    results.
     """
 
     clause: list[dict[str, Any]] = [{"type": "chunk", "subtype": "child"}]
@@ -136,7 +73,7 @@ def _embeddable_row_clause(mode: MemoryMode) -> list[dict[str, Any]]:
 
 
 def _backfill_filter(user_id: PydanticObjectId) -> dict[str, Any]:
-    """The ONE query that decides what the backfill embeds (see ``embed_nodes``)."""
+    """Match the rows to embed. ``None`` also matches an absent field."""
 
     return {
         "user_id": user_id,
@@ -147,18 +84,7 @@ def _backfill_filter(user_id: PydanticObjectId) -> dict[str, Any]:
 
 
 def node_embedding_text(node: dict[str, Any]) -> str:
-    """The text ONE fetched row is embedded on.
-
-    Child chunks embed their **Contextual header** (title + heading path +
-    content); every other eligible row goes through
-    :func:`tree.memory.rag.embedding_text.entity_embedding_text` — generic node-text
-    except for ``preference`` / ``fact``, which embed their
-    ``properties.statement`` / ``properties.object``. Both delegations exist so
-    the backfill cannot drift from the inline writers (``embed_children`` for
-    chunks, ``add_entity`` for entities) into a second vector for the same row.
-    That parity is what makes an **Embedding reset** safe: the backfill rebuilds
-    the exact text the reset threw away.
-    """
+    """Return the text that a row is embedded on, equal to the inline writers' text."""
 
     properties = node.get("properties") or {}
     if node.get("type") == "chunk" and node.get("subtype") == "child":
@@ -175,18 +101,11 @@ async def _embed_batch(
     docs: list[dict[str, Any]],
     embedding_model: BaseEmbeddingModel,
 ) -> int:
-    """Embed fetched rows and write the vectors back.
+    """Embed the rows, store their vectors and return how many were stored.
 
-    Embedding is delegated to :func:`tree.memory.rag.embedding_text.embed_texts`,
-    which packs the texts into synchronous requests bounded by
-    ``models.embedding_batch``. The returned vectors are
-    positionally aligned with ``docs`` (across multiple requests); the zip
-    below is strict, so a length mismatch raises instead of dropping rows.
-
-    Embeds as ``document`` (ADR-009 §5): the backfill refills exactly the
-    vectors the inline path persists, so it must use the same **Embedding
-    role** — otherwise re-embedded rows land in a different corner of the
-    space than inline-written rows, at the same dimension.
+    The **Embedding role** must be ``document``, as for the inline writers.
+    Otherwise the two sets of vectors are not comparable. A rejected input has an
+    empty vector. Its row stays without one, so that the next run retries it.
     """
 
     vectors = await embed_texts(
@@ -209,13 +128,7 @@ async def _embed_batch(
 
 
 def _reset_filter(user_id: PydanticObjectId) -> dict[str, Any]:
-    """The mirror image of :func:`_backfill_filter`: rows that HAVE a vector.
-
-    Same tenant, same ``kind``, same eligibility ``$or`` — only the
-    ``embedding`` clause is inverted: a stored float32 ``binData`` vector. An
-    already-reset row has no ``embedding`` field, which is what makes a second
-    reset match nothing.
-    """
+    """Match the eligible rows that have a vector, unlike :func:`_backfill_filter`."""
 
     return {
         "user_id": user_id,
@@ -232,35 +145,17 @@ async def reset_embeddings(
     *,
     dry_run: bool = False,
 ) -> int:
-    """**Embedding reset** for ONE user: empty every persisted vector it can rebuild.
+    """Run the **Embedding reset** for one user and return the number of rows matched.
 
-    The migration for any change that makes stored vectors incomparable with new
-    ones — a different embedding model (voyage-3.5 → voyage-4) or a different
-    **Embedding role** rule — because rows carry NO model stamp (ADR-009 §7).
-    Measured on live voyage-4, a legacy role-less vector scores cos=0.983 against
-    the same text embedded as ``query`` but only 0.774 against it as
-    ``document``: the old vectors are not merely older, they sit in a different
-    corner of the space. Emptying them is load-bearing, not cosmetic.
+    Run it after a change of the embedding model or of the **Embedding role**
+    rule. Old vectors are not comparable with new ones, and rows carry no model
+    stamp.
 
-    Two writes, both keyed on ids captured BEFORE either runs (the first write
-    makes the rows stop matching :func:`_reset_filter`, so a filter-keyed second
-    write would silently match zero rows):
-
-    1. every matched row → ``embedding`` unset + a fresh ``updated_at``;
-    2. the **Child chunk** subset → also ``cluster_id: None``, ``viz: None``.
-
-    (2) exists because ``load_embedding_map`` reads a child as CURRENT when
-    ``viz.run_id`` equals the latest run id, and re-embedding never touches
-    ``viz`` — without it the **Embedding map** would keep drawing old-space
-    coordinates in silence. Cleared, the existing surfaces warn instead ("N/M
-    chunks don’t have a 2D embedding. …"). ``memory_clusters``
-    rows are deliberately left alone: the next **Clustering run** replaces them
-    wholesale.
-
-    ``dry_run=True`` counts and writes nothing. Idempotent either way — a second
-    call matches 0 rows and issues no write at all.
-
-    Returns the number of rows reset (matched, in a dry run).
+    The ids are read first, because the first write makes the rows stop matching
+    the filter. ``distinct`` is not used, because its result must fit in one
+    16 MB document. ``viz`` is cleared so that the **Embedding map** warns
+    instead of drawing old coordinates. The next **Clustering run** replaces the
+    ``memory_clusters`` rows.
     """
 
     collection = client[database][MEMORY_COLLECTION]
@@ -317,40 +212,12 @@ async def ensure_indexes(
     embedding_model: BaseEmbeddingModel,
     user_id: PydanticObjectId | None = None,
 ) -> None:
-    """Ensure BOTH mongot search indexes: ``vector_index`` then ``text_search_index``.
+    """Create or update both mongot indexes, and drop the old classic text index.
 
-    This function owns what Beanie cannot express — the two mongot indexes
-    (ADR-012, ADR-015 §5–§7) and the ONE classic-index retirement Beanie cannot
-    perform (it only creates): the legacy ``$text`` index ``text_index`` is
-    dropped as step 3, AFTER ``text_search_index`` is ensured (ready, or the
-    fail-open timeout — the ``$text`` leg is gone either way, so the classic
-    index serves nothing). ADR-012's "nothing drops" stands for every other
-    index. The classic set is Beanie's: it creates the mode's indexes
-    (:func:`tree.entities.memory.memory_indexes`) on every ``init_mongodb``. ``user_id`` is optional and only logged: the pipeline
-    passes the tenant that triggered the run, the MCP server boot passes none
-    (ADR-014 §1).
-
-    Reconcile rules, per index:
-
-    * ``vector_index`` — ``numDimensions`` comes from
-      ``embedding_model.dimensions``, read ONCE. A different live dimension
-      logs a WARNING naming both numbers and updates in place; a missing
-      filter path quietly updates in place.
-    * ``text_search_index`` (the **Text search index**) — a static definition
-      (:func:`_build_text_search_index_definition`). Definition drift
-      (``dynamic``, a text path's type / analyzer, a filter path's type)
-      logs a WARNING naming the differences and updates in place;
-      server-echoed defaults are not drift.
-
-    Either index is created when absent. Drift goes through
-    ``update_search_index``, never drop + create: mongot rebuilds in the
-    background and the previous definition keeps serving queries until the
-    new one replaces it, so the leg never goes dark. Every create or update is
-    followed by :func:`_wait_for_search_index_ready`. Vector first, text
-    second, the legacy drop third.
-
-    Idempotent: every step inspects live state and skips when the desired
-    configuration is already in place.
+    Beanie manages the classic indexes, but it cannot create mongot indexes or
+    drop any index. An update happens in place, because the previous definition
+    keeps serving queries while mongot builds the new one. ``user_id`` is only
+    logged, because the indexes cover every tenant.
     """
 
     trigger = f"tenant user_id={user_id}" if user_id is not None else "server boot"
@@ -372,13 +239,10 @@ async def ensure_indexes(
 
 
 async def _drop_legacy_text_index(collection: Any) -> None:
-    """Drop the classic ``text_index`` when the collection still has it.
+    """Drop the classic ``$text`` index when the collection still has it.
 
-    Idempotent: absent → nothing. ``IndexNotFound`` (code 27) on the drop is
-    "already gone" too — a concurrent ``ensure_indexes`` (MCP boot vs the
-    indexing pipeline) dropped it between our check and our drop. Every OTHER
-    drop failure propagates — a silently kept ``$text`` index would cost every
-    write an index update for no reader.
+    A concurrent run can drop it first, so ``IndexNotFound`` is ignored. Other
+    errors propagate, because an index that nothing reads slows every write.
     """
 
     if _LEGACY_TEXT_INDEX_NAME not in await collection.index_information():
@@ -396,15 +260,13 @@ async def _drop_legacy_text_index(collection: Any) -> None:
         )
         return
     logger.info(
-        "Dropped legacy $text index '%s' (replaced by '%s', ADR-015)",
+        "Dropped legacy $text index '%s' (replaced by '%s')",
         _LEGACY_TEXT_INDEX_NAME,
         TEXT_SEARCH_INDEX_NAME,
     )
 
 
 def _build_vector_index_definition(dimensions: int) -> dict[str, Any]:
-    """Atlas Vector Search definition: one vector field + filter paths."""
-
     fields: list[dict[str, Any]] = [
         {
             "type": "vector",
@@ -421,10 +283,7 @@ def _build_vector_index_definition(dimensions: int) -> dict[str, Any]:
 def _extract_existing_vector_index_dimensions(
     existing: dict[str, Any],
 ) -> int | None:
-    """Pull ``numDimensions`` from a live ``list_search_indexes`` entry.
-
-    Returns ``None`` when the field is absent or unparseable.
-    """
+    """Read ``numDimensions`` from a ``list_search_indexes`` entry."""
 
     existing_fields = (
         existing.get("latestDefinition", {}).get("fields")
@@ -443,7 +302,7 @@ def _extract_existing_vector_index_dimensions(
 def _extract_existing_vector_index_filter_paths(
     existing: dict[str, Any],
 ) -> set[str]:
-    """Set of declared filter paths in a live ``list_search_indexes`` entry."""
+    """Read the filter paths from a ``list_search_indexes`` entry."""
 
     existing_fields = (
         existing.get("latestDefinition", {}).get("fields")
@@ -458,15 +317,6 @@ def _extract_existing_vector_index_filter_paths(
 
 
 async def _ensure_vector_index(collection: Any, target_dimensions: int) -> None:
-    """Create or reconcile the vector-search index.
-
-    The live index is considered up-to-date when (a) its ``numDimensions``
-    matches ``target_dimensions`` and (b) every path in
-    ``_VECTOR_INDEX_FILTER_PATHS`` is declared as a filter. A dimension
-    mismatch triggers a WARNING-logged in-place update; missing filter
-    paths trigger a quiet one.
-    """
-
     required_definition = _build_vector_index_definition(target_dimensions)
 
     cursor = await collection.list_search_indexes()
@@ -543,12 +393,10 @@ TEXT_INDEX_FILTER_PATHS: dict[str, str] = {
 
 
 def _build_text_search_index_definition() -> dict[str, Any]:
-    """Atlas Search definition of ``text_search_index``: static mappings only.
+    """Build the static mappings of the **Text search index**.
 
-    ``dynamic: False`` so no other field is indexed; every text path is a
-    ``lucene.english`` string, every filter path its declared type. Dotted
-    paths are declared through nested ``document`` fields — a dotted KEY in a
-    static mapping would name a field literally called ``properties.content``.
+    A nested path needs ``document`` fields, because a dotted key would name a
+    field literally called ``properties.content``.
     """
 
     fields: dict[str, Any] = {}
@@ -564,8 +412,6 @@ def _build_text_search_index_definition() -> dict[str, Any]:
 def _set_static_mapping(
     fields: dict[str, Any], dotted_path: str, mapping: dict[str, Any]
 ) -> None:
-    """Declare ``mapping`` at ``dotted_path``, nesting through ``document`` fields."""
-
     head, _, rest = dotted_path.partition(".")
     if not rest:
         fields[head] = mapping
@@ -575,8 +421,7 @@ def _set_static_mapping(
 
 
 def _existing_text_index_mappings(existing: dict[str, Any]) -> dict[str, Any]:
-    """``mappings`` of a live ``list_search_indexes`` entry (``latestDefinition``
-    first, ``definition`` as the fallback, as the vector helpers read it)."""
+    """Read the mappings from a ``list_search_indexes`` entry."""
 
     return (
         existing.get("latestDefinition", {}).get("mappings")
@@ -588,13 +433,10 @@ def _existing_text_index_mappings(existing: dict[str, Any]) -> dict[str, Any]:
 def _extract_text_index_field_types(
     existing: dict[str, Any],
 ) -> dict[str, tuple[str, str | None]]:
-    """Flatten a live entry's static mappings to ``dotted path → (type, analyzer)``.
+    """Flatten the mappings of a live entry to ``dotted path → (type, analyzer)``.
 
-    ``document`` fields are walked into dotted paths and never reported
-    themselves. Everything else the server echoes on a field (local mongot
-    adds ``indexOptions`` / ``store`` / ``norms`` to strings, and a nested
-    ``dynamic: false`` to a ``document`` — task 190's spike) is dropped here,
-    so it can never read as drift.
+    The other keys are dropped, because mongot echoes defaults such as
+    ``indexOptions`` and ``norms`` that would read as drift.
     """
 
     flat: dict[str, tuple[str, str | None]] = {}
@@ -614,16 +456,9 @@ def _extract_text_index_field_types(
 def _text_search_index_drift(
     existing: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """``(have, want)`` for every declared setting the live index does not meet.
+    """Return ``(have, want)`` for the declared settings that the live index lacks.
 
-    A SUBSET comparison on the declared paths — exactly as the vector helper
-    compares dimensions + the filter-path set, never the whole dict
-    (server-echoed defaults would otherwise update on every run):
-    ``mappings.dynamic`` must be ``False`` — ABSENT counts as ``False``, Atlas's
-    default, so a catalogue that omits the key is not drift; every text path a
-    ``string`` with the ``lucene.english`` analyzer; every filter path its
-    declared type. Extra live paths are not drift. Both dicts are empty when
-    up-to-date.
+    Extra live paths are not drift. An absent ``dynamic`` counts as ``False``.
     """
 
     have: dict[str, Any] = {}
@@ -647,13 +482,6 @@ def _text_search_index_drift(
 
 
 async def _ensure_text_search_index(collection: Any) -> None:
-    """Create or reconcile the **Text search index** (``text_search_index``).
-
-    Absent → create + wait ready. Present → compare with
-    :func:`_text_search_index_drift`: up-to-date → one INFO and return; drift
-    → one WARNING naming the differences, update in place, wait ready.
-    """
-
     cursor = await collection.list_search_indexes()
     existing_indexes = {idx["name"]: idx async for idx in cursor}
 
@@ -693,15 +521,7 @@ async def _ensure_text_search_index(collection: Any) -> None:
 
 
 async def _create_search_index(collection: Any, model: dict[str, Any]) -> None:
-    """``create_search_index`` for EITHER mongot index, with the M0-cap message.
-
-    A driver error that IS the Atlas M0 3-search-index cap (its message names
-    ``MAXIMUM_INDEXES_FOR_TENANT_EXCEEDED`` or "maximum number of FTS indexes")
-    re-raises as a ``RuntimeError`` naming the index and the stray-index fix,
-    the driver error kept through ``from exc`` chaining. Every other error
-    (auth, network, a malformed definition) propagates unchanged, so an
-    unreachable mongot never reads as a cap problem.
-    """
+    """Create a mongot index, and explain the Atlas M0 index cap when it is hit."""
 
     name = model["name"]
     logger.info("Creating search index '%s' (type=%s)...", name, model["type"])
@@ -725,35 +545,12 @@ async def _create_search_index(collection: Any, model: dict[str, Any]) -> None:
 
 
 def index_entry_is_queryable(entry: dict[str, Any]) -> bool | None:
-    """Can ONE ``$listSearchIndexes`` entry serve queries yet?
+    """Tell whether a ``$listSearchIndexes`` entry can serve queries.
 
-    ``$listSearchIndexes`` reports readiness in two fields — ``status``
-    (``PENDING | BUILDING | READY | STALE | FAILED | DELETING |
-    DOES_NOT_EXIST``) and ``queryable`` (bool, "the index is ready to be
-    queried"):
-    https://www.mongodb.com/docs/manual/reference/operator/aggregation/listSearchIndexes/
-
-    Atlas sends both. The LOCAL mongot dev container sends NEITHER — verified
-    2026-09-12 with ``mongosh`` against ``docker/mongot``, whose entry is
-    exactly ``{id, name, type, latestDefinition}``. So "both absent" is its own
-    answer rather than "not ready": a literal wait-for-``queryable`` would burn
-    the full 300 s cap on every local indexing run.
-
-    Three-valued ON PURPOSE, and ``None`` is FALSY — callers MUST branch on
-    ``is None`` BEFORE any truthiness test:
-
-    * ``True`` — queryable now.
-    * ``False`` — present but not serving queries yet (keep polling / treat the
-      index's leg as unavailable).
-    * ``None`` — this deployment does not report readiness (local mongot);
-      read it as ready. Truthiness alone would read it as ``False`` and turn
-      every healthy local run into a 5-minute wait (here) or a permanently
-      degraded leg (``rag/search.py``).
-
-    The ONE reader of this catalogue shape: ``_wait_for_search_index_ready``
-    below and ``tree.memory.rag.search._search_index_is_queryable`` both decide
-    here — for ``vector_index`` and ``text_search_index`` alike — so the two
-    cannot drift apart.
+    ``None`` means that the deployment does not report readiness, as with the
+    local mongot. Read it as ready. ``None`` is falsy, so test for it before any
+    truthiness test. Otherwise every local indexing run waits for the full
+    timeout.
     """
 
     queryable = entry.get("queryable")
@@ -767,17 +564,12 @@ def index_entry_is_queryable(entry: dict[str, Any]) -> bool | None:
 
 
 def _serves_latest_definition(entry: dict[str, Any]) -> bool:
-    """Has every host swapped in the entry's latest definition?
+    """Tell whether every host serves the latest definition of the index.
 
-    Atlas versions each definition: ``latestDefinitionVersion.version`` is the
-    newest one, ``statusDetail[].mainIndex.definitionVersion.version`` is the
-    one each host is SERVING (the next one builds in ``stagedIndex``):
+    ``status`` is not enough, because the first poll after an update can still
+    read ``READY`` from the old definition. An entry without version info
+    passes. The fields are described at
     https://www.mongodb.com/docs/manual/reference/operator/aggregation/listSearchIndexes/
-
-    Versions, not ``status``: the first poll right after
-    ``update_search_index`` can still read the old index's ``READY``. An entry
-    without version info (a fresh create's first polls, or a deployment that
-    omits them) passes, leaving the decision to ``queryable``.
     """
 
     latest = (entry.get("latestDefinitionVersion") or {}).get("version")
@@ -791,33 +583,13 @@ def _serves_latest_definition(entry: dict[str, Any]) -> bool:
 
 
 async def _wait_for_search_index_ready(collection: Any, index_name: str) -> None:
-    """Poll the catalogue until ``index_name`` can actually serve queries.
+    """Poll until the index serves its latest definition.
 
-    Shared by both mongot indexes (``vector_index``, ``text_search_index``).
-    mongot builds search indexes out-of-band, so ``create_search_index``
-    returning says nothing about readiness — the previous version of this loop
-    waited for the entry to merely EXIST and then logged "ready", which is how
-    an indexing run could report success while ``$vectorSearch`` still answered
-    nothing (ADR-008: readiness is observed, not guessed).
-
-    Three exits:
-
-    * **ready** — :func:`index_entry_is_queryable` says ``True`` AND
-      :func:`_serves_latest_definition` (Atlas), or ``None`` (local mongot,
-      which reports no readiness fields at all). ``queryable`` alone is not
-      enough after ``update_search_index``: the PREVIOUS definition keeps the
-      index queryable (``status: BUILDING, queryable: true``) while the new
-      one builds.
-    * **raise** — ``status == "FAILED"``: the build will never finish on its
-      own, so the indexing phase fails loudly instead of leaving a silent
-      "ready". Checked BEFORE ``queryable`` because the docs allow a FAILED
-      index to still report ``queryable: true`` — it is then serving the
-      PREVIOUS definition, e.g. the stale-dimensions state
-      :func:`assert_settings_match_live_vector_index` exists to catch.
-    * **fail-open** — past the 300 s cap, WARN and return. A timeout is "not
-      yet", not "never": retrieval keeps the previous definition (after an
-      update) or reports the index's leg as unavailable (after a create) until
-      mongot catches up, and the next indexing run finds the index up-to-date.
+    ``queryable`` alone is not enough, because the previous definition keeps
+    serving while the new one builds. ``FAILED`` is checked first, because a
+    failed index can still be queryable on its previous definition. A timeout
+    only warns, because the index is slow and not broken. Until it is ready,
+    search uses the previous definition or reports the leg as unavailable.
     """
 
     logger.info(
@@ -877,29 +649,11 @@ async def assert_settings_match_live_vector_index(
     client: AsyncMongoClient,
     database: str,
 ) -> None:
-    """Hard-error gate between ``app_config.models.search_embedding.dimensions``
-    and the live mongot index.
+    """Raise when the configured embedding dimension differs from the live index.
 
-    The YAML is the authoritative source for the embedding dimension. This
-    gate is pinned to the **search** embedding because that is the model
-    whose output is persisted to the node ``embedding`` field (the
-    resolution embedding is transient and never written, so its dimension
-    is not index-coupled). The Atlas Vector Search index under
-    ``docker/mongot/`` must reflect
-    ``app_config.models.search_embedding.dimensions`` — a mismatch silently
-    corrupts every ``$vectorSearch`` write. This helper inspects the live
-    ``vector_index`` definition for ``database.memory`` and:
-
-    * Returns ``None`` if ``numDimensions`` on the live index equals
-      ``app_config.models.search_embedding.dimensions``.
-    * Raises :class:`RuntimeError` (with both numbers in the message) on
-      mismatch. The literal substring ``Embedding dimension mismatch``
-      is preserved as a grep anchor for the rebuild runbook.
-    * Raises :class:`RuntimeError` (``"vector_index not found"``) when no
-      index named ``vector_index`` is present — caller decides whether to
-      bootstrap one via :func:`ensure_indexes` or fail.
-
-    Intended call site: indexing-pipeline boot, before any embedding write.
+    A mismatch silently corrupts every vector write. Only
+    ``models.search_embedding`` is checked, because resolution vectors are never
+    stored.
     """
 
     expected_dim = app_config.models.search_embedding.dimensions

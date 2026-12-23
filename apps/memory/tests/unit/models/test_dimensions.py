@@ -1,5 +1,6 @@
-"""Cross-provider contract of :class:`tree.models.base.BaseEmbeddingModel`:
-one vector per input, in input order, each ``dimensions`` wide."""
+"""The contract that every embedding provider returns one vector per input, in input
+order, each ``dimensions`` wide.
+"""
 
 import pytest
 from hypothesis import given, strategies as st
@@ -28,7 +29,9 @@ def test_vectors_follow_their_input_whatever_the_response_order(
 def test_anything_but_one_vector_per_input_is_a_provider_bug(
     n_inputs: int, position: int, corruption: str
 ) -> None:
-    """No ``status_code``: only a 400 may be bisected into skipped rows."""
+    """The error has no ``status_code``, because a 400 would be bisected into skipped
+    rows.
+    """
 
     indices = list(range(n_inputs))
     if corruption == "missing":

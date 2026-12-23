@@ -1,32 +1,22 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { McpServer, McpToolDescriptor } from "../../src/mcp/client";
 
-// Fake MCP server for tests. Exposes only the four methods production code
-// touches (connect / listTools / callTool / close) and captures enough state
-// that tests can assert on how the harness drove the SDK. The call sites cast
-// the fake once (`as unknown as Client`); the rest of the code treats it as a
-// full MCP Client.
-
 export interface McpCallResult {
   content?: Array<{ type: string; text?: string; [k: string]: unknown }>;
   isError?: boolean;
   structuredContent?: unknown;
 }
 
+/** Throw inside `onConnect` or `onClose` to simulate that failure. */
 export interface FakeMcpOptions {
   name?: string;
   tools?: McpToolDescriptor[];
-  // Pages returned in order from listTools. Last page has no nextCursor.
-  // If absent, listTools returns a single page with `tools` (or empty).
   listPages?: McpToolDescriptor[][];
-  // Scripted tool responses. Missing keys fall back to a plain text "(fake ok)".
   onCall?: (
     toolName: string,
     args: Record<string, unknown>,
   ) => Promise<McpCallResult> | McpCallResult;
-  // Throw inside to exercise connect failure. Otherwise resolves.
   onConnect?: () => Promise<void> | void;
-  // Throw inside to exercise close failure (connectMcpServer swallows it).
   onClose?: () => Promise<void> | void;
 }
 
@@ -91,8 +81,7 @@ export function makeFakeClient(opts: FakeMcpOptions = {}): FakeClientHandle {
   };
 }
 
-// Convenience wrapper for tests that operate on a built McpServer (adapter,
-// callMcpTool). Skips the connect handshake since there's no transport.
+/** Build a server without the connect handshake. */
 export function makeFakeMcpServer(opts: FakeMcpOptions = {}): McpServer {
   const handle = makeFakeClient(opts);
   return {

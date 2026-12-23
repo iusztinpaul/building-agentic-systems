@@ -1,30 +1,12 @@
-"""Two-level document splitting: **Parent chunk**s and **Child chunk**s (ADR-006 §6).
+"""Split a document into **Parent chunk**s and **Child chunk**s.
 
-``split_document`` is the ONE entry point. It splits the cleaned document text
-into parents with ``config.parent``, then re-splits each parent's own text into
-children with ``config.child`` — the SAME strategy at both levels, so a child
-can never cross a parent boundary.
+``fixed_tokens`` is a sliding token window that ignores structure. ``recursive``
+cuts on headings, then paragraphs, then sentences, then tokens, and merges
+adjacent pieces up to the size budget. Every chunk is a contiguous slice of the
+source text, so a child is always a substring of its parent.
 
-Two strategies:
-
-* ``fixed_tokens`` — the Chapter-5 sliding token window (the algorithm the
-  pre-ADR-006 single-level splitter used). Structure blind: every parent's
-  ``heading_path`` is empty.
-* ``recursive`` — split on the first separator level that actually cuts the
-  range: markdown ATX headings (tracking the heading stack) -> blank-line
-  paragraphs -> sentences -> raw tokens. Adjacent pieces are merged greedily
-  while the merged text stays within ``size`` tokens; a single piece bigger than
-  ``size`` recurses to the next separator level.
-
-Every chunk under ``recursive`` is a CONTIGUOUS SLICE of the source text (the
-splitter merges character spans, never re-joins strings), which is what makes
-"every child is a substring of its parent" true even with overlap on.
-
-Determinism is a hard requirement, not a nicety: the extraction flow caches task
-① on Prefect ``INPUTS``, so the same (text, config) must always produce the same
-chunks. No randomness, no dict-ordering dependence, no clock.
-
-NOT LangChain: this is an in-house port (ADR-006 rejects the dependency).
+The output must depend only on the text and the config, because Prefect caches
+the extraction task on its inputs.
 """
 
 from __future__ import annotations
@@ -52,10 +34,9 @@ _LAST_LEVEL = _TOKENS
 
 
 def split_document(text: str, config: ChunkingConfig) -> list[ParentChunk]:
-    """Split ``text`` into **Parent chunk**s, each holding its **Child chunk**s.
+    """Split ``text`` into parents that hold their children.
 
-    Whitespace-only input yields ``[]`` — an empty document has nothing to
-    embed, and writing a blank chunk row would poison hybrid search.
+    A blank chunk is dropped, because its row would pollute hybrid search.
     """
 
     if not text.strip():
@@ -89,8 +70,6 @@ def split_document(text: str, config: ChunkingConfig) -> list[ParentChunk]:
 
 
 def _split_children(parent_content: str, config: ChunkingConfig) -> list[str]:
-    """Split ONE parent's text into child texts with ``config.child``."""
-
     if _token_count(parent_content) <= config.child.size:
         return [parent_content]
 
@@ -105,33 +84,20 @@ def _split_children(parent_content: str, config: ChunkingConfig) -> list[str]:
 
 
 def _fixed_window(text: str, level: ChunkLevelConfig) -> list[str]:
-    """The Chapter-5 sliding token window (the pre-ADR-006 algorithm).
+    """Split ``text`` into windows of ``level.size`` tokens with ``level.overlap``.
 
-    ``overlap < size`` is enforced by :class:`ChunkLevelConfig`, so the stride
-    is always positive and the loop always terminates.
+    Each window is a slice of the source text. Decoding a token slice would emit
+    U+FFFD when a boundary falls inside a character that spans several tokens. A
+    window that ends inside such a character takes all of it, and then shrinks
+    until it fits ``level.size``. A single character above ``level.size`` tokens
+    is emitted whole.
 
-    The window is computed over token indices and then SLICED FROM THE SOURCE
-    STRING via :func:`_token_char_offsets`, exactly as ``recursive`` does.
-    Decoding a raw token slice instead would emit U+FFFD whenever a boundary
-    fell inside a multi-token character (an emoji is 2-3 cl100k tokens), and
-    that "�" is what got stored as the chunk's content.
+    The next window starts at the nominal end of this one, minus the overlap. A
+    shrunk window strides from its real end, because the nominal stride would
+    skip the tokens it gave up. Striding every window from its real end would
+    emit the tail again once per token.
 
-    Because the end boundary snaps FORWARD to a character, the slice can carry
-    the rest of a straddling character and re-encode to more than ``size``
-    tokens; the window is shrunk a token at a time until it fits, exactly as
-    :func:`_token_pieces` does at the recursive ladder's last level. The next
-    window starts from the token the emitted one actually ENDED at (minus the
-    overlap), so with ``overlap=0`` the windows still tile the text with no gap.
-    A single character that alone costs more than ``size`` tokens is emitted
-    whole — splitting it is what U+FFFD came from.
-
-    The stride stays the Chapter-5 one — ``size - overlap`` from the window's
-    NOMINAL end (``start + size``, even where the text ran out first) — so the
-    window sequence is unchanged for text that needs no shrinking. Only a
-    window that was actually shrunk strides from its real end instead, because
-    striding past it would skip the tokens it gave up. Advancing from the real
-    end unconditionally re-emitted the tail once per token instead (a
-    1207-token document came out as 511 near-identical parents).
+    A window is empty when an earlier one already emitted its only character.
     """
 
     offsets = _token_char_offsets(text)
@@ -158,7 +124,10 @@ def _fixed_window(text: str, level: ChunkLevelConfig) -> list[str]:
 
 
 def _recursive_spans(text: str, level: ChunkLevelConfig) -> list[_Span]:
-    """Structure-aware split of the whole ``text`` at ONE level's budget."""
+    """Split ``text`` on its structure into ``(start, end, heading_path)`` spans.
+
+    The offsets are half-open and count characters of the whole ``text``.
+    """
 
     spans: list[_Span] = []
     _emit_range(
@@ -183,11 +152,11 @@ def _emit_range(
     separator: int,
     out: list[_Span],
 ) -> None:
-    """Append the chunks of ``text[start:end]`` to ``out``, greedily merged.
+    """Append the chunks of ``text[start:end]`` to ``out``.
 
-    ``out`` is threaded through the recursion (rather than returned) so the
-    overlap seed can always read the chunk that was emitted immediately before
-    this one — including across a recursion into a finer separator level.
+    The whole recursion shares ``out``, because the overlap of a chunk reads the
+    chunk emitted just before it. An oversized piece at the token level is
+    emitted as it is, because no finer separator exists.
     """
 
     if start >= end:
@@ -243,16 +212,11 @@ def _emit_range(
 
 
 def _flush(text: str, buffer: _Span | None, out: list[_Span]) -> None:
-    """Append ``buffer`` to ``out``, whitespace-trimmed, unless it is blank.
+    """Append ``buffer`` to ``out``, trimmed, unless it is blank.
 
-    Trimming happens HERE, not at the call site, so every emitted span is
-    exactly the text the caller will store. That matters for the size bound:
-    a leading space changes the tokenisation of the word after it (" retrieval"
-    is 1 cl100k token, "retrieval" is 2), so a span measured untrimmed and
-    stored trimmed can silently exceed ``size``.
-
-    A whitespace-only chunk carries nothing to embed, so it is dropped instead
-    of becoming a blank row.
+    The trim happens here so that the measured text is the stored text. A
+    leading space changes the token count: " retrieval" is 1 token and
+    "retrieval" is 2.
     """
 
     if buffer is None:
@@ -269,12 +233,10 @@ def _overlap_start(
     piece_end: int,
     level: ChunkLevelConfig,
 ) -> int:
-    """Where a chunk beginning at ``piece_start`` starts once overlap is applied.
+    """Return where a chunk starts once overlap is applied.
 
-    The carried tail counts against ``size`` (as LangChain's splitter does and
-    as the property test asserts): if the previous chunk's last ``overlap``
-    tokens would push this chunk over budget, the chunk starts at
-    ``piece_start`` with no overlap rather than exceeding ``size``.
+    The overlap counts against ``level.size``. When it does not fit, the chunk
+    starts at ``piece_start`` without overlap.
     """
 
     if level.overlap <= 0 or not out:
@@ -314,16 +276,16 @@ def _pieces(
 def _heading_pieces(
     text: str, start: int, end: int, heading_path: tuple[str, ...]
 ) -> list[_Span]:
-    """One piece per ATX section (heading line + body), plus any preamble.
+    """Return one piece per heading section, plus any text before the first heading.
 
-    The heading path of a section is the stack of heading TEXTS from ``#`` down
-    to that section's own level, so ``# Memory`` then ``## Parent retrieval``
-    yields ``("Memory", "Parent retrieval")``.
+    A heading path holds the headings from the top level down to the section,
+    such as ``("Memory", "Parent retrieval")``. The levels of an inherited
+    ``heading_path`` are unknown, so one level per entry is assumed.
 
-    Headings inside a fenced code block are skipped (:func:`fenced_ranges`).
-    Paragraph and sentence splitting stay fence-blind on purpose: a blank line
-    inside a fence only ever shifts a chunk boundary, whereas a fake heading
-    corrupts every child's **Contextual header** downstream.
+    A ``#`` line inside fenced code is a comment, not a heading. The other
+    separators ignore fences, because a cut inside code only moves a chunk
+    boundary, while a false heading corrupts the **Contextual header** of every
+    child.
     """
 
     window = text[start:end]
@@ -370,8 +332,7 @@ def _regex_pieces(
     heading_path: tuple[str, ...],
     separator: re.Pattern[str],
 ) -> list[_Span]:
-    """Cut AFTER each separator match, so a piece keeps its trailing whitespace
-    and the NEXT piece starts on its first real character."""
+    """Cut after each separator match, so that a piece keeps its trailing whitespace."""
 
     window = text[start:end]
     cuts = [match.end() for match in separator.finditer(window)]
@@ -392,12 +353,10 @@ def _regex_pieces(
 def _token_pieces(
     text: str, start: int, end: int, heading_path: tuple[str, ...], size: int
 ) -> list[_Span]:
-    """The last resort: hard windows of ``size`` tokens, on character boundaries.
+    """Cut the range into windows of at most ``size`` tokens, on character boundaries.
 
-    A window is shrunk until the text it covers RE-ENCODES to ``size`` tokens or
-    fewer — cutting mid-word can re-tokenise to one token more than the slice we
-    took, and the ``<= size`` guarantee is what downstream embedding batching
-    relies on.
+    A window shrinks until its text encodes to ``size`` tokens, because a cut
+    inside a word can add a token.
     """
 
     offsets = _token_char_offsets(text[start:end])
@@ -418,12 +377,16 @@ def _token_pieces(
 
 
 def _token_count(text: str) -> int:
+    """Count tokens, and read special tokens as plain text.
+
+    A scraped text can contain ``<|endoftext|>``, on which tiktoken raises by
+    default.
+    """
+
     return len(_ENCODER.encode(text, disallowed_special=_NO_SPECIAL))
 
 
 def _trim(text: str, start: int, end: int) -> tuple[int, int]:
-    """Shrink a span past its leading/trailing whitespace."""
-
     while start < end and text[start].isspace():
         start += 1
     while end > start and text[end - 1].isspace():
@@ -432,30 +395,20 @@ def _trim(text: str, start: int, end: int) -> tuple[int, int]:
 
 
 def _span_tokens(text: str, start: int, end: int) -> int:
-    """Token count of the text a span will ACTUALLY emit (i.e. trimmed)."""
+    """Count the tokens of the trimmed span, which is the text that is stored."""
 
     trimmed_start, trimmed_end = _trim(text, start, end)
     return _token_count(text[trimmed_start:trimmed_end])
 
 
 def _token_char_offsets(text: str) -> list[int]:
-    """Character offset of every token boundary — ``len(tokens) + 1`` entries.
+    """Return the character offset of every token boundary, ``len(tokens) + 1`` in all.
 
-    ``offsets[i]`` is where token ``i`` starts and ``offsets[-1] == len(text)``.
-    Computed through UTF-8 byte lengths because a single character (an emoji,
-    an accented letter) can be split across two tokens; such a boundary is
-    snapped FORWARD to the next character so every offset is a valid slice
-    index and no chunk can ever contain a replacement character.
-
-    ``consumed`` is the TRUE cumulative token-byte count and is never written
-    back from a snapped value: the forward snap is applied per boundary, to a
-    copy. Accumulating on top of the snapped byte position compounds one whole
-    extra character per multi-token character — 300 emoji came out with
-    offsets 3x too far along, so ``_fixed_window`` emitted 15-token windows
-    under ``size=5`` (#112 Issue 8). Consecutive offsets may therefore REPEAT
-    (every token boundary inside one character maps to the same character),
-    which callers must treat as "this window carries no new text" rather than
-    assuming strict growth.
+    A character can span several tokens. A boundary inside a character moves
+    forward to the next one, so that every offset is a valid slice index.
+    Offsets can therefore repeat, and a window between two equal offsets has no
+    text. ``consumed`` stays the true byte count, because counting on from a
+    moved boundary would drift further with each such character.
     """
 
     tokens = _ENCODER.encode(text, disallowed_special=_NO_SPECIAL)

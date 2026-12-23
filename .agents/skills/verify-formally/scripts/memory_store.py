@@ -38,7 +38,6 @@ class Collection:
     """The part of ``AsyncCollection`` that the verified functions use."""
 
     async def find_one(self, filter: Row, projection: Row | None = None) -> Row | None:
-        """Read one row."""
         rows = await Call(method="find", filter=filter)
         return rows[0] if rows else None
 
@@ -47,11 +46,9 @@ class Collection:
         return Cursor(Call(method="find", filter=filter))
 
     async def update_one(self, filter: Row, update: Any, upsert: bool = False) -> None:
-        """Write one row."""
         await Call(method="update", filter=filter, update=update, upsert=upsert)
 
     async def delete_one(self, filter: Row) -> None:
-        """Delete one row."""
         await Call(method="delete", filter=filter)
 
     async def bulk_write(self, operations: list[Any], ordered: bool = True) -> None:

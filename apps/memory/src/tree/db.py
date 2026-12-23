@@ -1,21 +1,4 @@
-"""MongoDB bootstrap and the **Mode reset**.
-
-``init_mongodb`` owns which collections exist and which **Memory mode**'s index
-set ``memory`` carries; ``reset_memory_mode`` is its inverse for the two
-collections whose CONTENTS depend on that mode.
-
-What a **Mode reset** keeps, and why:
-
-* ``documents`` — the Data Pipeline's output, the thing to re-ingest. Every
-  **Document** becomes pending by itself: it counts as ingested iff a ``memory``
-  row lists its ``_id`` in ``sources``, and those rows are gone.
-* ``users`` + ``sessions`` — the tenant list and the current-user session;
-  ``User.ensure_self_person`` re-creates ``person:self`` at the next graphrag run.
-* ``knowledge_graph_meta_state`` — the dream watermark is a START timestamp, and
-  the rebuilt rows carry a newer ``updated_at``, so the next dream run sees them.
-* ``extraction_rejections`` / ``extraction_dropped_fields`` — audit history;
-  their stale ``chunk_id`` references are harmless, nothing joins on them.
-"""
+"""MongoDB bootstrap and the **Mode reset**."""
 
 import logging
 
@@ -59,13 +42,15 @@ ALL_DOCUMENT_MODELS = [
 
 
 async def init_mongodb(uri: str, database: str) -> AsyncMongoClient:
+    """Connect to MongoDB and initialise Beanie for the configured **Memory mode**.
+
+    Beanie creates the declared indexes at init, so the index sets are bound first.
+    The TTL of ``graph_files`` is reconciled first too. A live index with another
+    ``expireAfterSeconds`` would fail the boot with IndexOptionsConflict (code 85).
+    """
+
     client = AsyncMongoClient(uri, tz_aware=True)
-    # Beanie reads ``Settings.indexes`` at init: bind the configured mode's set
-    # first, so every entry point creates exactly that mode's classic indexes.
     MemoryEntry.Settings.indexes = memory_indexes(app_config.memory.mode)
-    # BEFORE ``init_beanie``: Beanie re-submits every declared index, so a live
-    # ``created_at_ttl`` with another ``expireAfterSeconds`` would fail boot
-    # with IndexOptionsConflict (code 85). Declare whichever TTL is now live.
     ttl_seconds = await reconcile_graph_file_ttl(
         client[database], app_config.mcp.graph_file_ttl_seconds
     )
@@ -76,13 +61,11 @@ async def init_mongodb(uri: str, database: str) -> AsyncMongoClient:
 
 
 async def reconcile_graph_file_ttl(db: AsyncDatabase, ttl_seconds: int) -> int:
-    """Bring the live ``graph_files`` TTL to ``ttl_seconds`` with ``collMod``.
+    """Set the live TTL of ``graph_files`` and return the TTL in force.
 
-    Returns the TTL now in force, for ``init_mongodb`` to declare: the
-    configured one, or the LIVE one when ``collMod`` failed — declaring the
-    configured value then would crash ``init_beanie`` on code 85. A missing
-    collection or index is a no-op (Beanie creates it next). Any error is ONE
-    WARNING and never raises: a stale TTL is a nuisance, a dead server is not.
+    When ``collMod`` fails, the live TTL is returned, because declaring the
+    configured one would crash ``init_beanie``. The error is logged and not raised,
+    because a stale TTL must not stop the server.
     """
 
     live_ttl: int | None = None
@@ -103,7 +86,7 @@ async def reconcile_graph_file_ttl(db: AsyncDatabase, ttl_seconds: int) -> int:
                 },
             }
         )
-    except Exception as exc:  # noqa: BLE001 — a TTL reconcile must never break boot
+    except Exception as exc:  # noqa: BLE001
         logger.warning("graph_files TTL reconcile skipped: %s", exc)
         return ttl_seconds if live_ttl is None else live_ttl
 
@@ -116,8 +99,6 @@ async def reconcile_graph_file_ttl(db: AsyncDatabase, ttl_seconds: int) -> int:
     return ttl_seconds
 
 
-# The two collections whose contents depend on ``memory.mode``: the rows
-# themselves (ADR-006 §1) and the clusters derived from them (ADR-007 §3).
 MODE_BOUND_COLLECTIONS: tuple[str, ...] = (
     MEMORY_COLLECTION,
     MEMORY_CLUSTERS_COLLECTION,
@@ -126,7 +107,7 @@ _KEPT_COLLECTIONS: tuple[str, ...] = (Document.Settings.name, User.Settings.name
 
 
 class ModeResetReport(BaseModel):
-    """What a **Mode reset** saw (counted BEFORE any drop) and where it ran."""
+    """Row counts of a **Mode reset**, taken before any drop."""
 
     env_target: str
     target: str
@@ -141,15 +122,21 @@ class ModeResetReport(BaseModel):
 async def reset_memory_mode(
     client: AsyncMongoClient, database: str, *, env_target: str, dry_run: bool
 ) -> ModeResetReport:
-    """**Mode reset** for ALL users: drop ``MODE_BOUND_COLLECTIONS``.
+    """Drop, for all users, the collections that depend on the **Memory mode**.
 
-    Counts are exact (``count_documents``), not estimated — they are the
-    operator's evidence. Dropping a missing collection is a no-op, so the reset
-    is idempotent. Raw collections only: booting Beanie here would recreate the
-    old mode's indexes right before the drop. Indexes need no code either way —
-    Beanie recreates the configured mode's classic set at the next
-    ``init_mongodb``, ``ensure_indexes`` the ``vector_index`` at the next
-    indexing run.
+    The other collections stay valid:
+
+    * ``documents``: every **Document** becomes pending again, because it counts as
+      ingested only while a ``memory`` row lists its id in ``sources``.
+    * ``users`` and ``sessions``: ``User.ensure_self_person`` re-creates
+      ``person:self`` at the next graphrag run.
+    * ``knowledge_graph_meta_state``: the rebuilt rows have a newer ``updated_at``
+      than the dream watermark, so the next dream run sees them.
+    * ``extraction_rejections`` and ``extraction_dropped_fields``: nothing joins on
+      their stale ``chunk_id`` values.
+
+    Beanie must not be initialised on ``client`` first, because it would create
+    indexes right before the drop.
     """
 
     db = client[database]

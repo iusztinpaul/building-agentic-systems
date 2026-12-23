@@ -1,33 +1,3 @@
-"""
-**Embedding reset** for ONE user: empty every persisted vector so the indexing
-phase re-embeds it with the CURRENT `models.search_embedding`.
-
-The migration for any change that makes stored vectors incomparable with new
-ones — a different embedding model (voyage-3.5 -> voyage-4) or a different
-**Embedding role** rule — because `memory` rows carry no model stamp
-(ADR-009 §7). It touches exactly the rows the backfill refills (child chunks +
-LLM-extractable entity nodes) and clears the children's `cluster_id` / `viz`, so
-the **Embedding map** warns instead of drawing old-space coordinates.
-
-DESTRUCTIVE, so it is a DRY RUN unless you pass `CONFIRM=yes` — on whichever
-environment is active, production included (`make env-status`). The dry run
-writes nothing and exits 1; nothing is lost either way, but re-embedding a large
-tenant costs real Voyage tokens and leaves search on the text leg until the
-indexing run finishes.
-
-The three-step sequence, per user:
-
-    make memory-reset-embeddings                  # dry run: how many rows?
-    make memory-reset-embeddings CONFIRM=yes      # empty them
-    make memory-run-indexing-pipeline             # re-embed
-    make memory-run-clustering-pipeline           # only if you use the map
-
-Usage:
-    make memory-reset-embeddings
-    make memory-reset-embeddings CONFIRM=yes USER_IDENTIFIER=paul
-    uv run python scripts/reset_embeddings.py --yes --user-id 66f...
-"""
-
 import asyncio
 import logging
 
@@ -75,7 +45,16 @@ async def _run(user_id: str | None, user_identifier: str | None, yes: bool) -> N
     help="Actually empty the vectors. Without it the command only counts them.",
 )
 def main(user_id: str | None, user_identifier: str | None, yes: bool) -> None:
-    """Empty the resolved user's persisted embeddings (dry run without --yes)."""
+    """Empty one user's embeddings, so that the next indexing run computes them again.
+
+    Run this after you change the embedding model, because stored rows do not
+    record their model. It works on the active environment, production included.
+    Without --yes the command only counts the rows and exits 1.
+
+    Then run make memory-run-indexing-pipeline. It costs embedding tokens, and
+    search matches on text only until it finishes. If you use the Embedding map,
+    also run make memory-run-clustering-pipeline.
+    """
 
     asyncio.run(_run(user_id, user_identifier, yes))
 

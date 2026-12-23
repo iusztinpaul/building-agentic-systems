@@ -44,8 +44,10 @@ class TestInsertOrUpgradeLatent:
     async def test_a_latent_placeholder_that_won_the_race_is_upgraded_in_place(
         self, mocker
     ) -> None:
-        # Another article in the same batch linked here and inserted a LATENT
-        # placeholder between this loader's find_one and its insert.
+        """Another article of the batch links here, and inserts a placeholder between
+        this loader's ``find_one`` and its insert.
+        """
+
         placeholder = _stored(SourceType.LATENT)
         mocker.patch.object(
             Document,

@@ -1,8 +1,5 @@
-"""The **Graph download**: the delivery helper every visualization tool returns
-through, and the ``graphs://`` resource that serves the stored page back.
-
-**Graph file** rows go to the real test database, so the owner scoping is
-proven against Mongo.
+"""The **Graph download**, with **Graph file** rows in the real test database so that
+the owner scoping is proven against MongoDB.
 """
 
 import base64
@@ -64,7 +61,7 @@ def _make_ctx(transport: str = "streamable-http") -> MagicMock:
 
 @pytest.fixture
 def graphs_dir(mocker, tmp_path: Path) -> Path:
-    """Where the local file is written — empty unless stdio wrote one."""
+    """Where the local file is written; it stays empty unless a stdio server wrote one."""
 
     mocker.patch("tree.memory.visualize.graph.GRAPHS_DIR", tmp_path)
     return tmp_path

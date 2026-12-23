@@ -12,8 +12,6 @@ async function collect(gen: AsyncGenerator<LoopEvent>): Promise<LoopEvent[]> {
   return out;
 }
 
-// A configurable stub tool — used throughout the loop tests to avoid touching
-// the filesystem or real subprocesses. Defaults to read-only + returning "(ok)".
 function makeStubTool(opts: {
   name: string;
   isDestructive?: boolean;
@@ -64,7 +62,7 @@ describe("loop", () => {
     expect(done?.type).toBe("done");
     if (done?.type === "done") {
       expect(done.reason).toBe("end_turn");
-      expect(done.messages).toHaveLength(2); // user + assistant
+      expect(done.messages).toHaveLength(2);
       expect(done.messages[0]?.role).toBe("user");
       expect(done.messages[1]?.role).toBe("assistant");
     }
@@ -101,8 +99,6 @@ describe("loop", () => {
   });
 
   test("thought signatures are echoed back on their function calls", async () => {
-    // Gemini 3 rejects the next request of a turn when a signed call comes back
-    // unsigned; of parallel calls only the first is signed.
     const stub = makeStubTool({ name: "stub_read" });
     const { client, calls } = makeFakeGeminiClient({
       turns: [
@@ -189,7 +185,7 @@ describe("loop", () => {
   });
 
   test("permission gate only fires for destructive tools", async () => {
-    const stub = makeStubTool({ name: "readonly_thing" }); // isDestructive: false
+    const stub = makeStubTool({ name: "readonly_thing" });
     let permissionCalls = 0;
     const { client } = makeFakeGeminiClient({
       turns: [{ functionCalls: [{ name: "readonly_thing", args: {} }] }, { text: "ok" }],
@@ -238,7 +234,7 @@ describe("loop", () => {
     if (tr?.type !== "tool_result") throw new Error("missing tool_result");
     expect(tr.isError).toBe(true);
     expect(tr.content).toBe("policy says no");
-    expect(permissionCalls).toHaveLength(0); // gate never reached
+    expect(permissionCalls).toHaveLength(0);
   });
 
   test("PostToolUse fires after a successful tool, with the tool's result", async () => {
@@ -333,17 +329,13 @@ describe("loop", () => {
     if (tr?.type !== "tool_result") throw new Error("missing tool_result");
     expect(tr.isError).toBe(true);
     expect(tr.content).toContain("Unknown tool: not_registered");
-    // Loop reached the second turn — it didn't abort.
     expect(events.find((e) => e.type === "assistant_text")).toBeTruthy();
   });
 
   test("zod schema failure on input surfaces as tool_result(isError)", async () => {
     const stub = makeStubTool({ name: "stub", schemaThrows: true });
     const { client } = makeFakeGeminiClient({
-      turns: [
-        { functionCalls: [{ name: "stub", args: {} }] }, // missing required_field
-        { text: "handled" },
-      ],
+      turns: [{ functionCalls: [{ name: "stub", args: {} }] }, { text: "handled" }],
     });
 
     const events = await collect(
@@ -359,7 +351,6 @@ describe("loop", () => {
     const tr = events.find((e) => e.type === "tool_result");
     if (tr?.type !== "tool_result") throw new Error("missing tool_result");
     expect(tr.isError).toBe(true);
-    // Zod errors mention the field name.
     expect(tr.content.toLowerCase()).toContain("required_field");
   });
 });

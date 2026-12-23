@@ -5,8 +5,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /app
 
 COPY apps/memory/pyproject.toml apps/memory/uv.lock apps/memory/README.md ./
-# Include the modal extra so the local
-# docker-compose Prefect worker keeps full pipeline parity with local dev.
+# The modal extra keeps the worker in parity with `make memory-build`.
 RUN uv sync --no-dev --frozen --extra modal
 
 COPY apps/memory/src/ src/

@@ -1,26 +1,7 @@
-"""MongoDB Atlas cluster Infrastructure-as-Code.
+"""Manage the MongoDB Atlas cluster from code.
 
-Spin up, update, inspect, and tear down the shared Atlas cluster **entirely
-through code** — no console clicking. The desired state lives in
-:class:`ClusterSpec` (defaults mirror the current prod cluster: a Free-tier
-replica set on GCP / ``WESTERN_EUROPE`` in project ``Tree``); the CLI reconciles
-Atlas to that spec idempotently.
-
-Auth is a MongoDB Atlas **Service Account** (OAuth2 client-credentials): set
-``MDB_MCP_API_CLIENT_ID`` and ``MDB_MCP_API_CLIENT_SECRET`` (the same pair the
-MongoDB MCP server uses) and nothing else is needed. The service account must
-hold Project Cluster Manager + Database Access Admin + Network Access Manager
-roles (or Project Owner) on the target project.
-
-Commands::
-
-    uv run python deploy/atlas_cluster.py up       # create cluster + db user + IP access (idempotent)
-    uv run python deploy/atlas_cluster.py update   # PATCH cluster to match the spec (e.g. tier change)
-    uv run python deploy/atlas_cluster.py status    # print state + connection strings
-    uv run python deploy/atlas_cluster.py down      # delete the cluster
-
-All commands accept ``--project``, ``--cluster``, ``--tier``, ``--provider``,
-``--region`` to override the defaults, so the same code manages many clusters.
+``chapters/ch03/02_optional_deploying_mongodb.md`` lists the credentials and roles
+that it needs.
 """
 
 from __future__ import annotations
@@ -40,16 +21,11 @@ from tree.logging import init_logger
 init_logger()
 logger = logging.getLogger(__name__)
 
-# Atlas Admin API v2. The resource-version date is REQUIRED on every call; an
-# unknown date returns HTTP 406. Pin one stable date (bump deliberately).
 ATLAS_BASE_URL = "https://cloud.mongodb.com/api/atlas/v2"
 ATLAS_OAUTH_TOKEN_URL = "https://cloud.mongodb.com/api/oauth/token"
 ATLAS_API_VERSION = "2025-03-12"
 ATLAS_ACCEPT = f"application/vnd.atlas.{ATLAS_API_VERSION}+json"
 
-# Dedicated tiers (M10+) use ``providerName`` directly; the Free tier is a
-# TENANT cluster backed by a cloud provider. Atlas now labels it "Free"
-# (formerly "M0"), but the Admin API still expects ``instanceSize: "M0"``.
 FREE_TIER = "Free"
 FREE_TIER_INSTANCE_SIZE = "M0"
 
@@ -61,13 +37,12 @@ CLIENT_SECRET_ENV = "MDB_MCP_API_CLIENT_SECRET"
 
 @dataclass(frozen=True)
 class ClusterSpec:
-    """Declarative desired state for one Atlas cluster.
+    """Desired state of one Atlas cluster. The defaults match the production cluster.
 
-    Defaults intentionally match the live prod cluster so ``up`` with no flags
-    re-creates it exactly. ``db_username``/``db_password`` drive the seed
-    database user; ``access_cidrs`` drive the project IP access list, open to
-    any IP by default, so the database relies on password authentication and
-    TLS only.
+    The access list is open to any IP by default, so the database relies on
+    password authentication and TLS only.
+
+    Atlas calls its free tier "Free", but the Admin API expects ``M0``.
     """
 
     project_name: str = "Tree"
@@ -81,15 +56,13 @@ class ClusterSpec:
 
     @property
     def is_free_tier(self) -> bool:
-        # Accept the legacy "M0" name so older ``--tier M0`` invocations still work.
         return self.tier.upper() in {FREE_TIER.upper(), FREE_TIER_INSTANCE_SIZE}
 
     def region_config(self) -> dict:
-        """Build the ``regionConfigs[0]`` entry for this spec.
+        """Build the region entry of the cluster request.
 
-        The Free tier is a TENANT cluster (``backingProviderName`` names the
-        real cloud); dedicated tiers (M10+) name the provider directly and carry
-        a 3-node electable set.
+        A free cluster has the provider ``TENANT`` and names the real cloud in
+        ``backingProviderName``.
         """
 
         if self.is_free_tier:
@@ -108,8 +81,6 @@ class ClusterSpec:
         }
 
     def create_body(self) -> dict:
-        """Full cluster-create request body for this spec."""
-
         return {
             "name": self.cluster_name,
             "clusterType": "REPLICASET",
@@ -117,8 +88,6 @@ class ClusterSpec:
         }
 
     def db_user_body(self) -> dict:
-        """Seed database-user create body (SCRAM, admin auth db)."""
-
         return {
             "username": self.db_username,
             "password": self.db_password,
@@ -128,11 +97,10 @@ class ClusterSpec:
 
 
 class AtlasClient:
-    """Thin Atlas Admin API v2 client with service-account OAuth2.
+    """Client for the Atlas Admin API v2.
 
-    Mints a bearer token from the client-credentials grant on construction and
-    sets the mandatory versioned ``Accept`` header on every request. Methods map
-    1:1 to the REST endpoints and surface the Atlas error envelope on failure.
+    Every request must send a dated API version in ``Accept``. Atlas answers an
+    unknown date with HTTP 406.
     """
 
     def __init__(self, client_id: str, client_secret: str) -> None:
@@ -169,19 +137,14 @@ class AtlasClient:
     def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
         resp = self._http.request(method, path, **kwargs)
         if resp.status_code >= httpx.codes.BAD_REQUEST:
-            # Atlas error envelope: {error, errorCode, detail, reason}.
             raise click.ClickException(
                 f"Atlas API {method} {path} -> {resp.status_code}: {resp.text}"
             )
         return resp
 
-    # -- Projects -----------------------------------------------------------
-
     def get_project_id(self, project_name: str) -> str:
         resp = self._request("GET", f"/groups/byName/{project_name}")
         return resp.json()["id"]
-
-    # -- Clusters -----------------------------------------------------------
 
     def get_cluster(self, project_id: str, cluster_name: str) -> dict | None:
         resp = self._http.get(f"/groups/{project_id}/clusters/{cluster_name}")
@@ -204,11 +167,8 @@ class AtlasClient:
     def delete_cluster(self, project_id: str, cluster_name: str) -> None:
         self._request("DELETE", f"/groups/{project_id}/clusters/{cluster_name}")
 
-    # -- Database users & access list --------------------------------------
-
     def ensure_db_user(self, project_id: str, body: dict) -> None:
         resp = self._http.post(f"/groups/{project_id}/databaseUsers", json=body)
-        # 409 == user already exists; treat as idempotent success.
         if resp.status_code == httpx.codes.CONFLICT:
             logger.info("DB user %s already exists; skipping.", body.get("username"))
             return
@@ -237,7 +197,7 @@ def _load_credentials() -> tuple[str, str]:
 def _wait_until_idle(
     client: AtlasClient, project_id: str, cluster_name: str, timeout_s: int = 900
 ) -> dict:
-    """Poll the cluster until ``stateName == IDLE`` (create/update is async)."""
+    """Wait for the cluster, because Atlas creates and updates it asynchronously."""
 
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -266,7 +226,6 @@ def _spec_from_options(
     )
 
 
-# Shared CLI options so every command manages an arbitrary cluster, not a hardcoded one.
 def _cluster_options(func):
     func = click.option("--project", default="Tree", show_default=True)(func)
     func = click.option("--cluster", default="tree", show_default=True)(func)
@@ -284,7 +243,7 @@ def cli() -> None:
 @cli.command()
 @_cluster_options
 def up(project: str, cluster: str, tier: str, provider: str, region: str) -> None:
-    """Create the cluster (idempotent) + seed DB user + IP access list."""
+    """Create the cluster, database user and IP access list (idempotent)."""
 
     spec = _spec_from_options(project, cluster, tier, provider, region)
     client = AtlasClient(*_load_credentials())
@@ -313,7 +272,7 @@ def up(project: str, cluster: str, tier: str, provider: str, region: str) -> Non
 @cli.command()
 @_cluster_options
 def update(project: str, cluster: str, tier: str, provider: str, region: str) -> None:
-    """PATCH the cluster to match the spec (e.g. change tier/region)."""
+    """Update the cluster to match the options, such as a new tier or region."""
 
     spec = _spec_from_options(project, cluster, tier, provider, region)
     client = AtlasClient(*_load_credentials())

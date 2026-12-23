@@ -1,10 +1,10 @@
 # Running the MCP server from Pi
 
-Bonus guide for Chapter 5 on using the memory from [Pi](https://pi.dev), an open-source harness. It assumes the local MCP server works, as shown in [Running the MCP server](07_running_mcp_server.md).
+This bonus guide follows section `5.5.2` of the book and uses [Pi](https://pi.dev), an open-source harness. It assumes the local MCP server works, as shown in [Running the MCP server](07_running_mcp_server.md).
 
 ## 1. Install Pi
 
-On macOS or Linux. For other systems, see the [Pi quickstart](https://pi.dev/docs/latest/quickstart):
+Install it on macOS or Linux. For other systems, see the [Pi quickstart](https://pi.dev/docs/latest/quickstart):
 
 ```bash
 curl -fsSL https://pi.dev/install.sh | sh
@@ -20,13 +20,15 @@ Trust the project when asked, as Pi ignores its MCP servers and skills otherwise
 
 ## 2. Check the MCP server
 
-Type `/mcp` within Pi, or, without starting a session, run:
+Type `/mcp` within Pi, or run this without starting a session:
 
 ```bash
 pi mcp list
 ```
 
-Expected outcome: `tree-memory: connected, 8 tools (direct, project)`. It's declared in [`.pi/mcp.json`](../../.pi/mcp.json), and serves the same server as in Claude Code. Its `direct` [exposure](https://docs.pi.dev/latest/mcp#control-tool-exposure) shows the model its tools and `read_mcp_resource`, which saves the pictures from your deployed server. With Pi's default, `codemode`, the model can't find that tool and answers with the link only.
+Expected outcome: `tree-memory: connected, 8 tools (direct, project)`.
+
+Keep the `direct` [exposure](https://docs.pi.dev/latest/mcp#control-tool-exposure) from [`.pi/mcp.json`](../../.pi/mcp.json). With Pi's default, `codemode`, the model can't find `read_mcp_resource`, the tool that saves the pictures from your deployed server.
 
 ## 3. Use the memory
 
@@ -36,9 +38,7 @@ Pi loads the same skill as Claude Code, but you call it with `/skill:tree-memory
 /skill:tree-memory What do I know about context layers?
 ```
 
-Expected outcome: an answer with citations and a list of references.
-
-The other prompts from [Running the MCP server](07_running_mcp_server.md#3-use-the-memory) work the same way.
+The expected outcome and the other prompts are the same as in [Running the MCP server](07_running_mcp_server.md#3-use-the-memory).
 
 ## Next steps
 

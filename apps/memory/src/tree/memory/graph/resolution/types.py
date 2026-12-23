@@ -1,10 +1,4 @@
-"""Resolution types and the shared ``_normalize`` helper.
-
-The Tree memory's resolver chain (``alias`` → ``exact`` → ``fuzzy`` → ``semantic``)
-operates on entity names. Every resolver returns a :class:`ResolvedEntity`
-regardless of whether a match was found — callers branch on ``match_type``
-instead of on exceptions or ``None``.
-"""
+"""Result types and name normalization shared by the resolvers."""
 
 from typing import Literal
 
@@ -14,25 +8,19 @@ from tree.entities.memory import NodeType
 
 
 def _normalize(name: str) -> str:
-    """Return a normalized form of ``name``: lowercase + whitespace-collapsed.
+    """Lowercase ``name`` and collapse its whitespace.
 
-    Example: ``" Alice   Smith "`` → ``"alice smith"``.
-
-    This function is the single source of truth for canonical-form keys used
-    across the resolver chain. The implementation is intentionally identical
-    to the reference Neo4j agent-memory port so chain-ordering behaves
-    predictably.
+    Resolvers compare names in this form, and node ids are built from it.
     """
 
     return " ".join(name.strip().lower().split())
 
 
 class ResolvedEntity(BaseModel):
-    """The output of any resolver call.
+    """Result of a resolver.
 
-    Resolvers never raise on "no match" — they return an instance with
-    ``match_type="none"`` and ``confidence=0.0`` so callers can branch on the
-    field instead of on exceptions.
+    Without a match, ``match_type`` is ``"none"``, ``confidence`` is 0 and
+    ``canonical_name`` is the input name.
     """
 
     original_name: str
@@ -44,12 +32,6 @@ class ResolvedEntity(BaseModel):
 
 
 class ResolutionMatch(BaseModel):
-    """A single candidate considered by a resolver.
-
-    Used by the semantic and composite resolvers (#009) to surface
-    near-misses; the base resolvers in this module do not yet emit these.
-    """
-
     candidate_name: str
     similarity_score: float
     match_type: Literal["alias", "exact", "fuzzy", "semantic"]

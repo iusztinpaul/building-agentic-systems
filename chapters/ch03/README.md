@@ -16,8 +16,6 @@ make memory-check-db
 
 Expected outcome: both runs end with `Done. Flow completed successfully.`, and `tree.documents` grows to about 10,000.
 
-The two optional guides move the same pipeline to the cloud.
-
 ## Guides
 
 1. [Offline batch processing: backfills and crons](01_offline_pipeline.md), section 3.1.2

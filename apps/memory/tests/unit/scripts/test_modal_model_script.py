@@ -1,8 +1,4 @@
-"""The Modal deploy driver: routing, exit codes, guards, dry run and token redaction.
-
-``modal`` (the shared ``run`` fixture) and the Hugging Face API (``hub``) are
-faked, the catalog and the token are this module's own.
-"""
+"""The Modal deploy driver, run with a faked ``modal`` CLI and a faked Hugging Face API."""
 
 from __future__ import annotations
 

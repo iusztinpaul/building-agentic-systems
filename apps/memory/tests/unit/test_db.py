@@ -51,9 +51,7 @@ _RESET_DATABASE = f"{TEST_DATABASE}_mode_reset"
 async def reset_client() -> AsyncIterator[AsyncMongoClient]:
     """A raw client whose throwaway database is seeded like a small deployment.
 
-    ``memory``: a document row, a parent and a child sourcing one Document;
-    ``memory_clusters``: one cluster; ``documents``: one with content (pending
-    after the reset) and one without; ``users``: one tenant.
+    One of the two ``documents`` rows has content, so it is pending after the reset.
     """
 
     client = AsyncMongoClient(settings.mongo.mongo_uri.get_secret_value())
@@ -160,8 +158,6 @@ class _FakeCollection:
 
 
 class _FakeDatabase:
-    """Just the two calls the reconcile makes: ``index_information`` + ``command``."""
-
     def __init__(
         self,
         info: dict[str, dict[str, Any]] | None = None,

@@ -1,17 +1,17 @@
 # Configuring hooks
 
-An optional guide for Chapter 6 on running your own shell commands around the harness's actions. It assumes the harness runs, as shown in [Running the harness](01_running_the_harness.md).
+This bonus guide runs your own shell commands around the harness's actions. It assumes the harness runs, as shown in [Running the harness](01_running_the_harness.md).
 
 ## 1. Where hooks live
 
-Hooks are read from two files, and the project file runs first:
+The harness reads hooks from two files and runs the project's first:
 
 - `./.tree/settings.json`: the project's hooks.
 - `~/.tree/settings.json`: your hooks for every project.
 
 ## 2. An example
 
-Each of the four events takes a list of hooks. `matcher` narrows a tool hook to a tool and an argument prefix:
+`matcher` narrows a tool hook to a tool and an argument prefix:
 
 ```json
 {
@@ -31,7 +31,7 @@ A hook receives the event as JSON on stdin.
 - **Block the call** by exiting non-zero, or by printing `{ "decision": "block", "reason": "..." }`.
 - **Rewrite the prompt**, from `UserPromptSubmit` only, by printing `{ "prompt": "..." }`.
 
-> **Gotcha.** A hook has 5 seconds. A hook that times out counts as a block.
+> **Gotcha.** A hook that runs for more than 5 seconds counts as a block.
 
 ## Next steps
 

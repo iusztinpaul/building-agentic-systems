@@ -6,15 +6,15 @@
 [![Windows (WSL2)](https://img.shields.io/badge/Windows_(WSL2)-supported-brightgreen)](setup/01_installing_the_tools.md#windows)
 [![License](https://img.shields.io/github/license/iusztinpaul/building-agentic-systems)](LICENSE)
 
-This repository contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory, and is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning).
+This is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning). It contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory.
 
 [Learn with your agent](#learn-with-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Costs](#costs) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
 > **The book is not released yet.** The cover, the link to the book at Manning, and the ISBN will be added here at release.
 
-In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halves, wired together by [MCP](https://modelcontextprotocol.io/):
+In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halves, connected over [MCP](https://modelcontextprotocol.io/):
 
-- **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over a FastMCP server.
+- **Memory** ([`apps/memory/`](apps/memory)): a Python app that ingests your documents, turns them into memory, indexes it for hybrid search on MongoDB, and exposes it over an MCP server.
 - **Harness** ([`apps/harness/`](apps/harness)): a minimal TypeScript agent (the `tree` CLI) that queries, explores, and writes to the memory in natural language.
 
 ![Architecture of the system you build in the book: data ingestion, memory, harness, training, inference, and observability](assets/system_architecture.png)
@@ -23,13 +23,13 @@ In *Agent Engineering*, you build Tree one chapter at a time. Tree has two halve
 
 ## Learn with your agent
 
-Open a coding agent, such as Claude Code or Codex, in your clone of this repository, and give it this prompt:
+Open a coding agent, such as Claude Code or Codex, in your clone of this repository. Give it this prompt:
 
 ```text
 Teach me.
 ```
 
-It loads the [`teach-me`](.agents/skills/teach-me/SKILL.md) skill, which turns the agent into your teacher. It finds where you are in the book, shows you each chapter on an animated map of the system, and goes through the setup and the guides with you, pausing for your questions.
+The agent loads the [`teach-me`](.agents/skills/teach-me/SKILL.md) skill and becomes your teacher. It finds where you are in the book and shows you each chapter on an animated map of the system. Then it goes through the setup and the guides with you, and pauses for your questions.
 
 - To pick up where you left off, give it the same prompt.
 - To jump to a chapter, say `Teach me from Chapter 5`.
@@ -39,23 +39,17 @@ If your agent doesn't load skills from `.agents/skills/`, ask it to read and fol
 
 ## The mental model
 
-The mental model below summarizes the contents covered in this book.
-
 ![How the system grows from Chapter 1 to Chapter 12, each chapter adding its part to the architecture](assets/journey_so_far.gif)
 
 *The system you build, chapter by chapter.*
 
-For the full experience, open [`assets/journey/map.html`](assets/journey/map.html) in your browser from your clone, and step through the chapters, one at a time or everything so far.
+To step through the chapters yourself, open [`assets/journey/map.html`](assets/journey/map.html) from your clone in your browser.
 
 ### One system, not one folder per chapter
 
-The code works as a whole. The book builds an end-to-end AI system made of multiple pipelines, modules, and layers, and splitting it into an isolated directory per chapter would defeat the purpose of learning how such a system fits together.
+The book teaches how the pipelines, modules, and layers of an AI system fit together. An isolated folder per chapter would hide that, so the code is one system.
 
-Instead, the code is organized into deep modules that run by themselves:
-
-- While you read a chapter, you run only the modules of that chapter, even though the rest of the code sits next to them.
-- The modules are separated logically and structurally, so they are easy to operate, run, navigate, and play with.
-- At the same time, you see the whole system unfold as you progress through the book.
+Each module still runs by itself. While you read a chapter, you run only the modules of that chapter, even though the rest of the code sits next to them.
 
 ## Table of contents
 
@@ -83,9 +77,9 @@ If something fails, see [Troubleshooting](setup/04_troubleshooting.md).
 
 ## Prerequisites
 
-The most important prerequisite is being comfortable with Python, including `async` code, as most of the code is written in it.
+You need to be comfortable with Python, including `async` code, as most of the code is written in it.
 
-It also helps, but it's not required, to have:
+It helps, but is not required, to have:
 
 - Called an LLM through an API, such as Gemini or Claude.
 - Run commands in a terminal and used Docker. The guides give you every command.
@@ -95,9 +89,9 @@ For the tools to install, see [Base setup](setup/README.md).
 
 ## Hardware requirements
 
-The code runs on a conventional laptop, with no GPU. We tested it on a MacBook Pro (Apple M2 Max, 32 GB of RAM), where the idle local stack uses about 3 GB of RAM.
+The code runs on a laptop, with no GPU. We tested it on a MacBook Pro (Apple M2 Max, 32 GB of RAM), where the idle local stack uses about 3 GB of RAM.
 
-The heavy computation, the LLMs and the embedding models, runs behind APIs:
+The LLMs and the embedding models run behind APIs:
 
 | API | Used for |
 | --- | --- |
@@ -137,7 +131,7 @@ building-agentic-systems/
 
 ## Questions, feedback, and contributing
 
-We welcome all feedback and questions about the book and the code:
+We welcome feedback on the book and the code:
 
 - **Questions, ideas, and feedback:** post them in [GitHub Discussions](https://github.com/iusztinpaul/building-agentic-systems/discussions) or on the Manning forum (the link will be added here when the book gets its page).
 - **Bugs in the code or the guides:** open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues/new/choose).

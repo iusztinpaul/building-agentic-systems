@@ -1,5 +1,6 @@
-"""The **Embedding map** payloads: which points are drawn, in whose colour, and
-what the legend and the warning count."""
+"""Which points an **Embedding map** payload draws, in which colour, and what its legend
+and warning count.
+"""
 
 from pathlib import Path
 from typing import Any

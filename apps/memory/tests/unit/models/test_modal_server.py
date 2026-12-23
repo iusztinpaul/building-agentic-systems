@@ -1,9 +1,3 @@
-"""Unit tests for :mod:`tree.models.modal_server`: the URL lookup, the served
-model discovery and the smoke test of each kind.
-
-``modal.Server``, ``aiohttp.ClientSession`` and the health poller are faked.
-"""
-
 import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -39,8 +33,9 @@ _SERVED = {"data": [{"id": "served/model"}]}
 
 
 class _Http:
-    """Answers each request with the next of ``answers`` and records it with
-    the options of the session it was sent through."""
+    """Answers each request with the next of ``answers`` and records it with the options
+    of its session.
+    """
 
     def __init__(self) -> None:
         self.answers: list[tuple[int, dict[str, Any]] | Exception] = []

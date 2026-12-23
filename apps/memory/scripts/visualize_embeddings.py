@@ -1,46 +1,3 @@
-"""
-Render the **Embedding map** of one user's memory as an interactive HTML file.
-
-READS the latest **Clustering run** and draws it (ADR-007 Decision 8) — it never
-clusters. `make memory-run-clustering-pipeline` is what produces the data; this
-command only turns the stored `cluster_id` / `viz {x, y, run_id}` fields into a
-picture, so it is instant and needs no served workflows, no Prefect and no LLM.
-It plots the chunks of EVERY document — a local file has no size limit; the
-``visualize_memory_embeddings`` MCP tool keeps ``query.full_graph_max_docs``
-(250) because its resource read fails through Horizon on a larger map. The
-summary says ``N of M chunks`` and the legend counts the whole run.
-
-``--query`` draws the child chunks a hybrid search matched in colour over every
-other chunk in grey — no cluster colours. Only this command draws the grey
-cloud: the MCP tool shows the matches alone, because the cloud pushed its
-inline payload past what Horizon delivers.
-
-Three outcomes that are NOT failures of the renderer:
-
-* No embedded chunk for this user → the command prints the "nothing to map"
-  message and exits 1, rather than opening an empty canvas.
-* No run for this user → nothing has 2D coordinates: the command prints the
-  "N/N chunks don’t have a 2D embedding. …" warning, writes no file and exits 1.
-* Chunks ingested since the last run → the FIRST line of stdout is the warning
-  "N/M chunks don’t have a 2D embedding. …"; those points are
-  omitted from the map and counted in its legend.
-
-A separate command rather than a flag on ``visualize_structure.py``: that one
-draws rows and their links and branches on the mode, while the map draws stored
-coordinates and is identical in ``rag`` and ``graphrag``.
-
-Every read is scoped to a ``user_id`` (#020): defaults to the current-session
-user; override with ``USER_ID=<ObjectId>`` or ``USER_IDENTIFIER=<handle>`` (the
-Makefile wires these).
-
-Usage:
-    make memory-visualize-embeddings                          # current user
-    make memory-visualize-embeddings HULLS=true               # outline clusters
-    make memory-visualize-embeddings QUERY="Agentic RAG"      # matches over grey
-    make memory-visualize-embeddings USER_IDENTIFIER=paul OUTPUT=/tmp/map.html
-    uv run python scripts/visualize_embeddings.py --hulls --no-open
-"""
-
 import asyncio
 import logging
 import webbrowser
@@ -75,7 +32,7 @@ logger = logging.getLogger(__name__)
 async def _query_payload(
     client: Any, database: str, user_id: PydanticObjectId, query: str, top_k: int
 ) -> dict[str, Any]:
-    """The query view's payload: the matches over the grey reference cloud."""
+    """Return the payload for the chunks that match, or exit 1 when none do."""
 
     try:
         retrieval = await retrieve_parents(
@@ -109,6 +66,12 @@ async def _run(
     output: str | None,
     no_open: bool,
 ) -> None:
+    """Draw the map without the document cap of the MCP tool.
+
+    The warning is printed first, so that an operator who reads one line learns
+    that the map is stale.
+    """
+
     client = await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(),
         settings.mongo.mongo_initdb_database,
@@ -129,8 +92,6 @@ async def _run(
             click.echo(unclustered_warning(embedding_map) or NO_EMBEDDINGS_MESSAGE)
             raise SystemExit(1)
         payload = to_embedding_map_payload(embedding_map, hulls=hulls)
-    # The warning comes BEFORE the path: an operator who reads one line of
-    # output must learn the map is stale, not where it was written.
     if payload["warning"]:
         click.echo(payload["warning"])
 
@@ -138,7 +99,7 @@ async def _run(
     if not no_open:
         try:
             webbrowser.open(path.resolve().as_uri())
-        except Exception:  # noqa: BLE001 — a missing browser never fails a render.
+        except Exception:  # noqa: BLE001
             logger.debug("Could not open a browser for %s", path, exc_info=True)
 
     click.echo(f"Wrote {path}")
@@ -191,7 +152,12 @@ def main(
     output: str | None,
     no_open: bool,
 ) -> None:
-    """Render the resolved user's embedding map from the latest clustering run."""
+    """Render one user's embedding map as an interactive HTML file.
+
+    The map shows the latest run of make memory-run-clustering-pipeline. Chunks
+    ingested after that run are left out, and a warning counts them. When there is
+    nothing to draw, the command writes no file and exits 1.
+    """
 
     asyncio.run(_run(user_id, user_identifier, query, top_k, hulls, output, no_open))
 

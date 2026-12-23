@@ -18,7 +18,6 @@ export function Input({
   placeholder = "ask Tree something…",
 }: InputProps): React.ReactElement {
   if (disabled) {
-    // While the loop is running we show the typed prompt but don't accept new input.
     return (
       <Box>
         <Text color="gray">&gt; </Text>

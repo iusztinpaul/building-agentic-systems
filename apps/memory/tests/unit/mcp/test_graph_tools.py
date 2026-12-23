@@ -33,8 +33,6 @@ _UID = "65f1a2b3c4d5e6f7a8b9c0d1"
 
 @pytest.fixture
 def request_user_id() -> str:
-    """The patched **Request user** seam resolves to this module's tenant."""
-
     return _UID
 
 
@@ -171,8 +169,9 @@ async def _no_closure(
 async def _star_search(
     mocker, max_results: int, *, closure: bool = True, visualize: bool = False
 ) -> str | ToolResult:
-    """``search_memory`` over the real ``expand_graph`` on the star fixture:
-    11 rows from the hop, then 4 rows from the ``part_of`` closure."""
+    """``search_memory`` over the real ``expand_graph`` on the star fixture, which gives
+    11 rows from the hop, then 4 rows from the ``part_of`` closure.
+    """
 
     client = {
         "test_db": {MEMORY_COLLECTION: FakeMemoryCollection(chunk_star_rows(_UID))}

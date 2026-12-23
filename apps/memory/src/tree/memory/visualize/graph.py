@@ -1,61 +1,7 @@
-"""The Graph renderer: draw a ``MemoryStructure`` as interactive HTML.
+"""The **Graph renderer**, which draws a payload as an interactive HTML page.
 
-Single home of the **Graph renderer** (ADR-005, ADR-011): the browser-side
-graphology (graph model) + d3-force (live layout) + Sigma.js (WebGL) stack,
-loaded as pinned ESM from jsdelivr. Every graph surface — the
-``visualize_structure.py`` CLI, the ``visualize_memory_structure`` MCP tool
-(both modes: the rag **Memory structure** tree and the graphrag knowledge
-graph), the ``query_memory`` / ``search_memory`` tools — consumes the same
-**Graph payload** built here and the same HTML templates; no surface owns
-rendering code of its own.
-
-What lives here:
-
-* :func:`to_graph_payload` — ``MemoryStructure`` → the renderer-agnostic
-  ``{nodes, edges, controls}`` **Graph payload** (curated hover metadata,
-  palette colours, a per-role node ``size``, every edge endpoint materialised
-  as a node, and the force / display defaults the template seeds from).
-* :data:`_GRAPH_STYLE` / :data:`_BODY_MARKUP` / :data:`_RENDER_JS` +
-  :func:`_resolve_static` — the shared CSS / DOM / JS spliced into a template.
-* :func:`render_graph_html` — the self-contained HTML as a string (data
-  embedded inline as ``const DATA = …``, so it works as a plain ``file://``
-  page); the MCP **Graph file** stores its gzip.
-* :func:`_render_graph_file` — write that HTML to a file under the one output
-  convention ``.tree/graphs/<query-slug>-<UTC-stamp>.html``.
-* :func:`densify_document_ranks` — re-key a TRUNCATED payload's ``docRank``
-  on the document stars it draws.
-* :func:`visualize_query_result` — the CLI-facing entry point.
-
-The UI is themed after the "Tree Memory" design: a header with live counts +
-node search, a per-type legend, and zoom controls. Node labels show only the
-name; hovering a node or edge shows a tooltip with its name / relationship type
-plus a curated metadata card. The layout is LIVE (ADR-011): d3-force keeps
-ticking until it cools; dragging a node pulls its neighbours along and DROPS it
-as a **Pinned node** (dark centre dot), which a double-click unpins. A click
-selects a node (orange ring), Shift+click toggles, Shift+drag on the stage
-box-selects, Esc or a stage click clears; dragging a selected node moves the
-whole selection, and every dragged node carries its unpinned direct
-``part_of`` children rigidly. A collapsible Controls panel (top-left), seeded
-from ``payload["controls"]``, tunes the forces (reheat), the display (redraw
-only) and offers Pause / Unpin all / Reset to defaults. On a ranked payload
-(``controls.documents``: the **Full graph** by recency, a query view by search
-relevance) its first section is a ``Documents`` slider that hides nodes beyond
-the N best-ranked documents in Sigma AND in the simulation.
-
-Needs network at VIEW time (the libraries load from the CDN rather than being
-vendored — ADR-005 decision 2); offline, the page renders an empty canvas.
-
-Dependency direction is memory ← mcp: this module imports NOTHING from
-``tree.mcp``. MCP-only concerns (the tools, the ``graphs://`` download
-resource) live in ``tree.mcp.graph_download``, which imports from here.
-
-The template also draws the **Embedding map** (ADR-007 §2) through four
-OPTIONAL payload keys — ``layout: "fixed"`` (use each node's ``x``/``y`` and
-build no simulation; drag, pin and the display knobs still work), ``legend``
-(explicit rows instead of the per-type one; a row's ``cluster_id`` colours the
-lean map nodes, which ship no ``color`` of their own), ``warning`` (an amber
-banner) and ``hulls`` (the convex-hull overlay). A payload without them renders the live
-graph; the map payload builder is :mod:`tree.memory.visualize.embeddings`.
+The page loads its libraries from a CDN. Without a network connection it shows
+an empty canvas.
 """
 
 import json
@@ -73,52 +19,27 @@ from tree.memory.rag.types import MemoryStructure
 
 logger = logging.getLogger(__name__)
 
-_FALLBACK_COLOUR = Colours.BLACK_LEVEL_1  # unknown / unmapped node types
+_FALLBACK_COLOUR = Colours.BLACK_LEVEL_1
 
-# Node-type palette tuned for a WHITE background, drawn from the brand palette
-# (``Colours``). Three hue families: brown = entities, blue = documents/
-# structure, orange = knowledge/events. The ONE palette of the Graph
-# renderer — every surface (CLI file, MCP download) draws from it.
 _NODE_COLOURS: dict[str, str] = {
-    # Structural
     "document": Colours.GREEN_LEVEL_3,
     "chunk": Colours.GREEN_LEVEL_2,
-    # POLE+O
     "person": Colours.ORANGE_LEVEL_4,
     "object": Colours.ORANGE_LEVEL_2,
     "location": Colours.BROWN_LEVEL_4,
     "event": Colours.BROWN_LEVEL_2,
     "organization": Colours.BROWN_LEVEL_1,
-    # Others
     "preference": Colours.BLUE_LEVEL_2,
     "fact": Colours.BLUE_LEVEL_4,
 }
 
-# Browser deps, pinned (ADR-011 §2). Sigma v3 declares no UMD global, so every
-# dep loads as ESM via jsdelivr's +esm endpoint. The d3-force bundle imports
-# its own three deps (d3-quadtree / d3-dispatch / d3-timer) from jsdelivr, so
-# ONE import line replaces the four ordered UMD <script> tags pulse needs.
 _GRAPHOLOGY_CDN = "https://cdn.jsdelivr.net/npm/graphology@0.26.0/+esm"
 _SIGMA_CDN = "https://cdn.jsdelivr.net/npm/sigma@3.0.3/+esm"
 _D3_FORCE_CDN = "https://cdn.jsdelivr.net/npm/d3-force@3.0.0/+esm"
 
-# Node radius by role (ADR-011 §6): a document outranks its parent chunks,
-# which outrank the child chunks they split into, so a document→chunk star
-# reads at a glance. Keys are ``type`` or ``type:subtype``; only a chunk's
-# subtype is a role, so an entity is looked up by its bare type.
 _NODE_SIZES: dict[str, int] = {"document": 10, "chunk:parent": 7, "chunk:child": 4}
-_DEFAULT_NODE_SIZE = 6  # entities, ``unknown`` endpoints, a role-less chunk
+_DEFAULT_NODE_SIZE = 6
 
-# What the template seeds the live d3-force simulation and its reducers with
-# (ADR-011 §6 — Python decides, the JS obeys). ``forces`` mirror pulse's
-# sliders (repel is multiplied by the template's REPEL_SCALE = 30); ``gravity``
-# is the strength of the forceX(0) / forceY(0) pair (ADR-011 §1): a compact
-# layout (the real full graph's extent 4511 -> 1669 at 0.05, no overlaps) with
-# edge-less nodes held near the stars — 0 disables it. It does NOT keep a
-# reveal inside a frozen viewport (it shrinks that viewport too, task 165 Log):
-# the one auto-fit after a Documents reveal does;
-# ``display`` values are MULTIPLIERS / switches over what Python resolved
-# (``nodeSize: 1.0`` draws each node's ``size`` as is).
 _DEFAULT_FORCES: dict[str, float] = {
     "centre": 0.2,
     "gravity": 0.05,
@@ -135,9 +56,6 @@ _DEFAULT_DISPLAY: dict[str, float | bool] = {
 }
 
 
-# Curated metadata surfaced on node / edge hover + the dashboard table. Kept
-# small on purpose: the full ``properties`` dump is left out so tooltips and
-# table cells stay legible.
 _NODE_META_FIELDS = ("subtype", "description", "confidence", "aliases", "created_at")
 _EDGE_META_FIELDS = (
     "semantic_type",
@@ -149,12 +67,10 @@ _EDGE_META_FIELDS = (
 
 
 def _curated_meta(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
-    """Pull a curated, JSON-safe metadata subset off a node / edge row.
+    """Return the non-empty ``fields`` of a row as JSON-safe values.
 
-    Empty / null / empty-list values are dropped so the hover card and table
-    cells stay sparse. Datetimes are ISO-8601 strings (the payload is
-    ``json.dumps``-ed for the HTML file variant), floats are rounded for
-    display, and lists are comma-joined.
+    The hover card shows them. It leaves out the full ``properties`` to stay
+    legible.
     """
 
     meta: dict[str, Any] = {}
@@ -174,7 +90,7 @@ def _curated_meta(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any
 
 
 def _node_size(node_type: str, subtype: str | None) -> int:
-    """The radius a node is drawn at, by role (see ``_NODE_SIZES``)."""
+    """Return the radius of a node. A subtype changes the radius of a chunk only."""
 
     if node_type == "chunk" and subtype:
         return _NODE_SIZES.get(f"chunk:{subtype}", _DEFAULT_NODE_SIZE)
@@ -186,40 +102,21 @@ def to_graph_payload(
     *,
     document_order: Literal["recency", "relevance"] = "recency",
 ) -> dict[str, Any]:
-    """Flatten a ``MemoryStructure`` into a graph ``{nodes, edges, controls}`` payload.
+    """Build the **Graph payload** of a ``MemoryStructure``.
 
-    A graphrag ``QueryResult`` is one; so is the rag **Memory structure**, whose
-    ``part_of`` edges were synthesised from ``parent_id``.
+    The renderer drops an edge with a missing endpoint, so such an endpoint
+    becomes a node of type ``unknown``.
 
-    Every edge endpoint is guaranteed to also exist as a node — partial graphs
-    may reference nodes that were not in the seed set, and the renderer drops
-    edges with a dangling endpoint. Endpoints discovered only via edges are
-    added with type ``"unknown"``; labels come from the shared
-    leading-prefix display-name logic (:func:`_extract_display_name`).
+    Rows with a ``doc_rank`` turn on the ``Documents`` slider. By ``recency`` the
+    slider starts at ``query.full_graph_shown_docs``. By ``relevance`` it starts
+    at every document, because ``top_k`` already limits a query result.
 
-    Each node and edge carries a curated ``meta`` dict (see ``_curated_meta``)
-    surfaced on hover and in the dashboard table; nodes materialised only from a
-    dangling edge endpoint get an empty ``meta``.
+    A row has a ``child_count`` when the query pulled in none of the children of
+    that parent chunk.
 
-    Each node also carries its drawn ``size`` by role (:func:`_node_size`), and
-    ``controls`` ships the force / display defaults the template seeds its live
-    layout and reducers from.
-
-    A row stamped ``doc_rank`` — by recency on the **Full graph**
-    (:func:`fetch_full_graph`), by search relevance on a seed-based query view
-    (:func:`~tree.memory.graph.retrieval.query_memory`) — gives its node a
-    ``docRank``, and then ``controls.documents`` = ``{shown, total, order}``:
-    the gate for the renderer's ``Documents`` slider. ``order`` is the
-    caller's ``document_order`` (Python decides which ranking the rows carry);
-    ``total`` is the deepest rank; ``shown`` is ``query.full_graph_shown_docs``
-    clamped to ``query.full_graph_max_docs`` and to ``total`` for ``recency``,
-    and ``total`` for ``relevance`` — a query result is ``top_k`` seeds wide,
-    so its slider narrows, it never caps (task 168). An unranked payload (an
-    NL ``query_memory`` pipeline's rows) carries neither.
-
-    A parent chunk a query view stamped ``child_count`` (its children exist but
-    none was pulled in, ADR-011 §8) gives its node a ``childCount``, which the
-    hover card shows; every other node has no such key.
+    The template multiplies the ``repel`` force by 30. The ``gravity`` force
+    holds nodes without edges near the rest, and 0 turns it off. The
+    ``nodeSize`` and ``linkThickness`` display values are multipliers.
     """
 
     nodes: list[dict[str, Any]] = []
@@ -241,8 +138,8 @@ def to_graph_payload(
         node: dict[str, Any] = {
             "id": node_id,
             "type": node_type,
-            "name": name,  # full, untruncated — shown on hover / click
-            "label": _truncate(name, 40),  # shown on the canvas
+            "name": name,
+            "label": _truncate(name, 40),
             "color": _NODE_COLOURS.get(node_type, _FALLBACK_COLOUR),
             "size": _node_size(node_type, subtype),
             "meta": meta or {},
@@ -302,18 +199,11 @@ def to_graph_payload(
 
 
 def densify_document_ranks(payload: dict[str, Any]) -> dict[str, Any]:
-    """Re-key a payload's ``docRank`` on the document stars it actually draws.
+    """Renumber ``docRank`` over the documents that a truncated payload draws.
 
-    A view built from TRUNCATED rows (``search_memory(visualize=True)`` keeps
-    ``max_results`` of them) can draw rows ranked 2 while rank 1's document
-    and every row it owns were cut — the slider at 1 would then empty the
-    canvas (task 168 QA). The drawn ``document`` nodes' ranks are renumbered
-    densely ``1..k`` in their original order; a node whose rank no drawn
-    star carries loses ``docRank`` (always shown); ``controls.documents``
-    becomes ``total = k`` with ``shown`` = the drawn stars the old default
-    showed (at least 1), or is dropped when no star is drawn. A dense payload
-    (every surface that does not truncate) comes back unchanged. Pure: the
-    input is never mutated.
+    Truncated rows can hold rank 2 without rank 1, and the slider at 1 would
+    then empty the canvas. A node whose document is not drawn loses its
+    ``docRank`` and always shows.
     """
 
     documents = (payload.get("controls") or {}).get("documents")
@@ -350,49 +240,32 @@ def densify_document_ranks(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _slugify(text: str, max_len: int = 48) -> str:
-    """Turn a query into a filesystem-safe filename stem."""
-
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:max_len].strip("-") or "graph"
 
 
 def _default_graph_path(query: str) -> Path:
-    """Build a unique, discoverable output path under ``.tree/graphs/``.
-
-    Filename is ``<query-slug>-<UTC-timestamp>.html`` so repeated renders never
-    clobber each other and the file is easy to find / share.
-    """
+    """Return a path with a UTC stamp, so that a later render does not overwrite it."""
 
     stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
     return GRAPHS_DIR / f"{_slugify(query)}-{stamp}.html"
 
 
 def _payload_noun(payload: dict[str, Any]) -> str:
-    """What this payload IS, in the operator's words: a map or a graph.
+    """Return the word for a payload in messages to the user.
 
-    ONE mechanism behind every user-visible string about a rendered payload
-    (this module's log line and ``tree.mcp.graph_download``'s delivery
-    sentences): an **Embedding map** is the payload that draws stored
-    coordinates (``layout: "fixed"``), everything else is a **Graph payload**.
-    Calling a map a "graph" is wrong in `rag` mode, where no graph exists at
-    all, and the glossary keeps the two terms distinct — the map has no edges.
+    An **Embedding map** has no edges by design, so a message must not call it a
+    graph.
     """
 
     return "embedding map" if payload.get("layout") == "fixed" else "graph"
 
 
 def render_graph_html(payload: dict[str, Any]) -> str:
-    """Render a payload into the self-contained HTML page, data embedded inline.
+    """Render a **Graph payload** or an **Embedding map** payload as one HTML page.
 
-    Takes any payload the ONE template understands: a **Graph payload** or an
-    **Embedding map** payload. The page carries its data directly
-    (``const DATA = …``), so it works as a plain ``file://`` page. Shared by
-    :func:`_render_graph_file` (the CLI and the local stdio server write it to
-    disk) and the MCP **Graph download** (which stores its gzip as a **Graph
-    file**).
-
-    Every ``<`` in the data is escaped, so a label holding ``</script>`` or
-    ``<!--<script>`` cannot change how the page around it is parsed.
+    Every ``<`` in the data is escaped, so a label that holds ``</script>``
+    cannot change how the page is parsed.
     """
 
     data_json = json.dumps(payload).replace("<", "\\u003c")
@@ -404,14 +277,9 @@ def _render_graph_file(
     query: str = "",
     output: Path | None = None,
 ) -> Path:
-    """Write :func:`render_graph_html`'s page to a file and return its path.
+    """Write the page to ``output`` and return its path.
 
-    Used by the CLI and, on a local ``stdio`` MCP server only, by the file
-    branch's open-in-browser convenience (a remote server stores a **Graph
-    file** instead and writes nothing to disk).
-
-    Defaults to a uniquely-named file under ``.tree/graphs/`` (created on
-    demand); pass ``output`` to write somewhere specific.
+    The default is a new file under ``.tree/graphs/``.
     """
 
     html = render_graph_html(payload)
@@ -419,8 +287,6 @@ def _render_graph_file(
     path = output or _default_graph_path(query)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(html, encoding="utf-8")
-    # A map has no edges BY DESIGN, so "0 edges" would read as a broken render
-    # (the same reasoning as the template's header counts).
     noun = _payload_noun(payload)
     documents = (payload.get("controls") or {}).get("documents")
     counts = f"{len(payload['nodes'])} nodes, {len(payload['edges'])} edges"
@@ -443,24 +309,16 @@ def visualize_query_result(
     query: str = "",
     document_order: Literal["recency", "relevance"] | None = None,
 ) -> Path:
-    """Render a ``MemoryStructure`` to a self-contained HTML file and return its path.
-
-    The CLI-facing entry point of the **Graph renderer**: builds the **Graph
-    payload** and hands it to :func:`_render_graph_file`.
+    """Render a ``MemoryStructure`` to an HTML file and return its path.
 
     Args:
-        result: The query result (or full graph) to draw.
-        output: Explicit destination file. ``None`` (the default) writes to
-            ``.tree/graphs/<query-slug>-<UTC-stamp>.html``.
-        open_browser: Pop the file open locally. BEST EFFORT — a headless or
-            remote host simply gets no browser, never an exception.
-        query: The query text, used for the default filename's slug — and,
-            unless ``document_order`` is given, the ranking: a query view's
-            documents rank by relevance, the **Full graph**'s (no query) by
-            recency.
-        document_order: The ranking the rows carry, when the slug is not a
-            query (the rag no-query view is slugged ``structure`` yet ranked
-            by recency).
+        output: Defaults to ``.tree/graphs/<query-slug>-<UTC-stamp>.html``.
+        open_browser: Best effort. A host without a browser raises no error.
+        query: Names the default file. It also sets the default
+            ``document_order``, which is ``relevance`` with a query and
+            ``recency`` without one.
+        document_order: Set it when ``query`` holds a file name and not a
+            query.
     """
 
     if document_order is None:
@@ -473,7 +331,7 @@ def visualize_query_result(
     if open_browser:
         try:
             webbrowser.open(path.resolve().as_uri())
-        except Exception:  # noqa: BLE001 — a missing browser must never fail a render.
+        except Exception:  # noqa: BLE001
             logger.debug("Could not open a browser for %s", path, exc_info=True)
 
     return path
@@ -486,14 +344,10 @@ def _truncate(text: str, max_len: int) -> str:
 
 
 def _extract_display_name(node_id: str, node_type: str, props: dict) -> str:
-    """Derive a human-readable label from a node row.
+    """Return the canonical name of a node, or the name part of its id.
 
-    Prefers ``properties.canonical_name`` (set by the resolver for typed
-    nodes). Falls back to stripping the ``{user_id}:{type}:`` prefix from
-    the canonical ``_id`` (``{24-char ObjectId}:{type}:{name}`` per the
-    Phase-1 multi-tenancy ID scheme). Names themselves may contain
-    further ``:`` segments (e.g. chunk ids), so we strip only the two
-    leading prefix segments rather than splitting from the right.
+    An id has the form ``{user_id}:{type}:{name}``. The name can hold more ``:``
+    characters, as chunk ids do.
     """
 
     canonical = props.get("canonical_name") if isinstance(props, dict) else None
@@ -506,12 +360,6 @@ def _extract_display_name(node_id: str, node_type: str, props: dict) -> str:
     return node_id
 
 
-# ---------------------------------------------------------------------------
-# HTML templates. Plain (non-f) strings: they contain JS ``{}`` blocks that
-# must reach the browser verbatim. Shared pieces are spliced in via
-# ``str.replace`` on ``__TOKEN__`` placeholders (no brace-doubling).
-# ---------------------------------------------------------------------------
-
 _GRAPH_STYLE = """\
   <style>
     :root {
@@ -523,7 +371,6 @@ _GRAPH_STYLE = """\
       overflow: hidden; }
     #wrap { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
 
-    /* Header */
     #header { display: flex; align-items: center; gap: 14px; padding: 9px 14px;
       background: var(--panel); border-bottom: 1px solid var(--border); z-index: 3; }
     #brand { font-weight: 700; font-size: 15px; letter-spacing: 0.2px; color: #000000; }
@@ -531,10 +378,9 @@ _GRAPH_STYLE = """\
     #search { margin-left: auto; width: 240px; max-width: 45%; padding: 6px 10px;
       background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
       color: var(--text); font-size: 12px; outline: none; }
-    /* Embedding-map extras. Both carry the `hidden` attribute until the payload
-       asks for them, so the ``display:flex`` needs the explicit override. */
     #warning { display: block; font-size: 12px; padding: 4px 9px; border-radius: 6px;
       background: #fff3bf; border: 1px solid #f08c00; color: #7c4a03; }
+    /* A `display` rule overrides the `hidden` attribute. */
     #warning[hidden] { display: none; }
     #hulls-toggle { display: flex; align-items: center; gap: 5px; font-size: 12px;
       color: var(--muted); cursor: pointer; user-select: none; }
@@ -542,15 +388,10 @@ _GRAPH_STYLE = """\
     #search:focus { border-color: var(--accent1); }
     #search::placeholder { color: var(--muted); }
 
-    /* Graph stage */
     #stage { position: relative; flex: 1; min-height: 0; }
     #sigma-container { width: 100%; height: 100%; }
-    /* The overlay (cluster hulls, pin dots) is drawn ON TOP of Sigma's
-       canvases (Sigma has no primitive for either) but must never swallow a
-       hover / drag — hence pointer-events. */
     #overlay { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 
-    /* Legend */
     #legend { position: absolute; top: 10px; right: 12px; font-size: 11px; z-index: 2;
       background: rgba(255,255,255,0.92); border: 1px solid var(--border);
       padding: 8px 10px; border-radius: 10px; max-height: 60%; overflow: auto; }
@@ -560,13 +401,11 @@ _GRAPH_STYLE = """\
     #legend span.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     #legend span.size { margin-left: auto; padding-left: 10px; color: var(--muted); }
 
-    /* Controls panel: top-left (the legend owns the top-right). The toggle
-       hides #panel-body, leaving just the button. */
     #panel { position: absolute; top: 10px; left: 12px; z-index: 2; width: 190px;
       box-sizing: border-box; font-size: 11px; background: rgba(255,255,255,0.92);
       border: 1px solid var(--border); padding: 6px 10px; border-radius: 10px;
       max-height: calc(100% - 20px); overflow: auto; }
-    #panel:has(#panel-body[hidden]) { width: auto; }   /* collapsed: hug the button */
+    #panel:has(#panel-body[hidden]) { width: auto; }
     #panel button { padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 11px;
       background: var(--panel); color: var(--text); border: 1px solid var(--border); }
     #panel button:hover { border-color: var(--accent1); }
@@ -581,7 +420,6 @@ _GRAPH_STYLE = """\
     #panel input[type=range] { width: 100%; }
     #panel .panel-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
 
-    /* Hover tooltip: full, untruncated name + type/subtype + curated metadata. */
     #tooltip { position: absolute; z-index: 5; display: none; pointer-events: none;
       max-width: 300px; background: rgba(255,255,255,0.97); border: 1px solid var(--border);
       color: var(--text); font-size: 12px; padding: 7px 10px; border-radius: 8px;
@@ -589,13 +427,11 @@ _GRAPH_STYLE = """\
     #tooltip.show { display: block; }
     #tooltip .tt-title { font-weight: 600; }
 
-    /* Key/value metadata rows shown inside the tooltip. */
     #tooltip .meta { margin-top: 5px; }
     .meta-row { display: flex; gap: 8px; font-size: 11px; margin: 2px 0; }
     .meta-k { color: var(--muted); flex: 0 0 auto; min-width: 62px; text-transform: capitalize; }
     .meta-v { color: var(--text); flex: 1; word-break: break-word; }
 
-    /* Zoom controls */
     #zoom { position: absolute; right: 12px; bottom: 12px; z-index: 3;
       display: flex; flex-direction: column; gap: 6px; }
     #zoom button { width: 32px; height: 32px; border-radius: 8px; cursor: pointer;
@@ -604,7 +440,6 @@ _GRAPH_STYLE = """\
     #zoom button:hover { border-color: var(--accent1); color: var(--accent2); }
   </style>"""
 
-# The page's DOM markup.
 _BODY_MARKUP = """\
   <div id="wrap">
     <div id="header">
@@ -631,18 +466,14 @@ _BODY_MARKUP = """\
     </div>
   </div>"""
 
-# graphology + Sigma + d3-force render. Defines render(payload). Expects Graph /
-# Sigma / forceSimulation / forceLink / forceManyBody / forceCenter imported
-# above, and the _BODY_MARKUP DOM present.
 _RENDER_JS = """\
     const countsEl = document.getElementById("counts");
 
-    // HTML-escape user-controlled metadata before it reaches innerHTML.
+    /** The metadata comes from user content and ends up in `innerHTML`. */
     function esc(s) {
       return String(s).replace(/[&<>"']/g, (c) =>
         ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
-    // Render a curated {key: value} meta dict as key/value rows (or "").
     function metaRows(meta) {
       const keys = meta ? Object.keys(meta) : [];
       if (!keys.length) return "";
@@ -652,43 +483,40 @@ _RENDER_JS = """\
       ).join("") + "</div>";
     }
 
+    /**
+     * An **Embedding map** has no edges, so its header shows the payload `summary`.
+     * A count of 0 edges would look like a broken graph.
+     *
+     * The `data-*` attributes on `body` report the state of the page to headless
+     * checks. Nothing that the page draws depends on them.
+     */
     function render(payload) {
       const { nodes, edges } = payload;
       const container = document.getElementById("sigma-container");
       container.innerHTML = "";
-      // Rebuild the panel's rows (bound to any previous renderer) from this
-      // payload.
       const panelBody = document.getElementById("panel-body");
       panelBody.textContent = "";
-      delete document.body.dataset.docs;   // set again below on a ranked payload only
+      delete document.body.dataset.docs;
       document.getElementById("panel").hidden = !nodes.length;
 
       if (!nodes.length) { countsEl.textContent = "No graph data returned."; return; }
 
-      // Optional Embedding-map keys. Absent (a Graph payload) => the live
-      // d3-force layout, per-type legend, no banner, no hulls.
+      /**
+       * A fixed layout keeps the stored UMAP coordinates. A force pass would move
+       * every point away from the position it was clustered at.
+       */
       const isFixed = payload.layout === "fixed";
       const legendRows = Array.isArray(payload.legend) ? payload.legend : null;
-      // Display knobs: multipliers / switches over what Python resolved. Both
-      // payload builders ship them; a hand-made fixed-layout payload without
-      // `controls` simply draws as is.
       const display = Object.assign(
         { nodeSize: 1, linkThickness: 1, labelFade: 1, arrows: true, edgeLabels: true },
         payload.controls && payload.controls.display);
 
-      // Header counts. A map has no edges, so "N nodes · 0 edges" would read as
-      // a broken graph; its payload summary already counts the two things that
-      // matter ("1448 chunks in 37 clusters (+63 noise)").
       countsEl.textContent = isFixed && typeof payload.summary === "string"
         ? payload.summary.replace(/^Embedding map(?: for )?:? ?/, "")
         : nodes.length + " nodes · " + edges.length + " edges";
       const hullsEnabled = legendRows !== null && typeof payload.hulls === "boolean";
 
-      // ONE colour resolver for every site that paints a node. A Graph payload
-      // node ships its own `color`; a lean Embedding-map node does not — its
-      // legend row (matched on `cluster_id`, noise -1) carries the hue. Any
-      // other negative id is noise too (embeddings.NOISE_COLOUR), never the
-      // "unclustered / stale" grey, which names chunks NOT on the map.
+      /** Keep equal to `NOISE_COLOUR` in `embeddings.py`. Every negative cluster id is noise. */
       const NOISE_COLOUR = "#9e9e9e";
       const colourByCluster = new Map(
         (legendRows || []).filter((r) => typeof r.cluster_id === "number")
@@ -697,13 +525,8 @@ _RENDER_JS = """\
         ?? (n.cluster_id < 0 ? NOISE_COLOUR : "#d5d8de");
 
       const nodeById = new Map(nodes.map((n) => [n.id, n]));
-      // Only an edge whose two endpoints exist is drawn — or simulated.
       const drawnEdges = edges.filter((e) => nodeById.has(e.source) && nodeById.has(e.target));
 
-      // The Documents slider (ADR-011 §7). A ranked payload ranks a node by
-      // its best document (`docRank`: recency on the Full graph, search
-      // relevance on a query view — `documents.order`) and shows the first
-      // `docLimit` documents; an unranked node always shows.
       const documents = payload.controls && payload.controls.documents;
       const ORDER_LABEL = { recency: "Most recent", relevance: "Most relevant" };
       let docLimit = documents ? documents.shown : Infinity;
@@ -712,10 +535,10 @@ _RENDER_JS = """\
         return rank == null || rank <= docLimit;
       }
 
-      // Pin state lives on the d3 node object on BOTH layouts: numeric fx/fy =
-      // a Pinned node, null = free. A fixed layout seeds the STORED
-      // coordinates; the live layout leaves x/y undefined so forceSimulation
-      // places every node on its phyllotaxis spiral.
+      /**
+       * Numeric `fx` and `fy` mark a **Pinned node**, with or without a simulation.
+       * d3 places the nodes whose `x` and `y` are undefined.
+       */
       const simNodes = nodes.map((n) => ({
         id: n.id,
         x: isFixed ? n.x : undefined,
@@ -725,19 +548,14 @@ _RENDER_JS = """\
       }));
       const simById = new Map(simNodes.map((s) => [s.id, s]));
 
-      // Live layout (ADR-011): d3 owns the positions and ticks them into
-      // graphology, which is what Sigma redraws from; it cools to a stop on
-      // d3's default alphaDecay. NOT on a fixed layout: an Embedding map's
-      // coordinates come from the stored UMAP projection, and a force pass
-      // would drift every point off the position it was clustered at.
-      const REPEL_SCALE = 30;   // pulse's repel slider -> d3 manyBody strength (8 -> -240)
+      const REPEL_SCALE = 30;
       const forces = isFixed ? null : payload.controls.forces;
-      // The simulation owns the VISIBLE nodes only, so a hidden node is absent
-      // from the first tick on. Links join two visible nodes and are rebuilt
-      // as fresh ids every time: forceLink swaps them for node objects, and a
-      // reused link would keep pointing at a hidden node. A self-loop has zero
-      // length — a division by zero inside forceLink.
       const visibleSimNodes = () => simNodes.filter((s) => isVisible(s.id));
+      /**
+       * Build new links on every call. `forceLink` replaces the ids with node objects,
+       * so a reused link would keep pointing at a hidden node. A self-loop has zero
+       * length, and `forceLink` would divide by it.
+       */
       const visibleLinks = () => drawnEdges
         .filter((e) => e.source !== e.target && isVisible(e.source) && isVisible(e.target))
         .map((e) => ({ source: e.source, target: e.target }));
@@ -745,38 +563,34 @@ _RENDER_JS = """\
       if (!isFixed) {
         sim = forceSimulation(visibleSimNodes())
           .force("centre", forceCenter(0, 0).strength(forces.centre))
-          // Gravity: one forceX/forceY pair pulling every node gently to the
-          // origin — a compact layout, edge-less nodes kept near the stars.
           .force("gravityX", forceX(0).strength(forces.gravity))
           .force("gravityY", forceY(0).strength(forces.gravity))
           .force("repel", forceManyBody().strength(-forces.repel * REPEL_SCALE))
           .force("link", forceLink(visibleLinks()).id((s) => s.id)
             .strength(forces.link).distance(forces.linkDistance));
       }
-      // Every reheat (a force slider, an unpin, Unpin all, Resume) goes
-      // through here, so Pause holds until the operator resumes.
       let paused = false;
+      /** Raise `alpha` first. A bare restart ticks once on a cooled layout. */
       function reheat() {
         if (sim && !paused) sim.alpha(0.5).restart();
       }
 
-      // Build the graphology graph. Multi + directed so parallel edges and
-      // self-loops don't throw, and edges can carry arrowheads.
+      /**
+       * graphology throws on parallel edges without `multi`. Sigma reserves the node
+       * attribute `type` for its render program, so the node type is in `nodeType`.
+       * Sigma throws on a non-numeric `x` or `y`, and it fits its camera to hidden
+       * nodes too. A hidden node therefore sits at the origin.
+       */
       const graph = new Graph({ type: "directed", multi: true });
       for (const n of nodes) {
         const s = simById.get(n.id);
         const shown = isVisible(n.id);
         graph.addNode(n.id, {
-          label: n.label ?? "",      // labels in-view show ONLY the name (a map ships none)
-          nodeType: n.type,          // (Sigma reserves "type" for the program)
+          label: n.label ?? "",
+          nodeType: n.type,
           color: colourOf(n),
-          size: n.size,              // by role, resolved in Python
-          // Sigma skips a hidden node and every edge touching it.
+          size: n.size,
           hidden: !shown,
-          // Sigma throws on a non-numeric x/y: the live layout's start comes
-          // from d3 (placed synchronously above), a map's is the stored one.
-          // It also fits its camera to EVERY node, hidden ones included, so a
-          // hidden node is parked at the origin (forceCenter's centre).
           x: shown ? s.x : 0,
           y: shown ? s.y : 0,
         });
@@ -784,17 +598,15 @@ _RENDER_JS = """\
       for (const e of drawnEdges) {
         graph.addEdge(e.source, e.target, {
           label: e.type, type: "arrow", size: 1.2, color: "#c2c8d2",
-          relType: e.type, meta: e.meta || {},   // carried for the edge hover card
+          relType: e.type, meta: e.meta || {},
         });
       }
 
-      // Interaction state, applied via reducers. `selection` is a Set of node
-      // ids: what a drag moves together (pinning is separate — the fx/fy above).
       const state = { search: "", selection: new Set(), hovered: null, hoveredEdge: null };
 
       const renderer = new Sigma(graph, container, {
-        renderEdgeLabels: display.edgeLabels,   // relationship labels
-        enableEdgeEvents: true,        // needed for enterEdge / leaveEdge hover
+        renderEdgeLabels: display.edgeLabels,
+        enableEdgeEvents: true,
         defaultEdgeType: "arrow",
         labelColor: { color: "#1f2430" },
         edgeLabelColor: { color: "#6b7280" },
@@ -802,18 +614,17 @@ _RENDER_JS = """\
         edgeLabelSize: 9,
         labelRenderedSizeThreshold: display.labelFade,
         labelDensity: 0.7,
+        /**
+         * Chunks are the most numerous nodes, so most of them show no label. A chunk
+         * in a group selection gets only its ring, because Sigma would draw a label
+         * box per chunk over the document.
+         */
         nodeReducer: (node, data) => {
           const res = Object.assign({}, data);
           res.size = data.size * display.nodeSize;
           const searching = state.search && !(data.label || "").toLowerCase().includes(state.search);
           const selected = state.selection.has(node);
-          // Selected nodes get the highlighted label box (the single-click
-          // look) — except a chunk in a multi-selection: a box drawn over a
-          // document star would stack dozens of chunk label boxes. Its ring
-          // marks it instead.
           const lone = selected && state.selection.size === 1;
-          // Chunks are the most numerous nodes; hide their labels unless the
-          // node is hovered or the lone selection (full name in the tooltip).
           const quietChunk = !state.search && data.nodeType === "chunk"
             && state.hovered !== node && !lone;
           if (searching) { res.color = "#d5d8de"; res.label = ""; }
@@ -825,20 +636,19 @@ _RENDER_JS = """\
         edgeReducer: (edge, data) => {
           const res = Object.assign({}, data);
           res.size = data.size * display.linkThickness;
-          // Sigma 3 registers both edge programs by default.
           res.type = display.arrows ? "arrow" : "line";
-          if (state.search) res.color = "#e6e8ec";   // dim edges while searching
+          if (state.search) res.color = "#e6e8ec";
           return res;
         },
       });
       document.body.dataset.layout = isFixed ? "fixed" : "live";
-      // One auto-fit after a Documents REVEAL (ADR-011 §4/§7): armed by
-      // applyDocumentLimit, run when the reheated layout settles, cancelled by
-      // a drag, a marquee or a camera pan (the user is placing things).
+      /**
+       * Asks for one camera fit when the layout settles after the slider reveals
+       * documents. A drag, a marquee or a pan cancels it, because the user then
+       * controls the camera.
+       */
       let fitOnSettle = false;
 
-      // Headless evidence + debugging only: "running" while d3 ticks (again
-      // after a reheat), "settled" once it has cooled to a stop.
       if (sim) {
         sim.on("tick", () => {
           for (const s of sim.nodes()) graph.mergeNodeAttributes(s.id, { x: s.x, y: s.y });
@@ -850,21 +660,24 @@ _RENDER_JS = """\
         });
       }
 
-      // A drag or a marquee ends in a trailing click: Sigma does not count a
-      // move whose default we prevented, so it emits `click` on whatever lies
-      // under the release — node or stage. That click must not change the
-      // selection. Reset on every press (a release off-canvas fires no click).
+      /**
+       * Sigma emits a click or a double click when a drag or a marquee ends, because
+       * the handler prevented the default of the move. It must not change the
+       * selection. Each press resets the flag, because a release outside the canvas
+       * emits no click.
+       */
       let pointerMoved = false;
 
-      // --- Selection: click selects one node, Shift+click toggles it, a
-      //     click on the empty stage or Esc clears. Details show on hover. ---
-      // ONE click path per target, shared with the double-click handlers below.
+      /**
+       * Sigma reads any two clicks within 300 ms as a double click and emits no
+       * click for the second one. The double click handlers call the click functions
+       * so that the second click still counts.
+       */
       function clickOnNode(node, shiftKey) {
         if (shiftKey) { if (!state.selection.delete(node)) state.selection.add(node); }
         else state.selection = new Set([node]);
         renderer.refresh();
       }
-      // A Shift+click that misses a node keeps the selection being built.
       function clickOnStage(shiftKey) {
         if (shiftKey) return;
         state.selection.clear();
@@ -878,9 +691,6 @@ _RENDER_JS = """\
         if (pointerMoved) return;
         clickOnStage(event.original.shiftKey);
       });
-      // Esc mid-marquee cancels the box and keeps the selection. The button is
-      // still held, so the box is only MARKED cancelled: its moves stay
-      // swallowed (no pan) until the release.
       document.addEventListener("keydown", (e) => {
         if (e.key !== "Escape") return;
         if (marquee) { marquee.cancelled = true; drawOverlay(); return; }
@@ -889,17 +699,14 @@ _RENDER_JS = """\
         renderer.refresh();
       });
 
-      // --- Hover tooltip: full name + type/subtype + curated metadata. ---
-      // Shared by node hover and edge hover; positioned at the node, or at the
-      // midpoint of the hovered edge.
       const tooltip = document.getElementById("tooltip");
       function placeTooltipAt(vp, above) {
         const rect = container.getBoundingClientRect();
         const tw = tooltip.offsetWidth, th = tooltip.offsetHeight, gap = 12;
         const left = Math.max(8, Math.min(vp.x + gap, rect.width - tw - 8));
         const top = above
-          ? Math.max(8, vp.y - th - gap)                               // above the node
-          : Math.max(8, Math.min(vp.y - th / 2, rect.height - th - 8)); // beside the edge
+          ? Math.max(8, vp.y - th - gap)
+          : Math.max(8, Math.min(vp.y - th / 2, rect.height - th - 8));
         tooltip.style.left = left + "px";
         tooltip.style.top = top + "px";
       }
@@ -919,24 +726,20 @@ _RENDER_JS = """\
       renderer.on("enterNode", ({ node }) => {
         const n = nodeById.get(node);
         if (!n) return;
-        // Lead with type (+ subtype, already in meta), then the rest of the meta.
         let card;
         if (isFixed) {
-          // A map node ships no meta.document (it IS the name): put the row
-          // back in its old slot, after `cluster`, so the card reads as before.
           const { cluster, ...rest } = n.meta || {};
           card = Object.assign({ type: n.type }, cluster === undefined ? {} : { cluster },
             { document: n.name }, rest);
         } else {
           card = Object.assign({ type: n.type }, n.meta);
         }
-        // A parent whose children were not pulled in says how many exist.
         if (n.childCount != null) card["child chunks"] = n.childCount + " (not shown)";
         tooltip.innerHTML = '<div class="tt-title">' + esc(n.name) + "</div>" + metaRows(card);
         tooltip.classList.add("show");
         state.hovered = node;
         positionTooltip();
-        renderer.refresh();              // reveal a hidden chunk label on hover
+        renderer.refresh();
         container.style.cursor = "pointer";
       });
       renderer.on("leaveNode", () => {
@@ -945,7 +748,6 @@ _RENDER_JS = """\
         renderer.refresh();
         container.style.cursor = "default";
       });
-      // --- Edge hover: relationship type + curated edge metadata ---
       renderer.on("enterEdge", ({ edge }) => {
         const a = graph.getEdgeAttributes(edge);
         const title = a.relType || a.label || "related";
@@ -962,19 +764,16 @@ _RENDER_JS = """\
       });
       renderer.on("afterRender", positionTooltip);
 
-      // --- Search (client-side highlight/dim) ---
       const searchEl = document.getElementById("search");
       searchEl.oninput = () => { state.search = searchEl.value.trim().toLowerCase(); renderer.refresh(); };
 
-      // --- Zoom controls ---
       const camera = renderer.getCamera();
       document.getElementById("zoom-in").onclick = () => camera.animatedZoom();
       document.getElementById("zoom-out").onclick = () => camera.animatedUnzoom();
-      // Fit is the ONE place that hands the viewport back to Sigma (see freezeViewport).
-      // fitView() is the ONE place that hands the viewport back to Sigma (see
-      // freezeViewport). refresh() re-indexes the extent from the CURRENT
-      // positions: a settled simulation no longer ticks, so Sigma would fit
-      // to a stale one. Returns the camera animation's promise.
+      /**
+       * Only this function gives the viewport back to Sigma. A settled simulation no
+       * longer ticks, so without `refresh` Sigma would fit to old positions.
+       */
       function fitView() {
         renderer.setCustomBBox(null);
         renderer.refresh();
@@ -982,27 +781,24 @@ _RENDER_JS = """\
       }
       document.getElementById("zoom-fit").onclick = () => { fitView(); };
 
-      // Redraw when the window resizes (Sigma tracks the container; this keeps
-      // the standalone-file view crisp as the window grows/shrinks).
       window.addEventListener("resize", () => renderer.refresh());
 
-      // --- Drag, group drag and the marquee (ADR-011 §4) ---
-      // A press becomes a gesture only once the pointer travels DRAG_THRESHOLD
-      // px, so a plain click neither pins, reheats nor freezes anything. The
-      // first gesture freezes the viewport and it STAYS frozen: handing it
-      // back to Sigma on release re-fits the extent and the dropped node lands
-      // 60-100 px away from the cursor. Only the fit button releases it.
-      const DRAG_THRESHOLD = 3;   // px — Sigma's own draggedEventsTolerance
+      /** Pixels. Same as `draggedEventsTolerance` in Sigma. */
+      const DRAG_THRESHOLD = 3;
+      /**
+       * The viewport stays frozen after the first gesture. If Sigma took it back on
+       * release, it would fit the new extent, and the dropped node would land 60 to
+       * 100 px away from the cursor.
+       */
       function freezeViewport() {
         if (!renderer.getCustomBBox()) renderer.setCustomBBox(renderer.getBBox());
       }
 
-      // The drag set of one press. HELD = the selection when the pressed node
-      // is in it, else the pressed node alone (dragging never changes the
-      // selection); held nodes pin on drop. CARRIED = every held node's direct
-      // unpinned `part_of` children — the sources of its in-edges (child chunk
-      // -> parent chunk -> document, one level) — moved rigidly by the same
-      // delta and released on drop. A user-pinned or a hidden node is never carried.
+      /**
+       * Held nodes become **Pinned node**s on drop. Carried nodes are the direct
+       * `part_of` children of the held nodes, and the drop releases them. A
+       * `part_of` edge points from the child to the parent.
+       */
       function dragSetFor(nodeId) {
         const held = state.selection.has(nodeId) ? new Set(state.selection) : new Set([nodeId]);
         const carried = new Set();
@@ -1016,13 +812,19 @@ _RENDER_JS = """\
         return { held, carried };
       }
 
-      let press = null;     // { node, x, y }: a node press, until mouseup
-      let drag = null;      // { carried, members, anchor }: once that press moved
-      let marquee = null;   // { x0, y0, x1, y1 } in viewport px: a Shift+press on the stage
-      let pan = null;       // { x, y }: a plain stage press — Sigma pans the camera
-      // Left button only: Sigma reports a press for EVERY button but its
-      // captor's mouseup only after a left one, so a right-click press would
-      // stay open and the node would follow the bare pointer.
+      /**
+       * Set only for the left button. Sigma reports a press of any button but the
+       * release of the left one only, so after a right click the node would follow
+       * the pointer.
+       */
+      let press = null;
+      let drag = null;
+      /**
+       * In viewport pixels. Esc sets `cancelled` and keeps the object, because the
+       * button is still down and the next moves would pan the camera.
+       */
+      let marquee = null;
+      let pan = null;
       renderer.on("downNode", (e) => {
         if (e.event.original.button !== 0) return;
         pointerMoved = false;
@@ -1035,12 +837,12 @@ _RENDER_JS = """\
         marquee = { x0: e.event.x, y0: e.event.y, x1: e.event.x, y1: e.event.y };
       }
       renderer.on("downStage", startMarquee);
-      renderer.on("downEdge", startMarquee);       // a press on an edge line is a stage press too
+      renderer.on("downEdge", startMarquee);
 
-      // d3's idiom (pulse): every member is held with fx/fy while
-      // alphaTarget(0.3) keeps the simulation hot, so the set cannot be pulled
-      // apart and its unpinned neighbours follow live. The map has no
-      // simulation, so there only the drag set moves.
+      /**
+       * `fx` and `fy` keep the drag set rigid. `alphaTarget` keeps the simulation hot,
+       * so the free neighbours follow.
+       */
       function startDrag() {
         freezeViewport();
         const { held, carried } = dragSetFor(press.node);
@@ -1052,42 +854,40 @@ _RENDER_JS = """\
           return { s, x0: at.x, y0: at.y, carried: carried.has(id) };
         });
         drag = { carried, members, anchor: renderer.viewportToGraph({ x: press.x, y: press.y }) };
-        if (sim && !paused) sim.alphaTarget(0.3).restart();   // paused: only the drag set moves
+        if (sim && !paused) sim.alphaTarget(0.3).restart();
       }
 
+      /**
+       * A lost release (focus loss, a system dialog) leaves the captor pressed, and it
+       * would pan the camera under the bare pointer. `handleUp` resets the captor and
+       * emits the missing `mouseup`.
+       */
       const captor = renderer.getMouseCaptor();
       captor.on("mousemovebody", (e) => {
-        // A plain stage drag is Sigma's camera pan: never prevented, but once
-        // it really moves the user owns the camera — an armed auto-fit is off.
         if (pan) {
           if (e.original.buttons === 0) pan = null;
           else if (Math.hypot(e.x - pan.x, e.y - pan.y) >= DRAG_THRESHOLD) { fitOnSettle = false; pan = null; }
           return;
         }
         if (!press && !marquee) return;
-        e.preventSigmaDefault();          // no camera pan under a held node or a marquee
+        e.preventSigmaDefault();
         e.original.preventDefault();
         e.original.stopPropagation();
-        // A lost mouseup (focus loss, an OS dialog): the button is no longer
-        // held, so release sigma's captor — its stuck press would pan the
-        // camera under the bare pointer — which emits the mouseup below and
-        // ends the gesture where it was last held.
         if (e.original.buttons === 0) { captor.handleUp(e.original); return; }
         if (marquee && marquee.cancelled) return;
         const from = press || { x: marquee.x0, y: marquee.y0 };
         if (!pointerMoved && Math.hypot(e.x - from.x, e.y - from.y) < DRAG_THRESHOLD) return;
         if (!pointerMoved) {
           pointerMoved = true;
-          fitOnSettle = false;            // a gesture cancels an armed auto-fit
+          fitOnSettle = false;
           if (press) startDrag(); else freezeViewport();
         }
         if (marquee) {
           marquee.x1 = e.x;
           marquee.y1 = e.y;
-          drawOverlay();                  // the camera is still, so Sigma renders nothing
+          drawOverlay();
           return;
         }
-        // Every member moves by the pointer's delta: relative offsets hold.
         const pos = renderer.viewportToGraph(e);
         const dx = pos.x - drag.anchor.x, dy = pos.y - drag.anchor.y;
         for (const m of drag.members) {
@@ -1097,7 +897,6 @@ _RENDER_JS = """\
         }
       });
 
-      // REPLACE semantics: the box IS the new selection (Shift only starts it).
       function selectInside(box) {
         const left = Math.min(box.x0, box.x1), right = Math.max(box.x0, box.x1);
         const top = Math.min(box.y0, box.y1), bottom = Math.max(box.y0, box.y1);
@@ -1119,32 +918,25 @@ _RENDER_JS = """\
           if (pointerMoved && !box.cancelled) selectInside(box); else drawOverlay();
         }
         if (drag) {
-          // HELD nodes keep fx/fy — Pinned nodes; the CARRIED children are
-          // released to keep settling (on the map they stay where they were left).
           for (const m of drag.members) if (m.carried) { m.s.fx = null; m.s.fy = null; }
           if (sim) sim.alphaTarget(0);
           drag = null;
-          drawOverlay();                  // the map re-renders nothing by itself
+          drawOverlay();
         }
         press = null;
         pan = null;
       });
 
-      // --- Double clicks. Sigma reads ANY two clicks <300 ms apart as a
-      //     double-click (a drag's trailing click counts as the first) and
-      //     emits no click for the second one. So its zoom never runs and the
-      //     second click acts as a click — except a plain one on a Pinned
-      //     node, which unpins it. ---
       renderer.on("doubleClickNode", (e) => {
         e.preventSigmaDefault();
-        if (pointerMoved) return;            // the second click IS a drag's trailing click
+        if (pointerMoved) return;
         const shiftKey = e.event.original.shiftKey;
         const s = simById.get(e.node);
         if (shiftKey || !s || s.fx == null) { clickOnNode(e.node, shiftKey); return; }
         s.fx = null;
         s.fy = null;
-        reheat();                            // drift back into the layout
-        drawOverlay();                       // the map re-renders nothing by itself
+        reheat();
+        drawOverlay();
       });
       renderer.on("doubleClickStage", (e) => {
         e.preventSigmaDefault();
@@ -1152,8 +944,6 @@ _RENDER_JS = """\
         clickOnStage(e.event.original.shiftKey);
       });
 
-      // --- Legend: the payload's own rows (Embedding map), else one swatch
-      //     per node type present (Graph payload). ---
       let rows;
       if (legendRows) {
         rows = legendRows.map((r) =>
@@ -1171,16 +961,12 @@ _RENDER_JS = """\
       }
       document.getElementById("legend").innerHTML = '<div class="title">Legend</div>' + rows;
 
-      // --- Stale-map banner: shown only when the payload carries one. ---
       if (payload.warning) {
         const warningEl = document.getElementById("warning");
         warningEl.textContent = payload.warning;
         warningEl.hidden = false;
       }
 
-      // --- Cluster hulls (Embedding map only): membership is fixed once,
-      //     positions are not — each hull is rebuilt from the CURRENT graph
-      //     coordinates on every draw, so it follows a dragged point. ---
       const checkbox = document.getElementById("hulls");
       const byCluster = new Map();
       if (hullsEnabled) {
@@ -1189,15 +975,13 @@ _RENDER_JS = """\
         checkbox.checked = payload.hulls;
         checkbox.onchange = drawOverlay;
         for (const n of nodes) {
-          // Noise (-1) is a residue, not a group: it never gets a hull.
           if (typeof n.cluster_id !== "number" || n.cluster_id < 0) continue;
           let entry = byCluster.get(n.cluster_id);
           if (!entry) { entry = { color: colourOf(n), ids: [] }; byCluster.set(n.cluster_id, entry); }
           entry.ids.push(n.id);
         }
       }
-      // Andrew's monotone chain: sort by (x, y), then walk the lower and the
-      // upper hull, popping any point that does not turn counter-clockwise.
+      /** Andrew's monotone chain. */
       function convexHull(points) {
         const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
         const cross = (o, a, b) =>
@@ -1220,24 +1004,24 @@ _RENDER_JS = """\
         return "rgba(" + ((v >> 16) & 255) + "," + ((v >> 8) & 255) + "," + (v & 255) + "," + alpha + ")";
       }
 
-      // --- The overlay: everything Sigma cannot draw (ADR-011 §5) ---
-      // ONE 2D canvas on top of Sigma's (pointer-events: none), redrawn in
-      // VIEWPORT coordinates on every render so it stays glued to the nodes
-      // through pan, zoom, drag and simulation ticks: hulls, pin dots,
-      // selection rings, then the marquee.
       const overlay = document.getElementById("overlay");
       const overlayCtx = overlay.getContext("2d");
+      /**
+       * Draws what Sigma cannot draw. A handler calls it directly when Sigma has
+       * nothing to render, for example on a still camera. Setting the canvas width
+       * also clears the canvas. Carried nodes have `fx` and `fy` only during the
+       * drag, so they get no pin dot.
+       */
       function drawOverlay() {
         const dpr = window.devicePixelRatio || 1;
         const width = container.offsetWidth, height = container.offsetHeight;
-        overlay.width = Math.round(width * dpr);      // also clears the canvas
+        overlay.width = Math.round(width * dpr);
         overlay.height = Math.round(height * dpr);
         overlay.style.width = width + "px";
         overlay.style.height = height + "px";
         overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
         if (hullsEnabled && checkbox.checked) {
           for (const { color, ids } of byCluster.values()) {
-            // Fewer than 3 points cannot bound an area — those clusters draw nothing.
             if (ids.length < 3) continue;
             const hull = convexHull(ids.map((id) => {
               const a = graph.getNodeAttributes(id);
@@ -1257,8 +1041,6 @@ _RENDER_JS = """\
             overlayCtx.stroke();
           }
         }
-        // Pin dots: a dark centre disc on every Pinned node still on screen.
-        // Carried children hold fx/fy only while they ride along — not pins.
         overlayCtx.fillStyle = "#1f2430";
         for (const s of simNodes) {
           if (s.fx == null || (drag && drag.carried.has(s.id))) continue;
@@ -1270,7 +1052,6 @@ _RENDER_JS = """\
           overlayCtx.arc(vp.x, vp.y, 0.35 * renderer.scaleSize(shown.size), 0, 2 * Math.PI);
           overlayCtx.fill();
         }
-        // Selection rings: a 2 px accent ring 3 px outside every selected node.
         overlayCtx.strokeStyle = "#ea580c";
         overlayCtx.lineWidth = 2;
         for (const id of state.selection) {
@@ -1282,7 +1063,6 @@ _RENDER_JS = """\
           overlayCtx.arc(vp.x, vp.y, renderer.scaleSize(shown.size) + 3, 0, 2 * Math.PI);
           overlayCtx.stroke();
         }
-        // The marquee while Shift+dragging: a faint fill, a 1 px dashed border.
         if (marquee && !marquee.cancelled) {
           const x = Math.min(marquee.x0, marquee.x1), y = Math.min(marquee.y0, marquee.y1);
           const w = Math.abs(marquee.x1 - marquee.x0), h = Math.abs(marquee.y1 - marquee.y0);
@@ -1294,12 +1074,8 @@ _RENDER_JS = """\
           overlayCtx.setLineDash([]);
         }
       }
-      // --- Controls panel (ADR-011 §6): every row starts from payload.controls
-      //     — the template has no default of its own. A section is a titled
-      //     block appended to #panel-body in build order. Force rows reheat
-      //     the layout; Display rows only redraw it. ---
       document.getElementById("panel-toggle").onclick = () => { panelBody.hidden = !panelBody.hidden; };
-      const resets = [];   // one per row: restore its load value and apply it
+      const resets = [];
       function panelSection(title) {
         const section = document.createElement("div");
         const head = document.createElement("div");
@@ -1309,8 +1085,7 @@ _RENDER_JS = """\
         panelBody.appendChild(section);
         return section;
       }
-      // A labelled slider with a live readout; `apply` gets the number on
-      // every move and on Reset.
+      /** Set the bounds before the value, because a range input clamps its value to them. */
       function rangeRow(section, label, min, max, step, value, decimals, apply,
         format = (v) => v.toFixed(decimals)) {
         const row = document.createElement("div");
@@ -1322,7 +1097,7 @@ _RENDER_JS = """\
         const readout = document.createElement("span");
         const input = document.createElement("input");
         input.type = "range";
-        input.min = min;    // bounds first: a range input clamps its value to them
+        input.min = min;
         input.max = max;
         input.step = step;
         const show = (v) => { input.value = v; readout.textContent = format(v); };
@@ -1355,26 +1130,22 @@ _RENDER_JS = """\
         return button;
       }
 
-      // --- Documents (ADR-011 §7): the slider hides what the read already
-      //     embedded — it never re-fetches. ---
       function showDocumentCounts() {
         let shownNodes = 0, shownEdges = 0;
         for (const n of nodes) if (isVisible(n.id)) shownNodes++;
         for (const e of drawnEdges) if (isVisible(e.source) && isVisible(e.target)) shownEdges++;
         countsEl.textContent = docLimit + " of " + documents.total + " documents · "
           + shownNodes + " nodes · " + shownEdges + " edges";
-        document.body.dataset.docs = docLimit + "/" + documents.total;   // headless evidence
+        document.body.dataset.docs = docLimit + "/" + documents.total;
       }
-      // Where a revealed document's nodes start. d3 would put a never-placed
-      // node on its spiral around the centre, scattered through the stars
-      // already there, so each newly revealed document is seeded as a small
-      // spiral of its own around one point: one link distance outside the
-      // layout while the camera auto-fits, or — once a gesture froze the
-      // camera (it stays frozen) — on a ring inside the CURRENT viewport, so
-      // the new stars land on screen. With a frozen camera a re-revealed
-      // node whose last position is off screen is re-seeded too; a Pinned
-      // node always keeps its spot.
-      const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));   // d3's phyllotaxis angle
+      /** The angle of the spiral on which d3 places new nodes. */
+      const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+      /**
+       * d3 would scatter the new nodes through the documents already on screen, so
+       * each revealed document starts as its own small spiral. It starts one link
+       * distance outside the layout, or inside the viewport when the camera is
+       * frozen, so that it lands on screen.
+       */
       function seedRevealed() {
         const owned = new Set(sim.nodes());
         const frozen = renderer.getCustomBBox() != null;
@@ -1386,7 +1157,7 @@ _RENDER_JS = """\
           const [x0, x1] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
           const [y0, y1] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
           cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
-          rx = (x1 - x0) / 4; ry = (y1 - y0) / 4;   // halfway to the viewport edge
+          rx = (x1 - x0) / 4; ry = (y1 - y0) / 4;
           inView = (s) => s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
         } else {
           let radius = 0;
@@ -1411,17 +1182,19 @@ _RENDER_JS = """\
           });
         }
       }
-      // The reveal's auto-fit: the Fit button's path, then — if a gesture had
-      // frozen the camera — freeze it again on the new extent once the camera
-      // has animated, so later drags still never refit. Only the camera moves.
+      /** Freezes a frozen camera again after the fit, so that a later drag does not refit it. */
       function autoFit() {
         const wasFrozen = renderer.getCustomBBox() != null;
         fitView().then(() => { if (wasFrozen) freezeViewport(); });
       }
+      /**
+       * Set the nodes before the links, because d3 throws on a link to a node that it
+       * does not own. While paused, a reveal fits at once and again after Resume,
+       * because Resume expands the layout past the first fit.
+       */
       function applyDocumentLimit(n) {
         const revealing = n > docLimit;
         docLimit = n;
-        // A hidden node leaves the selection and the hover; its pin stays.
         for (const id of [...state.selection]) if (!isVisible(id)) state.selection.delete(id);
         if (state.hovered && !isVisible(state.hovered)) {
           state.hovered = null;
@@ -1431,40 +1204,29 @@ _RENDER_JS = """\
           state.hoveredEdge = null;
           tooltip.classList.remove("show");
         }
-        // Live layout: nodes BEFORE links — d3 throws on a link to a node it
-        // does not own. A revealed node never shown before is placed here.
         if (sim) {
           seedRevealed();
           sim.nodes(visibleSimNodes());
           sim.force("link").links(visibleLinks());
         }
-        // One graph event for the whole pass. A shown node takes its d3
-        // position back (a pinned one: where it was pinned); a hidden one is
-        // parked at the origin so the camera fits only what is drawn.
         graph.updateEachNodeAttributes((id, attrs) => {
           const s = simById.get(id), visible = isVisible(id);
           return Object.assign(attrs, { hidden: !visible, x: visible ? s.x : 0, y: visible ? s.y : 0 });
         });
-        reheat();                            // paused: the sim stays stopped
+        reheat();
         showDocumentCounts();
         renderer.refresh();
-        // Hiding never fits. A reveal fits once the layout settles — at once
-        // when there is no running simulation to wait for (paused, or a map).
-        // Paused, it stays armed too: Resume expands the layout past that
-        // first fit, so the settle after Resume fits once more.
         if (revealing) {
           if (sim) fitOnSettle = true;
           if (!sim || paused) autoFit();
         }
       }
-      // Documents — any ranked payload (the gate: controls.documents), FIRST.
       if (documents) {
         rangeRow(panelSection("Documents"), ORDER_LABEL[documents.order], 1, documents.total, 1, documents.shown, 0,
           applyDocumentLimit, (v) => v + " of " + documents.total);
-        showDocumentCounts();                // the boot already hid the rest
+        showDocumentCounts();
       }
 
-      // Forces — a live layout only (the Embedding map ships no forces).
       if (forces) {
         const section = panelSection("Forces");
         rangeRow(section, "Centre force", 0, 1, 0.01, forces.centre, 2,
@@ -1479,7 +1241,6 @@ _RENDER_JS = """\
           (v) => { sim.force("link").distance(v); reheat(); });
       }
 
-      // Display — every payload; redraw only, never reheat.
       const displaySection = panelSection("Display");
       rangeRow(displaySection, "Node size", 0.2, 3, 0.05, display.nodeSize, 2,
         (v) => { display.nodeSize = v; renderer.refresh(); });
@@ -1492,8 +1253,6 @@ _RENDER_JS = """\
       checkboxRow(displaySection, "Edge labels", display.edgeLabels,
         (on) => renderer.setSetting("renderEdgeLabels", on));
 
-      // Actions. Reset restores every row (the force rows' reheats land in
-      // one synchronous burst = one reheat); it neither unpins nor resumes.
       const actionRow = document.createElement("div");
       actionRow.className = "panel-buttons";
       panelSection("Actions").appendChild(actionRow);
@@ -1501,26 +1260,24 @@ _RENDER_JS = """\
         const pause = actionButton(actionRow, "Pause", () => {
           paused = !paused;
           pause.textContent = paused ? "Resume" : "Pause";
-          // Resume REHEATS: a bare restart ticks once on a cooled layout.
           if (paused) { sim.stop(); document.body.dataset.sim = "paused"; }
           else reheat();
         });
       }
       actionButton(actionRow, "Unpin all", () => {
         for (const s of simNodes) { s.fx = null; s.fy = null; }
-        drawOverlay();                       // the map re-renders nothing by itself
+        drawOverlay();
         reheat();
       });
       actionButton(actionRow, "Reset to defaults", () => {
         for (const reset of resets) reset();
       });
 
-      renderer.on("afterRender", drawOverlay);   // pan / zoom / drag / tick / refresh
-      renderer.on("resize", drawOverlay);        // container size changed
+      renderer.on("afterRender", drawOverlay);
+      renderer.on("resize", drawOverlay);
       drawOverlay();
     }"""
 
-# Self-contained file: data embedded inline.
 _FILE_HTML_TEMPLATE = """\
 <!DOCTYPE html>
 <html>
@@ -1546,7 +1303,12 @@ __RENDER_JS__
 
 
 def _resolve_static(template: str) -> str:
-    """Splice shared markup/JS + pinned CDN URLs into a template (not data)."""
+    """Fill every template token except ``__DATA__``.
+
+    The templates are plain strings with tokens, because JavaScript braces would
+    clash with an f-string. The libraries load as ES modules, because Sigma v3
+    ships no UMD global.
+    """
 
     return (
         template.replace("__STYLE__", _GRAPH_STYLE)
@@ -1558,5 +1320,4 @@ def _resolve_static(template: str) -> str:
     )
 
 
-# Everything but the per-call ``__DATA__`` substitution is resolved once here.
 _FILE_HTML_BASE = _resolve_static(_FILE_HTML_TEMPLATE)

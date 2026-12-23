@@ -24,8 +24,7 @@ import { Spinner } from "./ui/Spinner";
 import { ToolCall } from "./ui/ToolCall";
 import { applySlashCommand } from "./ui/slash";
 
-// UI-layer message model. Distinct from the neutral Message / ContentBlock vocabulary
-// in messages.ts: here we care about how things *render*, not how the model sees them.
+/** What the terminal shows. `Message` is what the model sees. */
 type UiMessage =
   | { id: string; kind: "user"; text: string }
   | { id: string; kind: "assistant"; text: string; inProgress: boolean }
@@ -52,12 +51,8 @@ export interface AppProps {
   systemPrompt: string;
   tools: AnyTool[];
   toolContext: ToolContext;
-  // Optional — when provided, every message the loop appends is persisted to disk
-  // and permission decisions are logged as events.
   session?: SessionStore;
-  // Prior history to preload (resume/continue).
   initialHistory?: Message[];
-  // User/project shell-exec hooks loaded at startup.
   hooks?: HookConfig;
 }
 
@@ -96,6 +91,13 @@ function uiMessagesFromHistory(history: Message[]): UiMessage[] {
   return out;
 }
 
+/**
+ * `Static` prints each item once, so a streaming reply or a running sub-agent stays in the live
+ * list below it until it is done.
+ *
+ * The unmount effect does not await the `Stop` hooks, because Ink's cleanup is synchronous. The
+ * process may exit before they finish.
+ */
 export function App({
   client,
   systemPrompt,
@@ -241,8 +243,6 @@ export function App({
     );
   }, []);
 
-  // Hook-driven callbacks — stable references so loop options don't re-identify
-  // every render.
   const onBeforeTool: BeforeToolHook = useCallback(
     async (toolName, input) => {
       if (!hooks) return { block: false };
@@ -292,7 +292,6 @@ export function App({
       const trimmed = text.trim();
       if (!trimmed || thinking) return;
 
-      // Slash commands — dispatched client-side, never sent to the LLM.
       if (trimmed.startsWith("/")) {
         const res = applySlashCommand(trimmed, {
           cwd: toolContext.cwd,
@@ -310,7 +309,6 @@ export function App({
 
       setInput("");
 
-      // UserPromptSubmit hook — can mutate or block the prompt before we send it.
       let effectivePrompt = trimmed;
       if (hooks) {
         const pre = await runMatchingHooks("UserPromptSubmit", hooks, { prompt: trimmed });
@@ -347,8 +345,6 @@ export function App({
       abortRef.current = abort;
       let currentAssistantId: string | null = null;
 
-      // Build the sub-agent spawner tied to this session's deps. The closure
-      // captures onSubagentEvent so live progress flows to React state.
       const spawnSubagent = makeSpawnSubagent({
         client,
         baseSystemPrompt: systemPrompt,
@@ -443,9 +439,6 @@ export function App({
     ],
   );
 
-  // Stop hooks fire on graceful Ink unmount. We intentionally don't await here —
-  // Ink's cleanup path is synchronous; the runner races the process exit. For
-  // reliable Stop execution, use the CLI path which awaits before returning.
   useEffect(() => {
     return () => {
       if (!hooks) return;
@@ -453,10 +446,6 @@ export function App({
     };
   }, [hooks]);
 
-  // Split rendering: <Static /> for settled messages (it only renders on append,
-  // which gives us crisp streaming for append-only events). In-progress messages
-  // (streaming assistant, live subagents) go into a live Box below so their
-  // mutations show up across re-renders.
   const staticMessages = messages.filter((m) => {
     if (m.kind === "assistant" && m.inProgress) return false;
     if (m.kind === "subagent" && !m.state.done) return false;

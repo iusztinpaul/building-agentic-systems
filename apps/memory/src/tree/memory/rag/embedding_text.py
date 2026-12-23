@@ -1,27 +1,4 @@
-"""Shared node-text embedding for dedup and indexing.
-
-Four functions: ``node_to_embedding_text`` turns a knowledge-graph node ``dict``
-into the GENERIC text we embed, ``entity_embedding_text`` picks the per-type text
-for ONE persisted entity row (the PREFERENCE / FACT exception below, generic
-otherwise), ``prospective_entity_embedding_text`` builds that persisted-row shape
-for an entity that does not exist yet and hands it over, and ``embed_texts``
-embeds already-built texts with the search model in requests bounded by
-``models.embedding_batch``. They are separate because the indexing backfill embeds
-**Child chunk**s by their **Contextual header** rather than by a node-text. Lives at
-the ``memory/`` layer because both ``rag/`` and ``graph/`` depend on it (``rag/`` may
-not import ``graph/`` — ADR-006).
-
-PREFERENCE and FACT nodes must NOT be routed through the GENERIC path: they
-embed ``properties.statement`` / ``properties.object`` so the supersession
-resolver compares statement-to-statement (resp. object-to-object). That choice
-lives in ``entity_embedding_text`` here — NOT in each caller — so the two inline
-write paths (``graph/add_entity``, ``memory/pipeline``, both through
-``prospective_entity_embedding_text``) and the indexing backfill
-(``rag/indexing.node_embedding_text``) cannot drift into two different vectors
-for the same row. Drift matters most after an **Embedding reset** (ADR-009 §7):
-the backfill re-embeds EVERY preference, and on the generic text supersession
-would silently stop matching.
-"""
+"""Build the embedding text of a memory row, and embed texts in bounded requests."""
 
 import logging
 from typing import Any
@@ -41,7 +18,7 @@ _CONFIG_REJECTION_THRESHOLD: int = 3
 
 
 class _RequestRejections(BaseModel):
-    """What one request's bisect has seen so far: inputs embedded vs rejected."""
+    """Counts of the inputs that one request has embedded and rejected so far."""
 
     size: int
     embedded: int = 0
@@ -49,7 +26,11 @@ class _RequestRejections(BaseModel):
 
 
 def estimate_tokens(text: str) -> int:
-    """Conservative (over-counting) token estimate; keeps batches under the cap."""
+    """Return a token estimate that is too high on purpose.
+
+    English averages about 4 characters per token. Dividing by 3 keeps a
+    request under the provider's token cap.
+    """
 
     if not text:
         return 0
@@ -63,14 +44,11 @@ def _chunk_indices_by_caps(
     max_total_tokens: int,
     max_input_tokens: int,
 ) -> list[tuple[int, int]]:
-    """Greedily group ``texts`` into contiguous ``(start, end)`` slices that
-    each respect both the count and total-token caps.
+    """Group ``texts`` greedily into contiguous ``(start, end)`` slices under both caps.
 
-    Contiguous + left-to-right, so concatenating per-slice results restores
-    input order. A single oversized text is clamped to ``max_input_tokens`` for
-    accounting (Voyage truncates it server-side; a Modal server 400s on it and
-    it is skipped) so it still forms a valid single-input request rather than
-    blocking the batcher.
+    A text above ``max_input_tokens`` counts as ``max_input_tokens`` and still
+    goes out, alone if needed. Voyage truncates it. A Modal server rejects it
+    with HTTP 400.
     """
 
     chunks: list[tuple[int, int]] = []
@@ -106,20 +84,17 @@ async def embed_in_batches(
     max_total_tokens: int | None = None,
     max_input_tokens: int | None = None,
 ) -> list[list[float]]:
-    """Embed ``texts`` in requests bounded by the configured per-request caps.
+    """Embed ``texts`` in requests bounded by the per-request caps.
 
-    Returned vectors are positionally aligned with ``texts`` (chunks are
-    contiguous and the endpoint preserves order within a request). The 429
-    backoff lives inside ``.embed()``; this batcher is strictly upstream of it.
-    Any cap left ``None`` comes from ``app_config.models.embedding_batch`` —
-    the ONE place caps are resolved, so no caller can fall back to the Voyage
-    hard caps (task 198: the inline ingestion embeds did, and sent a whole
-    document as one request past the 10K-TPM window).
+    The vectors align with ``texts`` by position. An input that the provider
+    rejects gets ``[]``. A cap left ``None`` comes from
+    ``app_config.models.embedding_batch``. ``input_type`` is the **Embedding
+    role**. Pass ``"document"`` for vectors that are stored.
 
-    ``input_type`` is the **Embedding role** (ADR-009 §5) and is forwarded
-    UNCHANGED to every request this call fans out to — one batch of texts is
-    one role. The default ``None`` is the symmetric case (resolution); callers
-    that persist their vectors pass ``"document"``.
+    Voyage's async Batch API is not used, because its completion window of
+    about 12 hours is too slow for dedup inside a flow. The config is imported
+    inside the function so that an environment override set after this module
+    loads still applies.
     """
 
     if not texts:
@@ -177,34 +152,25 @@ async def _embed_chunk_resilient(
     input_type: EmbeddingRole | None = None,
     rejections: _RequestRejections | None = None,
 ) -> list[list[float]]:
-    """Embed one request's chunk, skipping inputs the provider rejects as content.
+    """Embed one request and skip the inputs that the provider rejects as content.
 
-    On an HTTP 400 (Voyage: "invalid elements / unsupported tokens"; a Modal
-    vLLM server: an input over ``max_model_len``, or a lone surrogate the SDK
-    cannot encode — a poison input that no retry fixes) the chunk is bisected
-    to isolate the offending text(s), which are skipped with an aligned
-    empty-vector ``[]`` placeholder so one bad chunk can't fail the whole run.
-    Rate-limit (429) and server (5xx) errors propagate untouched — they are
-    transient and must not silently drop data.
+    HTTP 400 marks an input that no retry fixes, such as a text over
+    ``max_model_len`` on Modal or a lone surrogate. The chunk is bisected to
+    find that input, which gets ``[]`` so that the vectors stay aligned. Every
+    other error propagates, so that no data is dropped. The check reads
+    ``status_code`` because 429 and 5xx messages quote the response body, which
+    can contain "400".
 
-    The skip-vs-reraise decision keys off the exception's structured
-    ``status_code`` (``ExtractionError.status_code``), NOT a substring of the
-    human-readable message. The Voyage client interpolates the server response
-    body verbatim into 429/5xx messages, so a transient error whose body merely
-    contains the digit-run "400" (a token count, a ``Retry-After``, a request
-    id) must never be misread as a content rejection and silently skipped.
+    A 400 on every input means a wrong model id or parameter. In a request of
+    two or more inputs, the call raises once ``_CONFIG_REJECTION_THRESHOLD``
+    inputs (or all of them, if fewer) are rejected before any is embedded.
+    Skipping them would cache empty vectors instead of failing the run. The
+    threshold also bounds the bisect to about log2(N) + 4 calls. A
+    single-input request is always skipped, because one text cannot tell the
+    two cases apart.
 
-    ``input_type`` (the **Embedding role**, ADR-009 §5) rides through the
-    bisect recursion unchanged: both halves of a split chunk keep the role the
-    caller asked for, so a 400 can never downgrade part of a batch to a
-    different embedding space.
-
-    ``rejections`` tallies the whole top-level request across the recursion.
-    In a request of 2+ inputs, a bisect that reaches
-    ``min(size, _CONFIG_REJECTION_THRESHOLD)`` rejected inputs before ANY input
-    embedded raises ``ExtractionError`` (no ``status_code``, so it fails the
-    run): that 400 is the request's, not one input's. A single-input request
-    keeps the skip — one text alone cannot tell the two apart.
+    The shared ``embedding-requests`` rate limit is taken inside the provider
+    clients, so a cache hit here uses no slot.
     """
 
     if rejections is None:
@@ -244,13 +210,11 @@ async def _embed_chunk_resilient(
 
 
 def node_to_embedding_text(node: dict[str, Any]) -> str:
-    """Build an embeddable text representation from a node document.
+    """Build the generic embedding text of a node.
 
-    Headlines on ``name`` (or ``canonical_name``), falling back to ``_id`` only
-    when both are missing — the ``_id``'s ``"{user_id}:"`` prefix is constant
-    per tenant and adds no semantic value. Layout: ``"{type}: {headline}"``,
-    then one ``"{key}: {value}"`` line per non-``content`` property, then
-    ``content`` last. Generic path only — PREFERENCE/FACT embed elsewhere.
+    ``_id`` is the last choice for the headline, because its ``"{user_id}:"``
+    prefix adds no meaning. ``preference`` and ``fact`` nodes go through
+    :func:`entity_embedding_text` instead.
     """
 
     headline = node.get("name") or node.get("canonical_name") or node.get("_id", "")
@@ -265,36 +229,18 @@ def node_to_embedding_text(node: dict[str, Any]) -> str:
 
 
 def entity_embedding_text(node: dict[str, Any]) -> str:
-    """The text ONE entity row is embedded on — the per-type choice, in ONE place.
+    """Return the text that an entity row is embedded on.
 
-    ``preference`` embeds ``properties.statement`` and ``fact`` embeds
-    ``properties.object``, so supersession's statement<->statement (resp.
-    object<->object) comparison stays apples-to-apples. A missing, blank,
-    non-string or all-invalid-character special text falls back to
-    :func:`node_to_embedding_text`. The special text is sanitized with
-    :func:`~tree.memory.rag.cleaning.strip_invalid_chars` exactly like the generic
-    path — Voyage 400s on control characters and lone surrogates, and sanitizing
-    HERE (not in each caller) keeps all three call sites on the same bytes, so the
-    ``_CachedSingleEmbedding`` key and the embedded text stay identical. Order is
-    sanitize-then-``strip()``: a statement made only of invalid characters (or of
-    invalid characters and whitespace) sanitizes to blank and therefore falls back
-    to :func:`node_to_embedding_text`, as a blank or missing statement does — a row
-    is never embedded on a blank string. Only the embedding INPUT is cleaned; the
-    persisted ``properties.statement`` / ``properties.object`` are untouched.
+    ``preference`` embeds its statement and ``fact`` embeds its object, because
+    supersession compares statement to statement and object to object. A special
+    text that is blank after cleaning falls back to
+    :func:`node_to_embedding_text`.
 
-    One embed input does NOT come through here: the supersession resolver
-    (``graph/preference_supersession._maybe_supersede``) embeds the statement of
-    a row it is about to write, and on a blank result it must SKIP the embed
-    rather than fall back to the node-text — so it applies the same
-    ``strip_invalid_chars(...).strip()`` itself. Same bytes for every non-blank
-    statement, which is what keeps that vector equal to the one the backfill
-    would rebuild.
-
-    Takes the PERSISTED row shape (``type`` / ``name`` / ``canonical_name`` /
-    ``properties``) because both sides must agree on it: the inline path builds
-    that shape for an entity that does not exist yet, the backfill reads it
-    straight out of Mongo. Chunk rows never reach here — they embed their
-    **Contextual header** (``rag.indexing.node_embedding_text``).
+    The inline writers and the indexing backfill both use this function. An
+    **Embedding reset** is safe only if they embed the same text for the same
+    row. Otherwise supersession stops matching without an error.
+    ``graph/preference_supersession`` cleans a statement the same way, but it
+    skips a blank one instead of falling back.
     """
 
     properties = node.get("properties") or {}
@@ -325,20 +271,11 @@ def prospective_entity_embedding_text(
     canonical_name: str,
     properties: dict[str, Any],
 ) -> str:
-    """The text an entity that does not exist YET is embedded on.
+    """Return the embedding text of an entity that has no row yet.
 
-    The ONE builder of the persisted-row shape for the two inline write paths:
-    ``graph.add_entity`` (dedup query vector, reused verbatim as the new row's
-    ``embedding``) and the pipeline's pre-computed ``embeddable_text_by_key``
-    (task ④, consumed by ``_CachedSingleEmbedding`` in task ⑥). Both used to
-    assemble this dict by hand and promise "byte-for-byte" agreement in a
-    docstring; one function makes the promise structural — and it extends to the
-    indexing backfill, which hands the STORED row to the same
-    :func:`entity_embedding_text`.
-
-    That three-way equality is what an **Embedding reset** (ADR-009 §7) rests on:
-    the backfill must rebuild the exact text the inline writer used, or a reset
-    moves every preference/fact vector and supersession stops matching.
+    It must equal the text that :func:`entity_embedding_text` builds from the
+    stored row. ``aliases`` and ``confidence`` are dropped because the stored
+    row keeps them outside ``properties``.
     """
 
     node = {
@@ -363,17 +300,6 @@ async def embed_texts(
     max_total_tokens: int | None = None,
     max_input_tokens: int | None = None,
 ) -> list[list[float]]:
-    """Embed already-built texts under the configured per-request caps.
-
-    The seam the indexing backfill uses, because its texts are NOT all generic
-    node-texts: a **Child chunk** embeds its **Contextual header**
-    (:func:`tree.memory.rag.embedding.child_embedding_text`) while an entity row
-    embeds ``node_to_embedding_text``. Vectors are aligned positionally with
-    ``texts``. Caps default to ``app_config.models.embedding_batch`` (resolved
-    in :func:`embed_in_batches`); ``input_type`` is the **Embedding role**
-    (ADR-009 §5), forwarded as-is.
-    """
-
     return await embed_in_batches(
         texts,
         embedding_model,
