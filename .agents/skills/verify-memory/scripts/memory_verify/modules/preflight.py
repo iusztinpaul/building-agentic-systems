@@ -2,13 +2,13 @@
 
 from typing import Any
 
-from tree.config.app_config import app_config
+from memory_verify.config import verify_config
+from memory_verify.drive import VERIFY_ROOT
+from memory_verify.leftovers import leftover_children
+from memory_verify.runlock import live_holder
+from memory_verify.types import Checks
 from tree.config.settings import settings
 from tree.config.sources import SourceEntry
-from tree.verify.drive import VERIFY_ROOT
-from tree.verify.leftovers import leftover_children
-from tree.verify.runlock import live_holder
-from tree.verify.types import Checks
 
 
 async def run_preflight(
@@ -21,7 +21,7 @@ async def run_preflight(
     the mongot check needs.
     """
 
-    cfg = app_config.verify
+    cfg = verify_config
     local = env_target != "prod" and settings.mongo.mongo_scheme != "mongodb+srv"
     checks.expect(
         "local target",

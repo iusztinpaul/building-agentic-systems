@@ -16,6 +16,7 @@ operator's database.
 import json
 from pathlib import Path
 
+from memory_verify.config import verify_config
 from tree.config.app_config import app_config
 from tree.config.paths import TREE_WORKING_DIR
 from tree.mcp.request_user import ACTOR_EMAIL_HEADER
@@ -35,7 +36,7 @@ def drive_vars(
 ) -> dict[str, str]:
     """The variables a manual check needs; no value may contain a space."""
 
-    cfg = app_config.verify
+    cfg = verify_config
     out = {
         "MONGO_INITDB_DATABASE": cfg.database,
         "USER_IDENTIFIER": cfg.user_identifier,
@@ -67,7 +68,7 @@ def write_drive_env(
     if mcp_url:
         entry = {
             "url": mcp_url,
-            "headers": {ACTOR_EMAIL_HEADER: app_config.verify.user_identifier},
+            "headers": {ACTOR_EMAIL_HEADER: verify_config.user_identifier},
         }
         hook_config.write_text(
             json.dumps({"mcpServers": {HOOK_SERVER_NAME: entry}}, indent=2)

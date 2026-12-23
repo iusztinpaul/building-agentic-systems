@@ -6,7 +6,7 @@ The maintained source for verifying what a user of the memory app can do. Read t
 
 - `make memory-verify-doctor` ends `RESULT: PASS`.
 - A held stack you started: `make memory-verify HOLD=yes` printed its `HOLD:` line. Add `REUSE=yes` when `tree_verify` already holds the corpus in this Memory mode.
-- `tree_verify` holds the six corpus entries of `sources/end_to_end.yaml`, owned by `verify@tree.local`.
+- `tree_verify` holds the six corpus entries of [`corpus.yaml`](../corpus.yaml), owned by `verify@tree.local`.
 - Never drive a stack another session holds, and never drop `VERIFY=yes`.
 
 ## Driving conventions

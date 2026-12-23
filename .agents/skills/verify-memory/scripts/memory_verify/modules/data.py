@@ -1,13 +1,13 @@
 """``data`` — the data pipeline wrote one well-formed Document per corpus entry."""
 
-from tree.config.app_config import app_config
+from memory_verify.config import verify_config
+from memory_verify.context import VerifyContext, stored_source_type
+from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.entities.documents import Document, SourceType
-from tree.verify.context import VerifyContext, stored_source_type
-from tree.verify.types import Checks, ModuleSpec, Phase
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:
-    cfg = app_config.verify
+    cfg = verify_config
     docs = await Document.find({"user_id": ctx.user_id}).to_list()
     by_uri = {doc.source_uri: doc for doc in docs}
 

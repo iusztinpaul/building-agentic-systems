@@ -1,8 +1,8 @@
 """``clustering`` (opt-in) — the embedding map exists and is cached."""
 
-from tree.verify.context import VerifyContext
-from tree.verify.runs import run_offline
-from tree.verify.types import Checks, ModuleSpec, Phase
+from memory_verify.context import VerifyContext
+from memory_verify.runs import run_offline
+from memory_verify.types import Checks, ModuleSpec, Phase
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:

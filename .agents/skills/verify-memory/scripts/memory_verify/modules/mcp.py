@@ -13,12 +13,12 @@ from typing import Any
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
-from tree.config.app_config import app_config
+from memory_verify.config import verify_config
+from memory_verify.context import VerifyContext
+from memory_verify.runs import run_duration_s, wait_for_final
+from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.config.sources import LocalFileSource, resolve_local_file
 from tree.mcp.request_user import ACTOR_EMAIL_HEADER
-from tree.verify.context import VerifyContext
-from tree.verify.runs import run_duration_s, wait_for_final
-from tree.verify.types import Checks, ModuleSpec, Phase
 
 _CONVERSATION = (
     "User: Let's call the new retry scheme the teal heron protocol.\n\n"
@@ -29,9 +29,7 @@ _CONVERSATION = (
 
 
 def _client(ctx: VerifyContext, *, with_header: bool = True) -> Client:
-    headers = (
-        {ACTOR_EMAIL_HEADER: app_config.verify.user_identifier} if with_header else {}
-    )
+    headers = {ACTOR_EMAIL_HEADER: verify_config.user_identifier} if with_header else {}
     return Client(StreamableHttpTransport(ctx.mcp_url or "", headers=headers))
 
 
@@ -51,7 +49,7 @@ def _json(result: Any) -> Any:
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:
-    cfg = app_config.verify
+    cfg = verify_config
     expected = sorted(cfg.mcp_tools.get(ctx.mode, []))
     async with _client(ctx) as client:
         names = sorted(tool.name for tool in await client.list_tools())

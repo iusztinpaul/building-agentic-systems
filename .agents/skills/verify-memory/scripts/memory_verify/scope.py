@@ -1,7 +1,7 @@
 """Pick the ``memory-verify`` modules a change needs from the files it touches.
 
 The labeled-PR E2E workflow and ``make memory-verify-scope`` run the same
-ordered path rules (``verify.scope`` in ``default.yaml``), so a memory-only
+ordered path rules (``scope`` in the skill's ``config.yaml``), so a memory-only
 change checks only the memory silo plus what consumes it.
 """
 
@@ -9,11 +9,9 @@ import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from tree.config.app_config import VerifyScopeRule, app_config
-from tree.verify.registry import MODULE_NAMES, MODULES
-from tree.verify.types import Scope
-
-REPO_ROOT = Path(__file__).resolve().parents[5]
+from memory_verify.config import REPO_ROOT, VerifyScopeRule, verify_config
+from memory_verify.registry import MODULE_NAMES, MODULES
+from memory_verify.types import Scope
 
 ALL = "*"
 
@@ -40,7 +38,7 @@ def resolve_scope(
         ValueError: a rule names a module the registry does not know.
     """
 
-    rules = app_config.verify.scope if rules is None else rules
+    rules = verify_config.scope if rules is None else rules
     defaults = [spec.name for spec in MODULES if spec.default]
     wanted: set[str] = set()
     reasons: dict[str, list[str]] = {}
@@ -50,7 +48,9 @@ def resolve_scope(
             continue
         unknown = set(rule.modules) - set(MODULE_NAMES) - {ALL}
         if unknown:
-            raise ValueError(f"verify.scope names unknown module(s) {sorted(unknown)}")
+            raise ValueError(
+                f"config.yaml scope names unknown module(s) {sorted(unknown)}"
+            )
         names = defaults if ALL in rule.modules else rule.modules
         reasons[path] = list(names)
         wanted |= set(names)

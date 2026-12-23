@@ -2,7 +2,7 @@
 ``make memory-verify-scope`` — the ``memory-verify`` modules a change needs.
 
 Glue only: reads the changed files (commits since BASE plus uncommitted work), maps them with
-:func:`tree.verify.scope.resolve_scope` and logs the result. ``--github-output``
+:func:`memory_verify.scope.resolve_scope` and logs the result. ``--github-output``
 also appends ``modules=<csv>`` to that file, which is how the labeled-PR E2E
 workflow passes the scope on; an empty value means nothing to verify.
 
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import click
 
+from memory_verify.scope import changed_paths, resolve_scope
 from tree.logging import init_logger
-from tree.verify.scope import changed_paths, resolve_scope
 
 init_logger()
 

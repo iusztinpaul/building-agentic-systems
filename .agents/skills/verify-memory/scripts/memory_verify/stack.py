@@ -13,7 +13,7 @@ Prefect persists cached task results (``embed-children``) there, and the shared
 ``~/.prefect/storage`` would let a rerun skip embedding — no Voyage call, no
 cost, the embedding path never exercised.
 
-The run and each child are recorded in the run directory (``tree.verify.leftovers``),
+The run and each child are recorded in the run directory (``memory_verify.leftovers``),
 so a run that is killed leaves a list of exactly what to stop. ``stop`` removes
 that record and the private ``PREFECT_HOME``; the logs stay.
 """
@@ -30,7 +30,8 @@ from typing import IO
 
 import httpx
 
-from tree.verify.leftovers import (
+from memory_verify.config import APP_DIR
+from memory_verify.leftovers import (
     SCRATCH_DIR,
     VERIFIER,
     record_child,
@@ -38,9 +39,6 @@ from tree.verify.leftovers import (
 )
 
 logger = logging.getLogger(__name__)
-
-APP_DIR = Path(__file__).resolve().parents[3]
-"""``apps/memory`` — the cwd every child runs from (``make memory-*`` does the same)."""
 
 OFFLINE_DEPLOYMENT = "offline-pipeline/offline-pipeline"
 

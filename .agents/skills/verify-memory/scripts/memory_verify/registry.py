@@ -1,6 +1,6 @@
 """The verification silos, in run order, and which pipeline phases they need."""
 
-from tree.verify.modules import (
+from memory_verify.modules import (
     clustering,
     data,
     mcp,
@@ -9,7 +9,7 @@ from tree.verify.modules import (
     retrieval,
     storage,
 )
-from tree.verify.types import ModuleSpec, Phase
+from memory_verify.types import ModuleSpec, Phase
 
 MODULES: list[ModuleSpec] = [
     data.SPEC,

@@ -18,8 +18,8 @@ from prefect.client.schemas.filters import (
 )
 from pydantic import BaseModel
 
+from memory_verify.types import PHASE_FLOW_NAMES, Phase, PhaseRun
 from tree.offline import dispatch_offline_pipeline
-from tree.verify.types import PHASE_FLOW_NAMES, Phase, PhaseRun
 
 logger = logging.getLogger(__name__)
 

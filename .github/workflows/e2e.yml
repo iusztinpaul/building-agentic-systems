@@ -64,7 +64,7 @@ jobs:
       - name: Scope from the diff
         id: scope
         if: github.event_name == 'pull_request'
-        run: uv run python scripts/verify_scope.py --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
+        run: uv run python ../../.agents/skills/verify-memory/scripts/verify_scope.py --base "origin/${{ github.base_ref }}" --github-output "$GITHUB_OUTPUT"
         working-directory: apps/memory
 
       - name: Resolve run

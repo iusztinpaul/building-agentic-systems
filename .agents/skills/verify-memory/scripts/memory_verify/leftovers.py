@@ -22,7 +22,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from tree.verify.runlock import process_alive
+from memory_verify.runlock import process_alive
 
 logger = logging.getLogger(__name__)
 

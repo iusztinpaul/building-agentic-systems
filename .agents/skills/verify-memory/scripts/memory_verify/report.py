@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 
-from tree.verify.types import RunReport, Status
+from memory_verify.types import RunReport, Status
 
 logger = logging.getLogger(__name__)
 

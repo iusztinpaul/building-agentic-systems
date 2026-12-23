@@ -1,7 +1,7 @@
 """One verify run: preflight → lock → reset → stack → ONE offline run → checks → report.
 
 The verifier tests the code in the working tree against the pinned corpus, in
-isolation (``tree.verify.bootstrap`` + ``tree.verify.stack``), and always tears
+isolation (``memory_verify.bootstrap`` + ``memory_verify.stack``), and always tears
 its processes down, whatever fails — ``SIGTERM`` included.
 
 ``doctor`` answers "can a run start here?" without starting one, and ``cleanup``
@@ -18,25 +18,20 @@ from pathlib import Path
 
 from prefect.settings import PREFECT_API_URL, temporary_settings
 
-from tree.config.app_config import app_config
-from tree.config.settings import settings
-from tree.config.sources import SourceEntry, load_sources
-from tree.db import MODE_BOUND_COLLECTIONS, init_mongodb
-from tree.entities.documents import Document, SourceType
-from tree.entities.users import User, find_user_by_identifier, normalize_identifier
-from tree.verify import runlock
-from tree.verify.bootstrap import isolation_env
-from tree.verify.context import VerifyContext
-from tree.verify.drive import VERIFY_ROOT, release_drive_env, write_drive_env
-from tree.verify.leftovers import remove_dead_scratch, stop_leftovers
-from tree.verify.metrics import gate_metrics, read_cost
-from tree.verify.modules.preflight import run_preflight
-from tree.verify.registry import needed_phases, select_modules
-from tree.verify.report import render_checks, write
-from tree.verify.runs import phase_runs, run_offline
-from tree.verify.scope import working_tree_id
-from tree.verify.stack import Stack, child_env
-from tree.verify.types import (
+from memory_verify import runlock
+from memory_verify.bootstrap import isolation_env
+from memory_verify.config import verify_config
+from memory_verify.context import VerifyContext
+from memory_verify.drive import VERIFY_ROOT, release_drive_env, write_drive_env
+from memory_verify.leftovers import remove_dead_scratch, stop_leftovers
+from memory_verify.metrics import gate_metrics, read_cost
+from memory_verify.modules.preflight import run_preflight
+from memory_verify.registry import needed_phases, select_modules
+from memory_verify.report import render_checks, write
+from memory_verify.runs import phase_runs, run_offline
+from memory_verify.scope import working_tree_id
+from memory_verify.stack import Stack, child_env
+from memory_verify.types import (
     REUSED_STATE,
     CheckResult,
     Checks,
@@ -47,6 +42,12 @@ from tree.verify.types import (
     RunReport,
     Status,
 )
+from tree.config.app_config import app_config
+from tree.config.settings import settings
+from tree.config.sources import SourceEntry, load_sources
+from tree.db import MODE_BOUND_COLLECTIONS, init_mongodb
+from tree.entities.documents import Document, SourceType
+from tree.entities.users import User, find_user_by_identifier, normalize_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ _CLUSTERING_ENV = {"TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE": "5"}
 async def _reset(client: object, *, keep_documents: bool) -> None:
     """Start from a known state — ONLY inside the verifier's own database."""
 
-    database = app_config.verify.database
+    database = verify_config.database
     assert settings.mongo.mongo_initdb_database == database
     db = client[database]  # type: ignore[index]
     doomed = list(MODE_BOUND_COLLECTIONS)
@@ -69,7 +70,7 @@ async def _reset(client: object, *, keep_documents: bool) -> None:
 
 
 async def _ensure_user() -> User:
-    identifier = app_config.verify.user_identifier
+    identifier = verify_config.user_identifier
     user = await find_user_by_identifier(identifier)
     if user is None:
         user = User(identifier=normalize_identifier(identifier))
@@ -105,7 +106,7 @@ async def _run_step(
 
 
 async def _preflight(env_target: str) -> tuple[Checks, object, list[SourceEntry]]:
-    cfg = app_config.verify
+    cfg = verify_config
     corpus = load_sources([cfg.corpus])
     client = await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(), cfg.database
@@ -116,7 +117,7 @@ async def _preflight(env_target: str) -> tuple[Checks, object, list[SourceEntry]
 
 
 def _new_report() -> RunReport:
-    cfg = app_config.verify
+    cfg = verify_config
     return RunReport(
         mode=app_config.memory.mode,
         corpus=cfg.corpus,
@@ -172,9 +173,9 @@ async def cleanup(*, env_target: str) -> None:
     holder = None
     if env_target != "prod" and settings.mongo.mongo_scheme != "mongodb+srv":
         client = await init_mongodb(
-            settings.mongo.mongo_uri.get_secret_value(), app_config.verify.database
+            settings.mongo.mongo_uri.get_secret_value(), verify_config.database
         )
-        db = client[app_config.verify.database]
+        db = client[verify_config.database]
         stale = await runlock.release_stale(db)
         if stale is not None:
             logger.info("Released the stale lock of %s", stale.describe())
@@ -223,7 +224,7 @@ async def verify(
     hold: bool,
     env_target: str,
 ) -> RunReport:
-    cfg = app_config.verify
+    cfg = verify_config
     mode = app_config.memory.mode
     report = _new_report()
     started = report.started_at
@@ -285,7 +286,7 @@ async def _run(
 ) -> VerifyContext:
     """Reset, start the stack, run the phases and the checks, stop the stack."""
 
-    cfg = app_config.verify
+    cfg = verify_config
     mode = report.mode
     if not reuse:
         await _reset(client, keep_documents=from_documents)

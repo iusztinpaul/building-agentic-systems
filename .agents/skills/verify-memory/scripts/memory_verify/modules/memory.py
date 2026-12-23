@@ -8,13 +8,13 @@ judged across the corpus, since extraction is an LLM (a per-document miss warns)
 
 from collections import Counter
 
+from memory_verify.context import VerifyContext
+from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.entities.documents import Document, SourceType
 from tree.entities.memory import build_rag_row_id
 from tree.entities.ontology import EDGE_REGISTRY, NODE_REGISTRY
 from tree.memory.graph.sharding import _resolve_pending_document_ids
 from tree.memory.rag.load import document_row_id
-from tree.verify.context import VerifyContext
-from tree.verify.types import Checks, ModuleSpec, Phase
 
 _STRUCTURAL_TYPES = {"document", "chunk"}
 

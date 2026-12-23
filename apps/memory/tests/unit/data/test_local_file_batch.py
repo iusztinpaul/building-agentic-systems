@@ -49,13 +49,13 @@ class TestIngestLocalFileBatch:
         self, mock_load: object
     ) -> None:
         docs = await ingest_local_file_batch.fn(
-            [LocalFileSource(uri="sources/end_to_end.yaml")], _USER_ID
+            [LocalFileSource(uri="sources/light.yaml")], _USER_ID
         )
 
         assert len(docs) == 1
         path_arg = mock_load.await_args.args[0]  # type: ignore[attr-defined]
         assert Path(path_arg).is_absolute()
-        assert path_arg.endswith("sources/end_to_end.yaml")
+        assert path_arg.endswith("sources/light.yaml")
 
     async def test_missing_file_fails_one_item_not_the_batch(
         self, tmp_path: Path, mock_load: object

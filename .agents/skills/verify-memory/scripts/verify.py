@@ -3,7 +3,7 @@
 
 Glue only: isolates THIS process (its own database + Opik project, applied
 before ``tree.config.settings`` loads), then hands off to
-:func:`tree.verify.runner.verify`. The memory mode comes from
+:func:`memory_verify.runner.verify`. The memory mode comes from
 ``TREE_MEMORY__MODE`` (the Makefile sets it per mode) or the YAML default.
 
 Usage:
@@ -22,8 +22,8 @@ import sys
 
 import click
 
+from memory_verify.bootstrap import isolate_process_env
 from tree.config.app_config import app_config
-from tree.verify.bootstrap import isolate_process_env
 
 isolate_process_env(app_config.memory.mode)
 
@@ -31,8 +31,8 @@ from tree.logging import init_logger  # noqa: E402
 
 init_logger()
 
-from tree.verify.registry import MODULE_NAMES  # noqa: E402
-from tree.verify.runner import cleanup, doctor, verify  # noqa: E402
+from memory_verify.registry import MODULE_NAMES  # noqa: E402
+from memory_verify.runner import cleanup, doctor, verify  # noqa: E402
 
 
 @click.command()

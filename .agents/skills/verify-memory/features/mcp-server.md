@@ -33,4 +33,4 @@ Preconditions:
 - `.tree/verify/.mcp.json` exists only while a stack is held. `fastmcp` fails on a missing file otherwise.
 - The verifier drives HTTP only, and the stdio recipe only lists tools: `fastmcp` starts a stdio server with a minimal environment, so in a sandbox that reaches the network through proxy variables a tool call fails with `Cannot connect to host`. Call tools over HTTP.
 - `scripts/mcp_tree_memory.sh` and the FastMCP Gateway have no recipe here. Report them unverified when your change touches them.
-- A tool added or renamed must also change `verify.mcp_tools` in `apps/memory/src/tree/config/default.yaml`, or `mcp: tool names` fails.
+- A tool added or renamed must also change `mcp_tools` in [`config.yaml`](../config.yaml), or `mcp: tool names` fails.

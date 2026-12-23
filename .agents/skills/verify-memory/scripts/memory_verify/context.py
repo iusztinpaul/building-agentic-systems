@@ -8,11 +8,11 @@ from typing import Any
 from beanie import PydanticObjectId
 from pydantic import BaseModel, ConfigDict, Field
 
+from memory_verify.types import Metrics, Phase, PhaseRun
 from tree.config.sources import LocalFileSource, SourceEntry, resolve_local_file
 from tree.data.file.file import file_source_uri
 from tree.data.online_pipeline import UrlSource, source_uri_for
 from tree.entities.documents import SourceType
-from tree.verify.types import Metrics, Phase, PhaseRun
 
 _STORED_SOURCE_TYPE: dict[str, SourceType] = {
     "substack_article": SourceType.SUBSTACK,

@@ -5,7 +5,7 @@ description: "Drive the real memory app (`apps/memory`: the Prefect pipelines, t
 
 # Verify the memory app
 
-`make memory-verify` ingests the pinned corpus `sources/end_to_end.yaml` into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
+`make memory-verify` ingests the pinned corpus [`corpus.yaml`](corpus.yaml) into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
 
 Local only: preflight fails on the `prod` env target. One run at a time: a second run is refused while the first holds `tree_verify`. The harness app (`apps/harness`) is not covered.
 
@@ -64,7 +64,7 @@ make memory-search QUERY="RDF triples versus labeled property graphs" VERIFY=yes
 
 [`features/README.md`](features/README.md) maps each user-facing feature to its commands and the output that proves it. Read the file of each feature your change touches.
 
-When you add a module or move code, update `verify.scope` in `apps/memory/src/tree/config/default.yaml` in the same commit, so the scope keeps matching the diff.
+When you add a module or move code, update `scope` in [`config.yaml`](config.yaml) in the same commit, so the scope keeps matching the diff.
 
 ## Evidence
 
@@ -110,7 +110,7 @@ Both keep every report, log and `manual/` file, and the `tree_verify` database, 
 
 ## Helpers
 
-Every helper but one is a make target:
+Every helper but one is a make target. The targets run this skill's `scripts/verify.py` and `scripts/verify_scope.py`. The checks live in `scripts/memory_verify/`, their settings in [`config.yaml`](config.yaml), and their unit tests in `tests/`, which `make memory-tests` runs.
 
 | Command | Does |
 | --- | --- |

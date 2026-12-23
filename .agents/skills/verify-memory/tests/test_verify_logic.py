@@ -20,14 +20,14 @@ from typing import Any
 import pytest
 from pymongo.errors import DuplicateKeyError
 
-from tree.config.sources import LocalFileSource, SubstackArticleSource, WebSource
-from tree.verify import bootstrap, drive, leftovers, runlock
-from tree.verify.context import stored_source_type, stored_source_uri
-from tree.verify.metrics import _short_error, aggregate_costs, gate_metrics
-from tree.verify.registry import MODULE_NAMES, needed_phases, select_modules
-from tree.verify.report import render, render_checks
-from tree.verify.runs import FlowRunRecord, phase_runs
-from tree.verify.types import (
+from memory_verify import bootstrap, drive, leftovers, runlock
+from memory_verify.config import LLMPrice, VerifyConfig
+from memory_verify.context import stored_source_type, stored_source_uri
+from memory_verify.metrics import _short_error, aggregate_costs, gate_metrics
+from memory_verify.registry import MODULE_NAMES, needed_phases, select_modules
+from memory_verify.report import render, render_checks
+from memory_verify.runs import FlowRunRecord, phase_runs
+from memory_verify.types import (
     REUSED_STATE,
     Checks,
     CostLine,
@@ -38,6 +38,7 @@ from tree.verify.types import (
     RunReport,
     Status,
 )
+from tree.config.sources import LocalFileSource, SubstackArticleSource, WebSource
 
 _T0 = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
 
@@ -152,10 +153,10 @@ class TestCost:
     def test_opik_cost_wins_over_the_yaml_price(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from tree.config.app_config import LLMPrice, app_config
+        from memory_verify.config import LLMPrice, verify_config
 
         monkeypatch.setattr(
-            app_config.observability,
+            verify_config,
             "llm_price_per_1m_tokens",
             {"llm-a": LLMPrice(input=100.0, output=100.0)},
         )
@@ -176,10 +177,10 @@ class TestCost:
     def test_span_without_an_opik_cost_falls_back_to_the_yaml_price(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from tree.config.app_config import LLMPrice, app_config
+        from memory_verify.config import LLMPrice, verify_config
 
         monkeypatch.setattr(
-            app_config.observability,
+            verify_config,
             "llm_price_per_1m_tokens",
             {"llm-a": LLMPrice(input=1.0, output=10.0)},
         )
@@ -205,9 +206,9 @@ class TestCost:
     def test_span_priced_nowhere_stays_unpriced(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from tree.config.app_config import app_config
+        from memory_verify.config import verify_config
 
-        monkeypatch.setattr(app_config.observability, "llm_price_per_1m_tokens", {})
+        monkeypatch.setattr(verify_config, "llm_price_per_1m_tokens", {})
         spans = [
             SimpleNamespace(
                 model="llm-new",
@@ -225,10 +226,10 @@ class TestCost:
     def test_ceiling_fails_and_budgets_only_warn(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from tree.config.app_config import app_config
+        from memory_verify.config import verify_config
 
-        monkeypatch.setattr(app_config.verify, "cost_ceiling_usd", 0.01)
-        monkeypatch.setattr(app_config.verify, "latency_budgets_s", {"data": 10.0})
+        monkeypatch.setattr(verify_config, "cost_ceiling_usd", 0.01)
+        monkeypatch.setattr(verify_config, "latency_budgets_s", {"data": 10.0})
         metrics = Metrics(
             cost_usd=0.5,
             cost_lines=[CostLine(model="voyage-4", usd=0.5)],
@@ -278,7 +279,7 @@ class TestCost:
     def test_report_names_an_unpriced_model_instead_of_zero_dollars(self) -> None:
         report = RunReport(
             mode="graphrag",
-            corpus="sources/end_to_end.yaml",
+            corpus=".agents/skills/verify-memory/corpus.yaml",
             database="tree_verify",
             started_at=datetime(2026, 12, 23, tzinfo=UTC),
             metrics=Metrics(
@@ -300,7 +301,7 @@ class TestCost:
     def test_report_marks_a_cost_that_came_from_the_yaml_price(self) -> None:
         report = RunReport(
             mode="graphrag",
-            corpus="sources/end_to_end.yaml",
+            corpus=".agents/skills/verify-memory/corpus.yaml",
             database="tree_verify",
             started_at=datetime(2026, 12, 23, tzinfo=UTC),
             metrics=Metrics(
@@ -330,11 +331,27 @@ class TestCost:
         assert [r.status for r in checks.results] == [Status.WARN]
 
 
+class TestLLMFallbackCost:
+    def test_input_and_output_tokens_bill_at_their_own_price(self) -> None:
+        config = VerifyConfig(
+            llm_price_per_1m_tokens={"m": LLMPrice(input=0.5, output=4.0)}
+        )
+
+        assert config.llm_cost_for("m", 1_000_000, 500_000) == pytest.approx(2.5)
+
+    def test_a_model_without_a_price_has_no_fallback_cost(self) -> None:
+        config = VerifyConfig(
+            llm_price_per_1m_tokens={"m": LLMPrice(input=0.5, output=4.0)}
+        )
+
+        assert config.llm_cost_for("other", 1_000_000, 1_000_000) is None
+
+
 class TestReport:
     def test_ok_only_without_failures_and_problems_are_listed(self) -> None:
         report = RunReport(
             mode="rag",
-            corpus="sources/end_to_end.yaml",
+            corpus=".agents/skills/verify-memory/corpus.yaml",
             database="tree_verify",
             started_at=_T0,
             finished_at=_T0 + timedelta(seconds=61),
@@ -374,10 +391,12 @@ class TestBootstrap:
 
 class TestStoredSourceUri:
     def test_local_file_keys_on_the_resolved_absolute_path(self) -> None:
-        uri = stored_source_uri(LocalFileSource(uri="sources/end_to_end.yaml"))
+        uri = stored_source_uri(
+            LocalFileSource(uri=".agents/skills/verify-memory/corpus.yaml")
+        )
 
         assert uri.startswith("file:///")
-        assert uri.endswith("/sources/end_to_end.yaml")
+        assert uri.endswith("/.agents/skills/verify-memory/corpus.yaml")
 
     def test_urls_use_the_pipelines_own_derivation(self) -> None:
         entry = WebSource(uri="https://www.anthropic.com/engineering/x")
@@ -418,7 +437,7 @@ class TestOrchestrationAttribution:
     def test_only_pure_data_failures_are_softened(
         self, flow: str, message: str, expected: bool
     ) -> None:
-        from tree.verify.modules.orchestration import _attributed_to_data
+        from memory_verify.modules.orchestration import _attributed_to_data
 
         record = _record(flow, "Failed").model_copy(update={"message": message})
 
@@ -429,7 +448,7 @@ class TestPreflight:
     async def test_prod_target_aborts_before_touching_mongo(self) -> None:
         from unittest.mock import MagicMock
 
-        from tree.verify.modules.preflight import run_preflight
+        from memory_verify.modules.preflight import run_preflight
 
         client = MagicMock()
         checks = Checks()
@@ -442,21 +461,21 @@ class TestPreflight:
 
 class TestScope:
     def test_memory_only_change_checks_memory_and_its_consumers(self) -> None:
-        from tree.verify.scope import resolve_scope
+        from memory_verify.scope import resolve_scope
 
         scope = resolve_scope(["apps/memory/src/tree/memory/rag/chunking.py"])
 
         assert scope.modules == ["memory", "storage", "retrieval", "orchestration"]
 
     def test_narrow_rule_wins_over_the_broad_one_below_it(self) -> None:
-        from tree.verify.scope import resolve_scope
+        from memory_verify.scope import resolve_scope
 
         scope = resolve_scope(["apps/memory/src/tree/memory/rag/search.py"])
 
         assert scope.modules == ["retrieval", "mcp", "orchestration"]
 
     def test_docs_tests_and_other_apps_need_nothing(self) -> None:
-        from tree.verify.scope import resolve_scope
+        from memory_verify.scope import resolve_scope
 
         scope = resolve_scope(
             [
@@ -471,14 +490,14 @@ class TestScope:
     def test_unmapped_memory_app_file_falls_back_to_every_default_module(
         self,
     ) -> None:
-        from tree.verify.scope import resolve_scope
+        from memory_verify.scope import resolve_scope
 
         scope = resolve_scope(["apps/memory/pyproject.toml"])
 
         assert scope.modules == [s.name for s in select_modules(None)]
 
     def test_scopes_union_across_files(self) -> None:
-        from tree.verify.scope import resolve_scope
+        from memory_verify.scope import resolve_scope
 
         scope = resolve_scope(
             [
@@ -490,8 +509,8 @@ class TestScope:
         assert scope.modules == ["data", "memory", "clustering", "orchestration"]
 
     def test_unknown_module_in_a_rule_is_rejected(self) -> None:
-        from tree.config.app_config import VerifyScopeRule
-        from tree.verify.scope import resolve_scope
+        from memory_verify.config import VerifyScopeRule
+        from memory_verify.scope import resolve_scope
 
         rules = [VerifyScopeRule(paths=["a/*"], modules=["chunking"])]
 
@@ -499,17 +518,17 @@ class TestScope:
             resolve_scope(["a/b.py"], rules)
 
     def test_every_configured_rule_names_known_modules(self) -> None:
-        from tree.config.app_config import app_config
+        from memory_verify.config import verify_config
 
         names = set(MODULE_NAMES) | {"*"}
 
-        for rule in app_config.verify.scope:
+        for rule in verify_config.scope:
             assert set(rule.modules) <= names, rule
 
     def test_changed_paths_count_commits_and_uncommitted_work(
         self, tmp_path: Path
     ) -> None:
-        from tree.verify.scope import changed_paths
+        from memory_verify.scope import changed_paths
 
         def git(*args: str) -> None:
             subprocess.run(
@@ -795,7 +814,7 @@ class TestDoctorOutput:
         checks.expect("no other verify run", False, "pid 7 holds tree_verify")
         report = RunReport(
             mode="rag",
-            corpus="sources/end_to_end.yaml",
+            corpus=".agents/skills/verify-memory/corpus.yaml",
             database="tree_verify",
             started_at=_T0,
             modules=[ModuleReport(module="preflight", results=checks.results)],

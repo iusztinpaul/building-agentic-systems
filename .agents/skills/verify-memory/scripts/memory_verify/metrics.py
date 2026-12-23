@@ -12,9 +12,9 @@ from datetime import datetime
 from statistics import median
 from typing import Any
 
-from tree.config.app_config import app_config
+from memory_verify.config import verify_config
+from memory_verify.types import Checks, CostLine, Metrics, Status
 from tree.config.settings import settings
-from tree.verify.types import Checks, CostLine, Metrics, Status
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ def fallback_cost(model: str | None, usage: dict[str, Any]) -> float | None:
     prompt = int(usage.get("prompt_tokens") or 0)
     total = int(usage.get("total_tokens") or 0)
     output = max(total - prompt, int(usage.get("completion_tokens") or 0))
-    return app_config.observability.llm_cost_for(model, prompt, output)
+    return verify_config.llm_cost_for(model, prompt, output)
 
 
 def aggregate_costs(spans: list[Any]) -> list[CostLine]:
@@ -68,13 +68,13 @@ def _search_spans(since: datetime) -> list[Any]:
     import opik
 
     client = opik.Opik(
-        project_name=app_config.verify.opik_project,
+        project_name=verify_config.opik_project,
         workspace=settings.opik_workspace or None,
         api_key=settings.opik_api_key.get_secret_value(),
     )
     stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
     return client.search_spans(
-        project_name=app_config.verify.opik_project,
+        project_name=verify_config.opik_project,
         filter_string=f'start_time >= "{stamp}"',
         max_results=_MAX_SPANS,
         truncate=True,
@@ -123,7 +123,7 @@ def _short_error(exc: Exception) -> str:
 def gate_metrics(metrics: Metrics, checks: Checks) -> None:
     """Cost ceiling (fail) and soft latency budgets (warn) from ``verify:``."""
 
-    cfg = app_config.verify
+    cfg = verify_config
     if metrics.cost_usd is None:
         checks.add("cost measured", Status.WARN, metrics.cost_note or "no cost data")
     else:
@@ -147,7 +147,7 @@ def gate_metrics(metrics: Metrics, checks: Checks) -> None:
             "every model priced",
             not unpriced,
             f"{', '.join(unpriced)} cost $0, so the total and the ceiling leave "
-            "them out. Add an LLM's price to observability.llm_price_per_1m_tokens, "
+            "them out. Add an LLM's price to llm_price_per_1m_tokens in the skill's config.yaml, "
             "a Voyage model's to observability.embedding_price_per_1m_tokens"
             if unpriced
             else f"{len(metrics.cost_lines)} model(s)"

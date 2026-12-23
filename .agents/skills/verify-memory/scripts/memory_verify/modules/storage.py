@@ -2,6 +2,9 @@
 
 from bson import Binary
 
+from memory_verify.context import VerifyContext
+from memory_verify.runs import run_offline
+from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.entities.memory import STORED_VECTOR_QUERY
 from tree.memory.rag.indexing import (
     TEXT_SEARCH_INDEX_NAME,
@@ -9,9 +12,6 @@ from tree.memory.rag.indexing import (
     _backfill_filter,
     _embeddable_row_clause,
 )
-from tree.verify.context import VerifyContext
-from tree.verify.runs import run_offline
-from tree.verify.types import Checks, ModuleSpec, Phase
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:

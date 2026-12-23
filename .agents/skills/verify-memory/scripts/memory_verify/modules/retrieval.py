@@ -7,14 +7,14 @@ quality beyond that is the evals' job.
 
 import time
 
-from tree.config.app_config import app_config
+from memory_verify.config import verify_config
+from memory_verify.context import VerifyContext
+from memory_verify.metrics import median_ms
+from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.entities.documents import Document, SourceType
 from tree.memory.graph.retrieval import query_memory, ranked_rows
 from tree.memory.rag.retrieval import retrieve_parents
 from tree.memory.rag.types import RetrievalResult
-from tree.verify.context import VerifyContext
-from tree.verify.metrics import median_ms
-from tree.verify.types import Checks, ModuleSpec, Phase
 
 _TOP_K = 10
 
@@ -26,7 +26,7 @@ async def _search(ctx: VerifyContext, query: str) -> RetrievalResult:
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:
-    cfg = app_config.verify
+    cfg = verify_config
     stored = {
         doc.source_uri
         for doc in await Document.find(

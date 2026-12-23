@@ -6,9 +6,15 @@ run. On the private server every flow run belongs to this verify run.
 
 import re
 
-from tree.verify.context import VerifyContext
-from tree.verify.runs import FlowRunRecord, flow_runs_since
-from tree.verify.types import PHASE_FLOW_NAMES, REUSED_STATE, Checks, ModuleSpec, Phase
+from memory_verify.context import VerifyContext
+from memory_verify.runs import FlowRunRecord, flow_runs_since
+from memory_verify.types import (
+    PHASE_FLOW_NAMES,
+    REUSED_STATE,
+    Checks,
+    ModuleSpec,
+    Phase,
+)
 
 _ATTRIBUTED_TO_DATA = {
     "data-etl-worker",
