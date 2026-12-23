@@ -1,5 +1,3 @@
-"""Unit tests for the Clean step (``tree.memory.rag.cleaning``)."""
-
 from __future__ import annotations
 
 import pytest

@@ -1,8 +1,7 @@
 import type { z } from "zod";
 import type { McpServer } from "../mcp/client";
 
-// Request/result shapes for spawning a sub-agent. Defined here so ToolContext can
-// reference them without dragging in agent/subagents' runtime dependencies.
+/** Defined here so that `ToolContext` does not depend on `agent/subagents`. */
 export interface SpawnSubagentRequest {
   type: "general" | "explore" | "plan";
   description: string;
@@ -28,16 +27,15 @@ export interface SpawnSubagentResult {
 
 export type SpawnSubagent = (req: SpawnSubagentRequest) => Promise<SpawnSubagentResult>;
 
+/**
+ * `mcpServers` is keyed by the server name in `.mcp.json`. Sub-agents reuse the parent's server
+ * processes. `depth` is 0 at the top level and grows by 1 per sub-agent.
+ */
 export interface ToolContext {
   cwd: string;
   signal: AbortSignal;
-  // MCP server handles — keyed by the server name from .mcp.json. Threaded through
-  // so sub-agents (M6) reuse the parent's live subprocesses instead of respawning.
   mcpServers?: Map<string, McpServer>;
-  // 0 at top level; +1 per sub-agent. Capped at 2 by the subagent registry.
   depth?: number;
-  // Set by the top-level caller. When absent, the task tool returns an error
-  // instead of silently doing nothing.
   spawnSubagent?: SpawnSubagent;
 }
 
@@ -46,18 +44,18 @@ export interface ToolResult {
   isError?: boolean;
 }
 
-// The schema's input type is deliberately `unknown` (not `TInput`) so tools can use
-// `.default(...)` and `.optional()` on zod fields: those make the parsed output type
-// differ from the input the model supplies. `TInput` is the post-parse type.
+/**
+ * `TInput` is the type after parsing. The schema's input type is `unknown`, because `.default()`
+ * and `.optional()` make the parsed type differ from what the model sends.
+ *
+ * `parametersJsonSchema` replaces the schema sent to Gemini, for MCP tools that bring their own
+ * JSON Schema. `schema` still validates the call.
+ */
 export interface Tool<TInput = unknown> {
   name: string;
   description: string;
   // biome-ignore lint/suspicious/noExplicitAny: ZodTypeDef's Def parameter is internal
   schema: z.ZodType<TInput, any, unknown>;
-  // Override for tools whose input shape can't be expressed in zod — notably MCP tools
-  // that arrive with a server-defined JSON Schema. When set, this is handed to the
-  // Gemini `parametersJsonSchema`; the zod `schema` is still used for runtime
-  // validation (typically a pass-through record for MCP tools).
   parametersJsonSchema?: Record<string, unknown>;
   isReadOnly: boolean;
   isDestructive: boolean;

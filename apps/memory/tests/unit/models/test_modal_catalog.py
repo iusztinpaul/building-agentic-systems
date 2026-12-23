@@ -1,7 +1,5 @@
-"""Unit tests for :mod:`tree.models.modal_catalog`.
-
-Helpers run against test entries; only ``test_every_shipped_entry_is_deployable``
-reads the shipped catalog, and it asserts properties, never values.
+"""The catalog helpers run against test entries, and the shipped catalog is checked for
+properties, never for values.
 """
 
 import base64
@@ -210,9 +208,7 @@ class TestDeploySpec:
     def test_the_encoded_spec_survives_every_quoting_layer(
         self, server_args: dict[str, str]
     ) -> None:
-        """Modal's image build unescapes backslashes, which once corrupted raw
-        JSON: only an alphabet with nothing to quote crosses intact. The
-        container decodes with the stdlib alone."""
+        """Modal's image build unescapes backslashes, which corrupts raw JSON."""
 
         spec = EmbeddingDeploySpec(
             repo_id="acme/embed",

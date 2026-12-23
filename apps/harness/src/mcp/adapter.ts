@@ -2,28 +2,22 @@ import { z } from "zod";
 import type { Tool } from "../tools/types";
 import { type McpServer, type McpToolDescriptor, callMcpTool } from "./client";
 
-// Wrap an MCP tool as a native harness Tool.
-//
-// Naming: mcp__<server>__<tool>. The double-underscore is the Claude Code convention
-// and keeps the server identity visible to the model in tool-use banners.
-//
-// Schema: the zod schema is a pass-through (any record); actual validation happens
-// on the server side. `parametersJsonSchema` carries the real schema for Gemini so
-// the model sees the right parameters.
-//
-// Classification: heuristic by name — anything that looks like a writer is marked
-// destructive and therefore routed through the permission gate.
-
+/** Tool names follow the Claude Code convention `mcp__<server>__<tool>`. */
 export const MCP_TOOL_PREFIX = "mcp__";
 
 const DESTRUCTIVE_PATTERN =
   /^(ingest|write|create|delete|update|upsert|remove|add|set|append|push|modify|edit)/i;
 
+/**
+ * Guess from the tool name. A name that starts with a write verb is destructive, so it goes
+ * through the permission gate.
+ */
 export function classifyMcpTool(toolName: string): { isReadOnly: boolean; isDestructive: boolean } {
   const destructive = DESTRUCTIVE_PATTERN.test(toolName);
   return { isReadOnly: !destructive, isDestructive: destructive };
 }
 
+/** The zod schema accepts any record, because the MCP server validates the input. */
 export function mcpToolToHarnessTool(
   server: McpServer,
   desc: McpToolDescriptor,

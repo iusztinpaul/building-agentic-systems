@@ -1,49 +1,12 @@
-"""Prefect Cloud pipeline Infrastructure-as-Code (Managed work pool).
+"""Provision the Prefect Cloud side of the pipelines.
 
-Provision the **persistent worker** side of the pipelines — entirely through code,
-mirroring ``deploy/atlas_cluster.py``. Where ``atlas_cluster.py`` owns the MongoDB
-cluster, this owns the Prefect Cloud **Managed work pool**, the config blocks the
-flows read at run time, the ``embedding-requests`` global concurrency limit that
-paces Voyage embed POSTs (ADR-002 §1), and the 4 core deployments bound to that pool
-(``data-etl-worker``, ``memory-extract-etl-worker``, ``online-pipeline``,
-``offline-pipeline``). Once ``up`` runs,
-Prefect hosts the workers, so flow runs the MCP submits (async ingestion) execute
-without any self-hosted ``serve`` process.
+Needs ``PREFECT_API_URL``, ``PREFECT_API_KEY``, a ``GITHUB_PAT`` that can read this
+repository, and the app's own environment variables, which ``up`` copies into
+Prefect blocks and variables.
 
-Split of responsibilities:
-
-* **This script** (``up`` / ``update`` / ``status`` / ``down``) owns the *infra*:
-  the Managed work pool, the Secret blocks + Variables that carry runtime config,
-  the ``embedding-requests`` limit, and the deployment definitions (git-sourced
-  from ``main``).
-* **The CD path** (``deploy/prefect_pipelines.py``) only pushes *code/spec updates*
-  to the same deployments — it reuses :func:`managed_env_templates` (whose values
-  are block/variable references, never raw secrets) so CI needs only the Prefect
-  API creds.
-
-Local dev is unaffected: ``make memory-serve-workflows`` keeps serving LOCAL code
-against the LOCAL Prefect server (``make local-start``). Do NOT run that local
-``serve`` against the SAME Prefect Cloud workspace as ``up`` — both register the
-same deployment names and would clobber each other (``status`` shows a clobbered
-deployment as having no work pool; re-run ``up``/``update`` to restore it).
-
-Auth: ``PREFECT_API_URL`` + ``PREFECT_API_KEY`` (Prefect Cloud) and ``GITHUB_PAT``
-(a GitHub PAT with read access to this repo, so Prefect can clone the flow
-code). ``up`` also reads the app's runtime config from the environment to seed the
-blocks/variables (Mongo creds, Voyage/Gemini/Bright Data/Opik keys).
-
-Commands::
-
-    uv run python deploy/prefect_pipelines_setup.py up        # pool + blocks + limit + deployments (idempotent)
-    uv run python deploy/prefect_pipelines_setup.py update    # re-deploy code/spec only
-    uv run python deploy/prefect_pipelines_setup.py status    # pool, limit, bindings + git refs, orphans
-    uv run python deploy/prefect_pipelines_setup.py down      # delete deployments + pool + limit
-
-Every verb takes ``--groups data|memory`` (comma-separated, defaults to the
-``GROUPS`` env var) to scope it to whole pipelines; unset means all. The groups
-do NOT partition: ``online-pipeline`` / ``offline-pipeline`` carry BOTH identity
-tags, so EITHER group covers them (a group-scoped ``down`` deletes them; the next
-``up`` restores them).
+Do not run ``make memory-serve-workflows`` against the same Prefect Cloud
+workspace. It registers the same deployment names and overwrites these
+deployments. Run ``up`` or ``update`` to restore them.
 """
 
 from __future__ import annotations
@@ -86,11 +49,9 @@ ENV_EXAMPLE_PLACEHOLDER_PREFIXES = ("your-", "required-only-in-prod")
 
 
 def _verify_pat_access(pat: str) -> None:
-    """Fail fast (with actionable guidance) if the PAT can't reach the repo.
+    """Fail early when the PAT cannot read the repository.
 
-    Prefect Managed clones the repo at deploy AND run time; a token that
-    can't read it surfaces only as a cryptic ``git clone ... exit code 128`` deep
-    inside ``from_source``. A quick GitHub API probe turns that into a clear error.
+    Without this check, a bad token shows up only as ``git clone`` exit code 128.
     """
 
     api_repo = f"https://api.github.com/repos/{github_repo()}"
@@ -113,8 +74,6 @@ def _verify_pat_access(pat: str) -> None:
 
 
 def _placeholder_env_vars() -> list[str]:
-    """Return the runtime env vars still holding a ``.env.example`` placeholder."""
-
     names = [GITHUB_PAT_ENV, *(var for _, var, _ in RUNTIME_CONFIG)]
     return [
         var
@@ -124,11 +83,7 @@ def _placeholder_env_vars() -> list[str]:
 
 
 def _seed_config_stores() -> None:
-    """Seed the Secret blocks + Variables (and the GitHub PAT block) from env.
-
-    Idempotent (``overwrite=True``). Run only by ``up`` — the operator has the
-    full ``.env``; the CD path never touches these.
-    """
+    """Copy the runtime config and the GitHub PAT from the environment into Prefect."""
 
     placeholders = _placeholder_env_vars()
     if placeholders:
@@ -159,13 +114,11 @@ def _seed_config_stores() -> None:
 
 
 async def _ensure_work_pool(name: str) -> None:
-    """Create the Managed work pool if absent (read-first).
+    """Create the managed work pool if it is missing.
 
-    Read-then-create rather than create-then-catch: on the free tier the
-    workspace work-pool limit is 1, and the create endpoint enforces that limit
-    BEFORE the duplicate check — so blindly re-creating an existing pool returns
-    403 (limit reached), not the 409 we could swallow. Reading first skips the
-    create entirely when the pool already exists.
+    The free tier allows one work pool, and Prefect checks that limit before it
+    checks for a duplicate. Creating an existing pool returns 403 and not 409,
+    so this function reads first.
     """
 
     async with get_client() as client:
@@ -185,13 +138,10 @@ async def _ensure_work_pool(name: str) -> None:
 
 
 async def _ensure_embedding_limit() -> None:
-    """Create or update the ``embedding-requests`` limit from ``embedding_rpm``.
+    """Create or update the limit that all runs in the workspace share.
 
-    One slot per embedding POST, whatever the provider, refilled at
-    ``embedding_rpm / 60`` slots/s, so every run in the workspace shares one
-    requests-per-minute budget. Changing ``embedding_rpm`` (e.g. 2000 → 3 on a
-    Voyage free-tier key) and re-running ``up`` updates the limit in place. The
-    ``voyage-embeddings`` limit it replaces is deleted.
+    One slot is one embedding request. The slots refill at ``embedding_rpm / 60``
+    per second.
     """
 
     rpm = app_config.concurrency.embedding_rpm
@@ -204,8 +154,6 @@ async def _ensure_embedding_limit() -> None:
 
 
 async def _delete_limit(client: PrefectClient, name: str) -> None:
-    """Delete the global concurrency limit ``name``; absent is fine."""
-
     try:
         await client.delete_global_concurrency_limit_by_name(name)
         logger.info("Deleted limit %s", name)
@@ -214,12 +162,6 @@ async def _delete_limit(client: PrefectClient, name: str) -> None:
 
 
 def _git_ref(pull_steps: list[dict] | None) -> str:
-    """The ref a deployment's ``git_clone`` pull step checks out.
-
-    ``commit:<sha7>`` when CD pinned it to a tested commit, ``branch:<name>`` when
-    it tracks a branch (a hand-run ``up`` / ``update`` with the default ``main``).
-    """
-
     for step in pull_steps or []:
         clone = step.get("prefect.deployments.steps.git_clone")
         if clone is None:
@@ -255,10 +197,6 @@ async def _status(work_pool: str, groups: tuple[str, ...]) -> None:
                 )
             except ObjectNotFound:
                 click.echo(f"  {full_name}: <missing>")
-        # CD and ``up`` only (re)apply the current specs and never delete, so a
-        # renamed or removed spec leaves its deployment on the pool — still on
-        # its cron, still running. Compare against EVERY spec, not the group, so a
-        # group-scoped status does not flag the other group's deployments.
         known = set(deployment_full_names())
         on_pool = await client.read_deployments(
             work_pool_filter=WorkPoolFilter(name=WorkPoolFilterName(any_=[work_pool]))
@@ -281,8 +219,6 @@ async def _down(work_pool: str, groups: tuple[str, ...]) -> None:
                 logger.info("Deleted deployment %s", full_name)
             except ObjectNotFound:
                 logger.info("Deployment %s already absent", full_name)
-        # A group-scoped teardown leaves the pool and the limit alone — the other
-        # group's deployments may still use them.
         if groups:
             logger.info("Kept work pool %s (group-scoped down).", work_pool)
         else:
@@ -307,10 +243,10 @@ def _pool_option(func):
 
 
 def _parse_groups(ctx, param, value: str) -> tuple[str, ...]:
-    """``--groups data,memory`` → ``("data", "memory")``; empty → all.
+    """Parse ``--groups`` and reject an unknown group.
 
-    Validates here, before any verb's side effects, so a typo (``GROUPS=dta``)
-    fails on the parse instead of seeding blocks and then deploying nothing.
+    The check runs before a command changes anything, so a typo cannot seed the
+    blocks and then deploy nothing.
     """
 
     groups = tuple(g.strip() for g in value.split(",") if g.strip())
@@ -333,7 +269,11 @@ def _groups_option(func):
 
 @click.group()
 def cli() -> None:
-    """Prefect Cloud pipeline IaC (Managed work pool)."""
+    """Manage the Prefect Cloud work pool, config, limit and deployments.
+
+    The online and offline pipelines belong to both groups. A command scoped to
+    either group covers them, and that includes down.
+    """
 
 
 @cli.command()
@@ -341,7 +281,7 @@ def cli() -> None:
 @_groups_option
 @click.option("--git-ref", default="main", show_default=True, help="Branch or commit.")
 def up(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
-    """Provision blocks + Managed work pool + limit + deployments (idempotent)."""
+    """Create the blocks, work pool, limit and deployments (idempotent)."""
 
     _seed_config_stores()
     asyncio.run(_ensure_work_pool(work_pool))
@@ -360,7 +300,7 @@ def up(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
 @_groups_option
 @click.option("--git-ref", default="main", show_default=True, help="Branch or commit.")
 def update(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
-    """Re-deploy code/spec only (assumes the pool + blocks already exist)."""
+    """Apply the deployments again, on an existing work pool and blocks."""
 
     ids = deploy_cloud_pipelines(
         work_pool_name=work_pool,
@@ -375,7 +315,7 @@ def update(work_pool: str, groups: tuple[str, ...], git_ref: str) -> None:
 @_pool_option
 @_groups_option
 def status(work_pool: str, groups: tuple[str, ...]) -> None:
-    """Print the work pool, the limit, each deployment's binding + git ref, and orphans."""
+    """Print the work pool, the limit, the deployments with their git ref, and orphans."""
 
     asyncio.run(_status(work_pool, groups))
 
@@ -385,7 +325,7 @@ def status(work_pool: str, groups: tuple[str, ...]) -> None:
 @_groups_option
 @click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
 def down(work_pool: str, groups: tuple[str, ...], yes: bool) -> None:
-    """Delete the deployments (+ the Managed work pool and limit when unscoped)."""
+    """Delete the deployments, and without --groups also the work pool and limit."""
 
     scope = f"the {', '.join(groups)} " if groups else "all tree "
     pool_note = (

@@ -1,16 +1,6 @@
-"""
-YAML-based application configuration.
+"""Typed application config, loaded from YAML.
 
-Loads app-level tuning parameters (model names, chunk sizes, concurrency, etc.)
-from a YAML file.  Infrastructure secrets stay in settings.py / .env.
-
-Resolution order:
-    1. Path in APP_CONFIG_PATH env var
-    2. ``default.yaml`` bundled next to this module (package data of
-       ``tree.config``, so a non-editable install ships it too)
-
-A missing config file is a hard error: silently running on the code defaults
-put prod in ``graphrag`` while the YAML said ``rag``.
+Credentials live in :mod:`tree.config.settings`.
 """
 
 import json
@@ -28,19 +18,11 @@ logger = logging.getLogger(__name__)
 _DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("default.yaml")
 
 
-# --- Pydantic models for typed access ---
-
-
 class LLMConfig(BaseModel):
-    """Which LLM every ``generate_json`` call goes to (ADR-009 §10).
+    """The LLM behind every ``generate_json`` call.
 
-    ``provider: gemini | openrouter | modal``, switched in YAML exactly like
-    the two embedding blocks; Gemini stays the default. Under ``openrouter``,
-    ``model`` is an OpenRouter id such as ``google/gemini-helium``. Under ``modal``, ``model`` is a
-    **Modal catalog** ``repo_id`` from ``modal.llm_models`` (deploy it first
-    with ``make memory-deploy-model MODEL=<repo_id>``) — an id that is unknown,
-    or that names an embedding entry, fails at construction before any GPU
-    wakes.
+    ``provider`` is ``gemini``, ``openrouter`` or ``modal``. With ``modal``,
+    ``model`` must be the ``repo_id`` of an entry in ``modal.llm_models``.
     """
 
     provider: str = "gemini"
@@ -48,81 +30,40 @@ class LLMConfig(BaseModel):
 
 
 class EmbeddingConfig(BaseModel):
-    """YAML-authoritative embedding config (provider/model/dimensions).
+    """An embedding model and its output size.
 
-    Used for both :attr:`ModelsConfig.resolution_embedding` and
-    :attr:`ModelsConfig.search_embedding`. Only the **search** embedding's
-    ``dimensions`` is dimension-coupled to the Atlas Vector Search index
-    under ``docker/mongot/``;
-    :func:`tree.memory.rag.indexing.assert_settings_match_live_vector_index`
-    asserts it matches the live ``vector_index`` at boot so a mismatch is a
-    hard startup error rather than silent data loss. The **resolution**
-    embedding is transient (computed on the entity name and never
-    persisted), so its ``dimensions`` is not index-coupled.
+    The ``dimensions`` of the search embedding must match the live ``vector_index``.
+    :func:`tree.memory.rag.indexing.assert_settings_match_live_vector_index` stops
+    the boot on a mismatch.
     """
 
     provider: str = Field(default="voyage")
-    # ADR-009 decision 1: the 4 series is Voyage's current text family.
-    # ``voyage-4`` is 1024-d and $0.06/1M — the same dimension and price as the
-    # legacy ``voyage-3.5`` it replaces, so the mongot ``vector_index`` is
-    # untouched by the swap. Legacy ids still resolve (see the dimension table
-    # in :mod:`tree.models.voyage_embedding`).
     model: str = Field(default="voyage-4")
     dimensions: int = Field(default=1024)
 
 
 class EmbeddingBatchConfig(BaseModel):
-    """Per-request batching caps for Voyage ``/v1/multimodalembeddings``.
+    """Caps of one synchronous embed request.
 
-    Bound how many texts :func:`tree.memory.rag.embedding_text.embed_in_batches`
-    packs into a SINGLE synchronous embed request — on EVERY list-embed path
-    (ingestion, resolution, indexing backfill), since that function resolves
-    any unspecified cap from here. Defaults sit at or under the Voyage
-    per-request caps for ``voyage-multimodal-3``:
+    ``max_input_tokens`` only limits how much one text counts toward the total.
+    Voyage truncates a longer text. A Modal server rejects it and the batcher skips
+    it. A cap of 0 would make the batcher send an empty first request.
 
-    * ``max_inputs`` — max 1,000 inputs per request.
-    * ``max_total_tokens`` — total across all inputs per request. Defaults to
-      10,000 (the shared free-tier Voyage TPM window, #054); the model's hard
-      per-request ceiling is 320,000.
-    * ``max_input_tokens`` — each single input ≤ 32,000. Voyage sends
-      ``truncation=True`` so an oversized input is truncated server-side
-      rather than 400-ing; a Modal (vLLM) server 400s on an input over its
-      ``max_model_len`` and the batcher skips that input. Either way this
-      bound only governs how the batcher *accounts* a single text against
-      the per-request total.
-
-    This is synchronous request batching, NOT Voyage's async Batch API —
-    the async path is rejected because its 12h completion window can't
-    drive synchronous mid-flow dedup and it doesn't support
-    ``/v1/multimodalembeddings``.
+    Voyage's async Batch API does not fit, because it has a 12-hour completion
+    window and the dedup inside a flow needs the vectors at once.
     """
 
-    # ge=1: a 0 cap made the batcher emit an empty first request; a bad
-    # TREE_MODELS__EMBEDDING_BATCH__* override now fails at startup instead.
     max_inputs: int = Field(default=1000, ge=1)
-    # Dropped 320_000 → 10_000 (#054 / ADR-002): the shared free-tier Voyage key
-    # is capped at 10K TPM, so no single synchronous request may exceed the
-    # per-minute token window. The TPM cap is held by this config knob, not a
-    # second token-weighted limiter (an explicit deferred follow-up).
     max_total_tokens: int = Field(default=10_000, ge=1)
     max_input_tokens: int = Field(default=32_000, ge=1)
 
 
 class ModelsConfig(BaseModel):
-    """Configured models.
+    """The models of the memory app.
 
-    Two embedding blocks:
-
-    * ``resolution_embedding`` — transient, used only by resolution's
-      semantic stage (computed on the entity NAME, never persisted).
-      Configured separately so a lighter model can be swapped in without
-      touching the persisted-vector model.
-    * ``search_embedding`` — persisted. Its output is written to the node
-      ``embedding`` field and the live mongot ``vector_index`` is
-      dimension-coupled to its ``dimensions``. Used for dedup and query.
-
-    ``embedding_batch`` holds the per-request batching caps shared by
-    resolution, dedup, and indexing.
+    ``resolution_embedding`` embeds entity names during resolution and is never
+    stored. ``search_embedding`` is stored on the node and used for dedup and
+    search.
     """
 
     llm: LLMConfig = LLMConfig()
@@ -132,7 +73,7 @@ class ModelsConfig(BaseModel):
 
 
 class ResolutionConfig(BaseModel):
-    """Resolver chain (Alias → Exact → Fuzzy → Semantic) tuning."""
+    """Tuning of the resolver chain, which tries alias, exact, fuzzy and semantic matches."""
 
     fuzzy_threshold: float = 0.85
     semantic_threshold: float = 0.80
@@ -142,19 +83,11 @@ class ResolutionConfig(BaseModel):
 
 
 class DedupConfig(BaseModel):
-    """Read-only dedup-decision tuning. Mirrors
-    :class:`tree.memory.graph.dedup.DeduplicationConfig` field-for-field
-    so the YAML can drive both.
+    """Tuning of the dedup decision.
 
-    Post-#034 this is the *sole* source of truth for dedup behavior:
-    the ``DEDUP_*`` env-prefixed BaseSettings model has been
-    decommissioned. Operators who need a one-off override use
-    ``TREE_EXTRACTION__DEDUP__<KEY>`` (see :func:`_apply_env_overrides`).
-
-    ``supersession_candidate_cap`` lives here too (was env-only on the
-    retired ``settings.DedupConfig``): it bounds the bound-candidate set
-    the supersession resolver feeds to the contradiction judge per
-    ``(user_id, category)`` partition.
+    ``supersession_candidate_cap`` limits the candidates that the contradiction
+    judge gets per ``(user_id, category)``. The other fields mirror
+    :class:`tree.memory.graph.dedup.DeduplicationConfig`.
     """
 
     enabled: bool = True
@@ -171,34 +104,19 @@ class DedupConfig(BaseModel):
 
 
 class ExtractionConfig(BaseModel):
-    # Chunking knobs live under ``memory.chunking`` (ADR-006 decision 6): the
-    # two-level splitter is mode-independent, so a chunk size under
-    # ``extraction`` would read as graph-only. The old
-    # ``chunk_size``/``chunk_overlap`` pair went out with their only consumer.
     llm_concurrency: int = 5
-    # ``num_shards`` — the cross-run fan-out: how many ``memory-extract-etl-worker``
-    # runs the coordinator splits one user's pending documents into
-    # (``min(num_shards, N)``, ADR-002 §3). Read where the coordinator RUNS (the
-    # serve process / the Managed deployment), never from the dispatching shell.
     num_shards: int = Field(default=1, ge=1)
-    # Intra-run fan-out knobs (#054). Both inherit the ``TREE_EXTRACTION__*``
-    # override hatch via :func:`_apply_env_overrides`.
-    # ``doc_concurrency`` — how many documents one extraction run processes in
-    # parallel (default 1 = serial; the cross-run fan-out is ``num_shards``).
     doc_concurrency: int = 1
-    # ``dedup_concurrency`` — how many entities the dedup stage may resolve in
-    # parallel within a run.
     dedup_concurrency: int = 8
     resolution: ResolutionConfig = ResolutionConfig()
     dedup: DedupConfig = DedupConfig()
 
     @model_validator(mode="after")
     def _check_type_alignment(self) -> "ExtractionConfig":
-        """Cross-key invariant: resolver and dedup must agree on type-strictness.
+        """Require resolution and dedup to agree on type strictness.
 
-        Misalignment would let resolution match by surface name across types
-        while dedup keeps the vector search within a single type (or vice
-        versa). The flow refuses to start in that state.
+        Otherwise one would match names across types while the other stays within one
+        type.
         """
 
         if self.resolution.type_strict != self.dedup.match_same_type_only:
@@ -214,30 +132,10 @@ class ExtractionConfig(BaseModel):
 
 
 class DreamConfig(BaseModel):
-    """Dream-consolidation pipeline tuning (#051).
+    """Tuning of the dream consolidation, which dedups the graph incrementally.
 
-    The dream pipeline re-runs the existing three-tier dedup across the
-    knowledge graph **incrementally** (watermark-bounded), catching
-    near-duplicate nodes that parallel ingestion's inline write-time dedup
-    missed. It owns NO thresholds of its own — the auto-merge / flag /
-    fuzzy cut-offs stay in :class:`DedupConfig` (``extraction.dedup``) so
-    the inline and the dream surfaces can never drift.
-
-    Fields:
-
-    * ``enabled`` — master on/off switch.
-    * ``cron`` — the schedule attached to the ``dream-consolidation-all-users``
-      deployment (a core spec in ``orchestrator.py`` since
-      ``free-tier-deployments``), so editing it here moves the nightly sweep.
-    * ``dry_run`` — when ``True`` the sweep reports the duplicate pairs it
-      WOULD merge/flag but performs NO writes (no merges, no SAME_AS edges,
-      no watermark advance). Safe first-rollout default.
-    * ``max_pairs`` — cap on the number of candidate pairs examined per run.
-      Once the cap is hit the sweep stops driving and records ``cap_hit`` in
-      its stats.
-    * ``enable_supersession_judge`` — gate for the LLM contradiction /
-      supersession sweep that lands in #052. Always ``False`` here; this
-      task ships only the semantic + fuzzy sweep and leaves a clean seam.
+    It uses the thresholds of :class:`DedupConfig`, so that it cannot drift apart
+    from the dedup at write time.
     """
 
     enabled: bool = True
@@ -248,24 +146,12 @@ class DreamConfig(BaseModel):
 
 
 class ConcurrencyConfig(BaseModel):
-    """Pipeline-parallelism + embedding rate-limiting knobs (ADR-002).
+    """Limits on parallel flow runs and embedding requests.
 
-    These govern how aggressively the memory pipeline runs concurrently and
-    how embedding requests are throttled across separate flow runs, whatever
-    the provider (Voyage, Modal, OpenRouter):
-
-    * ``embedding_rpm`` — embedding requests/minute across every run. Drives
-      the server-side ``embedding-requests`` Prefect global concurrency limit
-      (limit = ``embedding_rpm``, slot-decay-per-second = ``embedding_rpm / 60``),
-      created/updated by ``make memory-deploy-prefect-setup-up``. Good: 2000 for
-      a paid Voyage key, 3 for a Voyage free-tier key. Fail-open: an
-      unreachable limiter warns and the call proceeds (task 178).
-    * ``runner_global_limit`` — admission control for ``serve(limit=...)``.
-    * ``embedding_slot_acquire_timeout_seconds`` — wall-clock bound on one
-      ``embedding-requests`` slot acquire (task 178). A limiter that never
-      replies fails open after this instead of Prefect's ~6-8 min retry budget.
-      Also caps a legitimate throttling wait, so keep it above the worst
-      contention wait (``runner_global_limit x 60 / embedding_rpm``).
+    ``embedding_rpm`` sets the ``embedding-requests`` concurrency limit in Prefect,
+    which every run shares. A call proceeds when the limiter is unreachable or does
+    not answer within ``embedding_slot_acquire_timeout_seconds``. Prefect itself
+    would retry for 6 to 8 minutes.
     """
 
     embedding_rpm: int = 2000
@@ -274,13 +160,9 @@ class ConcurrencyConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
-    """How much work one data-pipeline batch holds and runs at once (ADR-002).
+    """Batching of every platform's ETL.
 
-    * ``batch_size`` — items per ETL batch: the unit of memory, retry and
-      Prefect task run.
-    * ``concurrency`` — max in-flight ``work`` calls inside one batch, the cap
-      :func:`tree.data.batch.gather_isolated` applies. Good: 50 requests in
-      flight for a 100,000-article shard; bad: 100,000.
+    A batch is the unit of memory, retry and Prefect task run.
     """
 
     batch_size: int = Field(default=500, ge=1)
@@ -288,14 +170,10 @@ class DataConfig(BaseModel):
 
 
 class PrefectConfig(BaseModel):
-    """Prefect deployment-topology knobs.
+    """The nightly schedule of ``offline-pipeline``.
 
-    * ``offline_cron`` — the nightly ``offline-pipeline`` schedule (UTC cron).
-    * ``offline_cron_active`` — false registers that schedule PAUSED. Every
-      deploy (CD on push to ``main``, ``make memory-deploy-prefect-setup-up``)
-      re-sends it, so a pause made in the Prefect UI lasts only until the next
-      deploy; this flag is the durable pause. Override per-environment via
-      ``TREE_PREFECT__OFFLINE_CRON_ACTIVE=true``.
+    Every deploy sends the schedule again, so a pause made in the Prefect UI lasts
+    until the next deploy. A pause through ``offline_cron_active`` stays.
     """
 
     offline_cron: str = "0 3 * * *"
@@ -303,24 +181,10 @@ class PrefectConfig(BaseModel):
 
 
 class YouTubeConfig(BaseModel):
-    """Static tuning for the YouTube ETL's Bright Data collection (ADR-004).
+    """Timing of one Bright Data transcript collection.
 
-    Two timing knobs only — credential PRESENCE is the backend switch, so
-    there is no ``enabled`` flag and no new env var. The dataset id and the
-    Web Scraper API URLs are API identity, not tuning, so they stay module
-    constants in ``tree.data.youtube.brightdata_transcript_fetcher`` /
-    ``tree.data.web.web_scraper_api``.
-
-    * ``brightdata_timeout_seconds`` — upper bound on the wait for ONE
-      collection. A live probe measured ~173 s for a single video; 600 is the
-      Bright Data CLI default. Hitting it is a fallback trigger (#092), not a
-      task failure.
-    * ``brightdata_poll_interval_seconds`` — delay between two ``/progress``
-      reads.
-
-    Lives here rather than on ``YouTubeVideoSource`` because ADR-003 made
-    source entries operator DATA under ``sources/``; these are static app
-    tuning, like ``concurrency:``.
+    One video takes about 173 seconds. After the timeout the whole batch falls back
+    to Gemini.
     """
 
     brightdata_timeout_seconds: float = 600.0
@@ -330,33 +194,21 @@ class YouTubeConfig(BaseModel):
 class QueryConfig(BaseModel):
     """Retrieval knobs shared by both **Memory mode**s.
 
-    ``min_vector_score`` is the bar the VECTOR leg of the hybrid search must
-    clear before fusion (ADR-008 §3): Atlas normalises cosine similarity to
-    ``(1 + cos) / 2``, so it is an absolute score, unlike the rank-based RRF
-    one. ``0.70`` is PROVISIONAL — re-pinned on voyage-4, 2026-09:
-    the model scores lower than voyage-3.5, which was pinned at
-    0.75, and at 0.75 an ON-TOPIC query kept nothing (top=0.735) while nonsense
-    peaked at 0.649. Owned by Chapter 8's evals; override per shell with
-    ``TREE_QUERY__MIN_VECTOR_SCORE=...``.
+    ``min_vector_score`` filters the vector results before fusion. With
+    ``voyage-4`` a nonsense query peaks at 0.649 and an on-topic one at 0.735, and
+    0.70 separates them. ``text_min_match_ratio`` is the **Minimum match ratio** of
+    the text results. 0.5 is the lowest step of 0.1 that drops every text match of
+    the off-topic test queries. Both values, and the embedding timeout, are
+    provisional until the evals of Chapter 8 tune them.
 
-    ``text_min_match_ratio`` is the TEXT leg's **Minimum match ratio**
-    (ADR-015 §2): a row is a text candidate iff it contains at least
-    ``K = max(1, ceil(ratio × M))`` of the query's M distinct content terms;
-    ``0.0`` = any one term, ``1.0`` = all of them. There is no text score bar.
-    ``0.5`` is PROVISIONAL — pinned live, 2026-10-09: the
-    lowest 0.1 step at which 4 off-topic queries keep 0 text candidates and 6
-    on-topic ones keep at least 1 (at 0.4 "dark photon vector-like fermions"
-    still kept 6 rows on "vector" + "like"). Owned by Chapter 8's evals;
-    override per shell with ``TREE_QUERY__TEXT_MIN_MATCH_RATIO=...``.
+    ``embedding_timeout_seconds`` limits how long a query waits for its embedding
+    before it falls back to text search. The client's own backoff waits up to 240
+    seconds, and FastMCP Gateway cuts a request after 170 seconds.
 
-    ``embedding_timeout_seconds`` bounds embedding the QUERY, the first step of
-    the vector leg: past it (or on any embed error) the leg is unavailable and
-    the query runs ``text_only`` (ADR-008 §3). The query reuses the ingestion
-    client, whose 429 backoff alone waits 240 s, past Horizon's 170 s request
-    cut, so without the bound the call dies before it can degrade. ``10`` is
-    PROVISIONAL (a warm Voyage call answers in well under 1 s). Owned by
-    Chapter 8's evals; override per shell with
-    ``TREE_QUERY__EMBEDDING_TIMEOUT_SECONDS=...``.
+    ``full_graph_max_docs`` is low because FastMCP Gateway fails to serve an 11 MB
+    embedding map. ``cli_max_docs`` can be higher, because
+    ``make memory-visualize-structure`` writes a local file that only the browser
+    limits.
     """
 
     top_k: int = 10
@@ -365,40 +217,17 @@ class QueryConfig(BaseModel):
     min_vector_score: float = Field(0.70, ge=0.0, le=1.0)
     text_min_match_ratio: float = Field(0.5, ge=0.0, le=1.0, allow_inf_nan=False)
     embedding_timeout_seconds: float = Field(10.0, gt=0, allow_inf_nan=False)
-    # The no-query cap on EVERY whole-memory view (ADR-011 §7, ADR-013 §3): how
-    # many most-recent documents the **Full graph** / rag **Memory structure**
-    # embeds and whose chunks the **Embedding map** plots (250 since 2026-10-03,
-    # was 500 — an 11 MB map failed on Horizon), and how many the renderer's
-    # Documents slider shows on load. No cross-key validator: shown > max is
-    # clamped where it is read (``to_graph_payload``), so one lowered key never
-    # fails every entry point.
     full_graph_max_docs: int = Field(250, ge=1)
-    # The same cap for `make memory-visualize-structure`: it writes a local HTML
-    # file, so Horizon's limit does not apply; 1000 keeps the browser responsive
-    # (10k documents = 35k structure nodes). `visualize-embeddings` plots every
-    # document — a point map stays responsive at 15k chunks.
     cli_max_docs: int = Field(1000, ge=1)
     full_graph_shown_docs: int = Field(100, ge=1)
 
 
 class ObservabilityConfig(BaseModel):
-    """Opik observability tuning (monitoring only — cost + retrieval threads).
+    """Tuning of the Opik observability.
 
-    * ``enabled`` — master flag for the YAML side of observability. The actual
-      no-op gate is the absence of ``OPIK_API_KEY`` (see
-      :mod:`tree.observability`); this flag is the operator's documented YAML
-      switch.
-    * ``embedding_price_per_1m_tokens`` — per-model USD price per 1,000,000
-      tokens, used to compute the manual ``total_cost`` on Voyage embedding
-      spans (Opik does not natively cost Voyage). Prices verified against
-      https://docs.voyageai.com/docs/pricing (September 2026): voyage-4-large
-      $0.12, voyage-4 $0.06, voyage-4-lite $0.02, voyage-code-4 $0.12, and the
-      LEGACY but still-served voyage-3.5 $0.06, voyage-3 $0.06,
-      voyage-3.5-lite $0.02, voyage-3-large $0.18, voyage-3-lite $0.02,
-      voyage-code-3 $0.18, voyage-multimodal-3 $0.12, voyage-finance-2 $0.12,
-      voyage-law-2 $0.12. A model absent from the map yields ``total_cost=0``
-      (token usage is still recorded) rather than an error — telemetry is
-      fail-open. Keep this map in lockstep with the YAML one.
+    A missing ``OPIK_API_KEY`` turns tracking off, not ``enabled``. The prices are in
+    USD and exist because Opik does not price Voyage embeddings. Keep them equal to
+    the ones in ``default.yaml``.
     """
 
     enabled: bool = True
@@ -422,11 +251,7 @@ class ObservabilityConfig(BaseModel):
     )
 
     def cost_for(self, model: str, total_tokens: int) -> float:
-        """USD cost for ``total_tokens`` of ``model``.
-
-        Returns ``0.0`` when the model is not in the price map (self-hosted or
-        unknown) — the span still carries token usage, just no cost.
-        """
+        """Return the cost in USD, or 0 for a model without a price."""
 
         price_per_1m = self.embedding_price_per_1m_tokens.get(model)
         if price_per_1m is None:
@@ -435,28 +260,22 @@ class ObservabilityConfig(BaseModel):
 
 
 class MCPConfig(BaseModel):
+    """Limits of the MCP server.
+
+    ``graph_file_ttl_seconds`` has no bounds on purpose. MongoDB rejects a bad value
+    at boot, which logs a warning and keeps the live TTL. A bound here would stop
+    the boot.
+    """
+
     max_retries: int = 1
     max_results: int = 10
-    # How long a **Graph file** (the ``graphs://<token>.html.gz`` download)
-    # stays readable, ADR-014 §4. No bounds on purpose: a value Mongo rejects
-    # must reach the boot-time reconcile (which warns and keeps the live TTL),
-    # not crash the config load.
     graph_file_ttl_seconds: int = 300
 
 
 class ChunkLevelConfig(BaseModel):
-    """Token budget for ONE chunking level — a parent or a child (ADR-006 §6).
+    """Token budget of one chunking level, parent or child.
 
-    ``size`` and ``overlap`` are counted in tiktoken ``cl100k_base`` tokens (the
-    encoder :mod:`tree.memory.rag.chunking` bounds every chunk with), never in
-    characters. ``overlap`` is the number of trailing tokens of a chunk that are
-    repeated at the head of the next chunk at the SAME level, so a sentence cut
-    by a boundary is still whole in one of the two chunks.
-
-    ``overlap < size`` is a hard invariant: at ``overlap >= size`` a chunk would
-    carry over everything it just emitted and the splitter would stop making
-    forward progress. Good: ``size=256, overlap=32`` (12% carry-over). Bad:
-    ``size=256, overlap=256``.
+    With ``overlap >= size`` the splitter would never advance.
     """
 
     size: int = Field(gt=0, description="Chunk budget in cl100k_base tokens.")
@@ -480,20 +299,11 @@ class ChunkLevelConfig(BaseModel):
 
 
 class ChunkingConfig(BaseModel):
-    """Two-level (parent/child) chunking knobs for the memory pipeline (ADR-006 §6).
+    """Two-level chunking, with one strategy for both levels.
 
-    ``strategy`` picks the SAME splitting algorithm for both levels:
-
-    * ``fixed_tokens`` — the Chapter-5 sliding token window.
-    * ``recursive`` — markdown headings -> blank-line paragraphs -> sentences ->
-      raw tokens, greedily merged up to ``size`` (the default; it keeps a
-      section's prose together and gives every parent a ``heading_path``).
-
-    ``parent`` chunks are the retrieval + LLM-extraction unit (never embedded);
-    ``child`` chunks are the embedded search unit. ``child.size < parent.size``
-    is a hard invariant — a child at least as large as its parent would make the
-    parent level pure overhead (one child per parent, no fan-out) and defeat
-    parent-document retrieval.
+    Retrieval returns the parent chunks and the LLM extraction reads them. The child
+    chunks are embedded and searched. A child as large as its parent would make the
+    parent level useless.
     """
 
     strategy: Literal["fixed_tokens", "recursive"] = "recursive"
@@ -513,12 +323,10 @@ class ChunkingConfig(BaseModel):
 
 
 class UmapConfig(BaseModel):
-    """UMAP knobs, shared by BOTH fits of a **Clustering run** (ADR-007 §1).
+    """UMAP knobs shared by both fits of a **Clustering run**.
 
-    Fit A reduces the 1024-d embeddings to ``n_components`` dimensions and is
-    what HDBSCAN clusters on; fit B reduces the SAME raw embeddings to 2-D for
-    display only. One block drives both so the picture and the clustering can
-    never drift apart on ``metric`` or ``random_state``.
+    One fit feeds HDBSCAN and the other draws the 2-D map. They share the knobs so
+    that the map matches the clusters.
     """
 
     n_neighbors: int = Field(
@@ -565,11 +373,10 @@ class UmapConfig(BaseModel):
 
 
 class HdbscanConfig(BaseModel):
-    """``sklearn.cluster.HDBSCAN`` knobs (ADR-007 §1).
+    """HDBSCAN knobs.
 
-    Runs on the ``n_components``-d UMAP intermediate, never on the 2-D display
-    projection: clusters read off a 2-D picture are artefacts of the projection
-    rather than of the data.
+    HDBSCAN runs on the UMAP intermediate space, because clusters read off a 2-D
+    projection are artefacts of the projection.
     """
 
     min_cluster_size: int = Field(
@@ -593,16 +400,11 @@ class HdbscanConfig(BaseModel):
 
 
 class ClusteringConfig(BaseModel):
-    """The BERTopic-shaped clustering recipe (ADR-007 §1).
+    """Settings of a **Clustering run**.
 
-    UMAP to a low-dimensional intermediate -> HDBSCAN there -> a separate UMAP
-    to 2-D for display; clusters are named ``Cluster N`` by size (no LLM).
-    Every number is a knob; there is deliberately NO automatic parameter search.
-
-    ``extra="forbid"`` is load-bearing: the ON/OFF switch is the
-    ``run_clustering`` flow parameter of ``offline_pipeline`` (ADR-007 §5), so a
-    ``memory.clustering.enabled`` key must fail at boot rather than let the YAML
-    say "on" while the cron says "off".
+    ``extra="forbid"`` rejects an ``enabled`` key. The ``run_clustering`` parameter
+    of ``offline_pipeline`` is the only switch, and a second one could contradict
+    it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -618,37 +420,13 @@ class ClusteringConfig(BaseModel):
 
 
 MemoryMode = Literal["rag", "graphrag"]
-"""The two **Memory mode**s (ADR-006). One global setting per deployment."""
 
 
 class MemoryConfig(BaseModel):
-    """The ONE memory-mode switch (ADR-006 decision 5).
+    """The **Memory mode** and the knobs that both modes share.
 
-    ``mode`` selects how much machinery the memory half of the system runs:
-
-    * ``rag`` — clean -> two-level chunk -> embed children -> load rows, plus
-      parent-document hybrid retrieval. Node rows only: no edges, no LLM
-      entity extraction. (The Chapter-5 system.)
-    * ``graphrag`` — the rag stages PLUS structural edges, LLM entity
-      extraction over parent chunks, resolution, dedup, ``mentions`` edges and
-      graph expansion at retrieval. (What Chapter 9 adds.)
-
-    ``default.yaml`` ships ``rag`` (task 170); the code default — used
-    only when the ``memory`` section is absent — stays ``graphrag``. Read ONCE
-    at flow entry / MCP-server boot / CLI start — never per request. Operators flip it without editing YAML through the
-    existing override hatch (``TREE_MEMORY__MODE=rag``, see
-    :func:`_apply_env_overrides`); an unknown value is a hard
-    ``ValidationError`` at load time, never a silent fallback.
-
-    Both modes write the SAME ``memory`` collection
-    (:data:`tree.entities.memory.MEMORY_COLLECTION`) and both start from
-    scratch — there is no migration between them.
-
-    ``chunking`` is mode-independent: BOTH modes split documents into parent and
-    child chunks with the same knobs (ADR-006 §6), so chunk rows are
-    byte-identical across modes. So is ``clustering`` (ADR-007): a **Clustering
-    run** reads the same child chunk rows and writes the same
-    ``memory_clusters`` rows in both modes.
+    Both modes write the same ``memory`` collection and there is no migration
+    between them, so a switch needs a **Mode reset**.
     """
 
     mode: MemoryMode = "graphrag"
@@ -657,58 +435,15 @@ class MemoryConfig(BaseModel):
 
 
 ModelKind = Literal["embedding", "llm"]
-"""What a **Modal catalog** entry IS, and therefore which App can serve it.
-
-It comes from WHICH LIST the entry lives in (``modal.embedding_models`` ->
-``embedding``, ``modal.llm_models`` -> ``llm``), never from guessing at the
-model, and it selects the App script the router falls back to (ADR-009 §2):
-``embedding`` -> ``deploy/modal_vllm_embedding.py``, ``llm`` ->
-``deploy/modal_sglang_llm.py``.
-
-It is NOT the **Serving path** (``endpoint`` | ``app``): that is a RUNTIME
-decision of the deploy driver and has no config field at all.
-"""
 
 MODAL_NAME_PREFIX = "tree"
-"""The namespace EVERY Modal name this project creates carries (ADR-009 §3).
-
-Modal names the app of a Dedicated endpoint an operator creates by hand
-``ep-<slug of the model name>`` — exactly what our first derivation produced,
-so on 2026-09-20 an accidental ``modal deploy`` silently overwrote a hand-made
-``ep-qwen3-embedding-0-6b``. With the prefix our names are ``tree-<slug>`` /
-``ep-tree-<slug>``, so the collision is impossible BY CONSTRUCTION, and the
-prefix doubles as the ownership mark: ``deploy`` and ``stop`` refuse any name
-without it (``tree.models.modal_cli.assert_owned_name``).
-
-ONE constant beside the ONE derivation, not a YAML knob: a second project
-deploying into the same Modal workspace is what would justify configuring it.
-"""
 
 MODAL_APP_NAME_MAX_LENGTH = 63
-"""Longest ``app_name`` we accept, checked at load time (ADR-009 §3).
 
-Modal's own rule is ``len(name) <= 64`` while its error text says "shorter than
-64" (pinned client, modal 1.5.5: ``modal/_utils/name_utils.py:19-27`` and
-``:64``); 63 satisfies both readings. ``modal endpoint create --name`` adds no
-stricter limit — it sends the name unvalidated (``modal/cli/endpoint.py:255``),
-and https://modal.com/docs/cli/latest/endpoint.md documents none (read
-2026-09-20). With ``ep-tree-`` = 8 characters a slug may be at most 55.
-"""
-
-# `<org>/<name>` — the Hugging Face repo id shape.
 _REPO_ID_PATTERN = r"^[\w.-]+/[\w.-]+$"
 
-# A commit sha, a tag or a branch (`refs/pr/3` is legal on the Hub). Word
-# characters, `.`, `-` and `/` only — deliberately NO whitespace: the revision
-# travels as one element of the `modal` argv the deploy driver logs with a
-# plain `" ".join(...)`, and a value carrying a space would split into two
-# tokens in the log an operator is meant to be able to re-run.
 _REVISION_PATTERN = r"^[\w.\-/]+$"
 
-# Server args the deploy builder owns on every model, so ONE entry can run
-# under either App script: the launcher's own identity/networking flags, the
-# per-engine mode flag and the parallelism the builder derives from `n_gpus`
-# (ADR-009 §3).
 _BUILDER_OWNED_SERVER_ARGS = frozenset(
     {
         "--model",
@@ -729,17 +464,7 @@ _BUILDER_OWNED_SERVER_ARGS = frozenset(
 
 
 class ModalEngineConfig(BaseModel):
-    """The pinned version of ONE serving engine, used by the App scripts.
-
-    Per ENGINE, not per model (ADR-009 §3): promote to a per-entry override
-    only when two catalog models need different engine versions.
-
-    What a ``version`` IS differs per engine, because the two Apps install the
-    engine differently (both after Modal's own recipe): ``vllm`` is a PyPI
-    version (``vllm==0.26.0`` on a CUDA base), ``sglang`` is a DOCKER TAG of
-    ``lmsysorg/sglang`` (``lmsysorg/sglang:v0.5.18``, the official image, which
-    ships the engine already built).
-    """
+    """The pinned version of one serving engine, shared by all the models it serves."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -747,22 +472,11 @@ class ModalEngineConfig(BaseModel):
 
 
 class ModalModelConfig(BaseModel):
-    """What EVERY **Modal catalog** entry says, whatever its kind (ADR-009 §3).
+    """The fields that every entry of the **Modal catalog** has.
 
-    The YAML names the Hugging Face model and the facts about it — never HOW
-    it is served. There is no ``serving`` and no ``base_model`` field: the
-    **Serving path** is a runtime decision of the deploy driver, which asks
-    Modal (ADR-009 §2).
-
-    ``repo_id`` is all a minimal entry needs. The App fields (``gpu``,
-    ``cpu``, ``memory_mb``, ``max_model_len``, ``extra_server_args``) are
-    optional-with-defaults on every entry rather than required: the router
-    needs them the MOMENT Modal refuses the model, and nobody can predict that
-    refusal when writing the entry. A **Dedicated endpoint** simply never
-    reads them.
-
-    Subclassed rather than duplicated so the name derivation, the two name
-    checks and the server-arg validator exist ONCE for embeddings and LLMs.
+    An entry does not say how it is served. The deploy driver asks Modal and picks
+    the **Serving path**. The fields for the App scripts have defaults, because they
+    matter only when Modal does not offer the model as a **Dedicated endpoint**.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -805,53 +519,26 @@ class ModalModelConfig(BaseModel):
     )
 
     kind: ClassVar[ModelKind]
-    """Which LIST this entry lives in — set by the subclass, never by YAML.
-
-    A ``ClassVar``, so ``extra="forbid"`` rejects a YAML ``kind:`` line: the
-    kind is a fact about the list, not a value an operator may assert about a
-    model.
-    """
 
     @property
     def name_slug(self) -> str:
-        """The part of ``repo_id`` after ``/``, lower-cased, every run of
-        non-``[a-z0-9]`` characters collapsed to a single ``-``.
-
-        ``voyageai/voyage-4-nano`` -> ``voyage-4-nano``;
-        ``Qwen/Qwen3-Embedding-0.6B`` -> ``qwen3-embedding-0-6b``.
-
-        The derived charset ``[a-z0-9-]`` is inside Modal's object-name charset
-        ``[a-zA-Z0-9-_.]``, so only the LENGTH can make a legal slug illegal.
-        """
+        """The model part of ``repo_id``, for example ``qwen3-embedding-0-6b``."""
 
         suffix = self.repo_id.split("/")[-1].lower()
         return re.sub(r"[^a-z0-9]+", "-", suffix).strip("-")
 
     @property
     def endpoint_name(self) -> str:
-        """The Dedicated endpoint's name: ``tree-<slug>``.
-
-        The ``tree-`` namespace (``MODAL_NAME_PREFIX``) is what keeps a deploy
-        of ours off an endpoint the operator made by hand — Modal would name
-        that one's app ``ep-<slug>``, ours is ``ep-tree-<slug>``.
-
-        ``voyageai/voyage-4-nano`` -> ``tree-voyage-4-nano``;
-        ``Qwen/Qwen3-Embedding-0.6B`` -> ``tree-qwen3-embedding-0-6b``.
-        """
+        """The name of the **Dedicated endpoint**, for example ``tree-voyage-4-nano``."""
 
         return f"{MODAL_NAME_PREFIX}-{self.name_slug}"
 
     @property
     def app_name(self) -> str:
-        """The Modal app serving this model, on BOTH Serving paths.
+        """The Modal app of this model, for example ``ep-tree-voyage-4-nano``.
 
-        ASSUMPTION H1, proven live: ``modal endpoint create
-        --name N`` yields the Modal app ``ep-N``. H1 needs the ``ep-<N>``
-        SHAPE, not a particular ``N``, so the prefix costs it nothing. The
-        derivation lives in this ONE place so a wrong assumption costs a
-        one-line change.
-
-        ``voyageai/voyage-4-nano`` -> ``ep-tree-voyage-4-nano``.
+        ``modal endpoint create --name N`` creates the app ``ep-N``, so both
+        **Serving path**s use the same name.
         """
 
         return f"ep-{self.endpoint_name}"
@@ -880,12 +567,7 @@ class ModalModelConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_the_derived_names_are_not_empty(self) -> "ModalModelConfig":
-        """``repo_id`` may legally end in punctuation (``a/---`` matches the
-        pattern), but every such character is dropped by the name derivation —
-        leaving the endpoint nameless and the Modal app a bare ``ep-tree-``.
-
-        It checks the SLUG, not ``endpoint_name``: the prefix is always there,
-        so a prefixed name is never empty and would mask the mistake."""
+        """Reject a ``repo_id`` such as ``a/---``, which is valid but leaves no slug."""
 
         if not self.name_slug:
             raise ValueError(
@@ -897,9 +579,12 @@ class ModalModelConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_the_app_name_fits_modal(self) -> "ModalModelConfig":
-        """Modal rejects an object name longer than its limit, and it would do
-        so at ``modal deploy`` time — after the operator waited for an image
-        build. A load-time error costs nothing and names the fix."""
+        """Reject a name that is too long for Modal at load time.
+
+        Modal would reject it only after the image build. Modal allows 64
+        characters, but its error text says "shorter than 64". The limit of 63
+        satisfies both readings.
+        """
 
         if len(self.app_name) > MODAL_APP_NAME_MAX_LENGTH:
             raise ValueError(
@@ -911,12 +596,10 @@ class ModalModelConfig(BaseModel):
 
 
 class ModalEmbeddingModelConfig(ModalModelConfig):
-    """One entry of ``modal.embedding_models`` — the **Modal catalog**'s
-    embedding half (ADR-009 §3).
+    """An embedding entry of the **Modal catalog**.
 
-    Adds what only an embedding model has: how wide its vectors are and what
-    prefix each **Embedding role** prepends. Read by BOTH the deploy driver
-    and ``ModalEmbeddingModel``, so names and dimensions cannot drift apart.
+    The deploy driver and ``ModalEmbeddingModel`` both read it, so their names and
+    dimensions cannot drift apart.
     """
 
     native_dimensions: int = Field(
@@ -947,17 +630,7 @@ class ModalEmbeddingModelConfig(ModalModelConfig):
 
 
 class ModalLLMModelConfig(ModalModelConfig):
-    """One entry of ``modal.llm_models`` — the **Modal catalog**'s LLM half
-    (ADR-009 §3/§10).
-
-    Adds ``n_gpus`` — SGLang's tensor parallelism, which is also the ``:N`` of
-    the Modal GPU string — and the two optional REQUEST knobs of ADR-009 §10,
-    ``max_tokens`` and ``chat_template_kwargs``. The knobs are the only fields
-    here that a **Dedicated endpoint** also honours: they are client-side
-    request fields, sent by ``ModalLLM`` and by the chat smoke test from one
-    helper, so changing one needs no redeploy. Everything else an LLM needs is
-    already on the shared base.
-    """
+    """An LLM entry of the **Modal catalog**."""
 
     n_gpus: int = Field(
         default=1,
@@ -995,21 +668,12 @@ class ModalLLMModelConfig(ModalModelConfig):
     def _check_the_template_kwargs_go_on_the_wire(
         cls, value: dict[str, Any]
     ) -> dict[str, Any]:
-        """Every key names a variable of the served model's chat template, so
-        an empty one (`"": false`, a YAML typo) can only be ignored by the
-        server — silently, on a booted GPU.
+        """Reject an empty key and a value that is not JSON.
 
-        And every VALUE is POSTed inside a JSON object by both chat paths, so
-        one that `json.dumps` cannot write is not a knob at all: an UNQUOTED
-        YAML date (`cutoff: 2026-01-01`) parses to a `datetime.date`, which
-        crashes the smoke test before its POST while the OpenAI client quietly
-        sends `"2026-01-01"` — the two paths would no longer send the same
-        request, which is the whole point of the knobs living here. `NaN` and
-        `Infinity` are refused with them (`allow_nan=False`): Python writes
-        them, JSON has no syntax for them, and a strict server rejects them.
-
-        Each value is dumped on its OWN so the message names the top-level key
-        an operator edits, even when the offender is nested under it.
+        The server ignores an empty key without an error. An unquoted YAML date parses
+        to a ``datetime.date``, which the smoke test cannot send and the OpenAI client
+        turns into a string. JSON has no syntax for ``NaN`` and ``Infinity``. Each value
+        is checked on its own, so that the error names its key.
         """
 
         for key, knob in value.items():
@@ -1031,11 +695,10 @@ class ModalLLMModelConfig(ModalModelConfig):
 
 
 class ModalConfig(BaseModel):
-    """The **Modal catalog** plus the pins the App scripts build with.
+    """The **Modal catalog** and the versions that the App scripts install.
 
-    The code default is an EMPTY catalog: the YAML seeds it, so a checkout
-    without a ``modal:`` section boots (and every non-Modal provider keeps
-    working) with no catalog at all.
+    The catalog is empty without a ``modal:`` section, so the other providers work
+    without one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1079,13 +742,10 @@ class ModalConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_entries_are_unique(self) -> "ModalConfig":
-        """One model, one entry, one Modal app — ACROSS BOTH LISTS.
+        """Require unique models and app names across both lists.
 
-        A duplicate ``repo_id`` makes the ONE lookup over both lists
-        order-dependent (and its `kind` a coin toss); two entries deriving the
-        SAME ``app_name`` would silently share one Modal app, so deploying one
-        would stop the other. Spanning both lists is what makes
-        ``get_catalog_entry`` a total function of the id.
+        Two entries with the same app name would share one Modal app, so deploying one
+        would stop the other.
         """
 
         seen_repo_ids: set[str] = set()
@@ -1197,8 +857,6 @@ _BOOL_FALSE = {"0", "false", "no", "off"}
 
 
 def _coerce_env_value(raw: str) -> Any:
-    """Convert an env-var string to bool/int/float when it parses cleanly."""
-
     lowered = raw.strip().lower()
     if lowered in _BOOL_TRUE:
         return True
@@ -1213,17 +871,10 @@ def _coerce_env_value(raw: str) -> Any:
 
 
 def _apply_env_overrides(raw: dict[str, Any]) -> dict[str, Any]:
-    """Layer ``TREE_<SECTION>__<KEY>...`` env vars on top of the YAML dict.
+    """Apply the ``TREE_<SECTION>__<KEY>`` env vars on top of the YAML dict.
 
-    The operator escape hatch documented in CLAUDE.md: ANY YAML key can be
-    overridden per-environment, e.g. ``TREE_PREFECT__OFFLINE_CRON_ACTIVE=true`` or
-    ``TREE_EXTRACTION__DEDUP__AUTO_MERGE_THRESHOLD=0.99``.
-
-    Reads ``TREE_<SECTION>__<KEY>`` style keys, splitting on ``__`` and
-    lower-casing each segment. Missing intermediate dicts are created on
-    demand. Single-segment keys (no ``__``) are ignored — they are plain
-    settings-layer env vars (``TREE_USER_IDENTIFIER``, ``TREE_WORKING_DIR``),
-    not YAML overrides.
+    A variable without ``__``, such as ``TREE_WORKING_DIR``, is a plain setting and
+    is skipped.
     """
 
     prefix = "TREE_"
@@ -1245,20 +896,10 @@ def _apply_env_overrides(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_app_config(path: str | Path | None = None) -> AppConfig:
-    """Load application config from a YAML file.
+    """Load the config from ``path``, ``APP_CONFIG_PATH`` or ``default.yaml``.
 
-    Args:
-        path: Explicit path to a YAML file. Falls back to APP_CONFIG_PATH
-              env var, then the bundled ``default.yaml``.
-
-    Raises:
-        FileNotFoundError: The resolved config file does not exist.
-
-    ``TREE_<SECTION>__<KEY>`` env vars override the corresponding YAML keys;
-    this lets operators flip a single knob (e.g.
-    ``TREE_PREFECT__OFFLINE_CRON_ACTIVE``) without editing the YAML and ensures
-    cross-key validators (e.g. on :class:`ExtractionConfig`) see the actual
-    runtime values.
+    A missing file raises. The code defaults differ from ``default.yaml``, so
+    running on them would start the wrong **Memory mode**.
     """
 
     config_path = Path(path or os.environ.get("APP_CONFIG_PATH", _DEFAULT_CONFIG_PATH))

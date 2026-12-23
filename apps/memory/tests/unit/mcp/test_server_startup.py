@@ -13,11 +13,8 @@ _SERVER_PY = Path(server_module.__file__).resolve()
 
 
 def test_entrypoint_loaded_by_path_registers_all_tools() -> None:
-    """Horizon loads ``server.py:mcp`` BY FILE PATH, as a module named ``server``.
-
-    The tool modules register on ``tree.mcp.server.mcp``, so the path-loaded
-    object must be that same instance, or the deployed server serves 0 tools.
-    A fresh interpreter keeps this process's own import from masking it.
+    """Horizon loads ``server.py`` by file path, so that object must be the instance the
+    tool modules register on, which only a fresh interpreter can show.
     """
 
     probe = (

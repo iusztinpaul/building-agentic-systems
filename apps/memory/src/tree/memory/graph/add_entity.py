@@ -1,26 +1,7 @@
-"""Write-side orchestrator for the resolution + dedup pipeline.
+"""Write one entity to the graph as a new node or merged into an existing one.
 
-This module turns a ``(name, type, properties, embedding, resolved,
-dedup_result)`` tuple into a single atomic upsert on the
-``memory`` collection. It is the single write-surface for the
-extraction pipeline (#012) AND the human-review confirm path (#014), so
-the two cannot drift.
-
-Three merge strategies are dispatched on ``DeduplicationConfig.merge_strategy``
-when ``action == "merged"``:
-
-* ``KEEP_PRIMARY`` — alias-append + source-union; discard incoming properties.
-* ``MERGE_PROPERTIES`` — KEEP_PRIMARY effects + per-key property merge.
-* ``KEEP_ALIASES`` — alias-append + source-union only; never touch
-  ``properties``.
-
-Every strategy is implemented as a SINGLE ``$set`` aggregation pipeline on
-the canonical's ``_id``. No Python-side read-modify-write — Mongo handles
-concurrency.
-
-References:
-- ``tracker/011-add-entity-orchestrator.groomed.md`` — task spec.
-- ``notes/RESOLUTION_MODULE.md`` §8 — strategy semantics.
+Every node write is one aggregation-pipeline update with no read in Python, so
+concurrent writers do not overwrite each other.
 """
 
 from __future__ import annotations
@@ -67,11 +48,6 @@ _MAX_ALIASES = 50
 _MAX_SOURCES = 500
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
-
 async def add_entity(
     *,
     database: AsyncDatabase,
@@ -90,66 +66,16 @@ async def add_entity(
     subtype: str | None = None,
     extractor: ExtractorInfo | None = None,
 ) -> tuple[str, ResolvedEntity, DeduplicationResult]:
-    """Resolve, dedupe, and upsert a single entity.
+    """Resolve, dedupe, and upsert one entity.
 
-    Returns ``(target_node_id, resolved, dedup_result)`` where
-    ``target_node_id`` is the ``_id`` of the row that now represents this
-    entity. Concretely:
+    Returns ``(target_node_id, resolved, dedup_result)``. ``target_node_id`` is
+    the matched node after a merge, else the entity's own node. A flagged match
+    also gets a pending ``SAME_AS`` edge for human review.
 
-    * ``dedup_result.action == "merged"`` → ``target_id`` is
-      ``dedup_result.matched_node_id`` (the existing canonical; no new node
-      is created).
-    * ``dedup_result.action in {"flagged", "none"}`` → ``target_id`` is
-      ``build_node_id(entity_type, _normalize(name))`` and a new node is
-      upserted there.
-
-    On the ``"flagged"`` path the function also upserts a SAME_AS edge from
-    the new node to ``dedup_result.matched_node_id`` with
-    ``properties.status="pending"`` so the human-review surface (#014) can
-    later resolve it.
-
-    Short-circuits:
-
-    * ``resolve=False`` and ``deduplicate=False`` → a plain upsert at
-      ``build_node_id(entity_type, _normalize(name))``. No resolver call,
-      no dedup call, no SAME_AS edges. Useful for structural nodes (chunks,
-      documents) where resolution/dedup is meaningless.
-    * ``dedup_config.enabled=False`` → resolve only; dedup is treated as
-      ``action="none"``.
-
-    Args:
-        database: An ``AsyncDatabase`` handle.
-        embedding_model: Used to embed the prospective entity when
-            ``deduplicate=True`` (the resolver may also use it).
-        resolver: The composite resolver chain (Alias → Exact → Fuzzy →
-            Semantic).
-        name: Surface form of the prospective entity (raw input).
-        entity_type: One of :class:`NodeType` — typically
-            PERSON/TASK/PREFERENCE (LLM-extractable types).
-        properties: Caller-supplied properties dict. Subject to the merge
-            strategy when an existing canonical is hit.
-        source_id: The source Document's ObjectId. Unioned into the row's
-            ``sources`` array, capped at :data:`_MAX_SOURCES`.
-        dedup_config: A validated :class:`DeduplicationConfig`.
-        resolve: When ``False`` (and ``deduplicate=False``), short-circuit
-            to a plain upsert.
-        deduplicate: When ``False``, skip the vector-search step. The
-            resolver still runs if ``resolve=True``.
-        candidate_names: Optional in-batch candidates for the resolver.
-            None ⇒ resolver sees an empty candidate list.
-        candidate_aliases: Optional in-batch alias map for the resolver.
-
-    Returns:
-        ``(target_node_id, resolved, dedup_result)``.
-
-    Raises:
-        ValueError: When ``name`` is empty/whitespace-only or properties
-            contain a ``confidence`` value outside ``[0.0, 1.0]``.
+    The vector that searches for duplicates is also the vector the new node
+    stores, so its **Embedding role** is ``document``. A text that the
+    embedding provider rejects leaves the node without a vector.
     """
-
-    # ------------------------------------------------------------------
-    # Input validation (API boundary)
-    # ------------------------------------------------------------------
 
     if not name or not name.strip():
         raise ValueError("add_entity: name must be a non-empty string")
@@ -165,10 +91,6 @@ async def add_entity(
     now = datetime.now(tz=UTC)
     normalized = _normalize(name)
     prospective_id = build_node_id(user_id, entity_type, normalized)
-
-    # ------------------------------------------------------------------
-    # Short-circuit: no resolution, no dedup → plain upsert.
-    # ------------------------------------------------------------------
 
     if not resolve and not deduplicate:
         resolved = ResolvedEntity(
@@ -196,10 +118,6 @@ async def add_entity(
         )
         return prospective_id, resolved, dedup_result
 
-    # ------------------------------------------------------------------
-    # Step 1 — resolve (alias → exact → fuzzy → semantic).
-    # ------------------------------------------------------------------
-
     if resolve:
         resolved = await resolver.resolve(
             name,
@@ -216,24 +134,6 @@ async def add_entity(
             match_type="none",
         )
 
-    # ------------------------------------------------------------------
-    # Step 2 — dedup (vector-search; read-only).
-    # ------------------------------------------------------------------
-    #
-    # The dedup query vector and the persisted node vector are the SAME
-    # node-text vector for GENERIC node types (built from
-    # ``node_to_embedding_text`` over the prospective node dict). This puts
-    # the dedup decision in the same vector space as the persisted corpus
-    # (indexing's backfill builds the identical text) and lets the
-    # non-merged path reuse the vector, so ``indexing.embed_nodes`` never
-    # recomputes it.
-    #
-    # PREFERENCE / FACT instead embed statement/object on BOTH the dedup
-    # vector and the persisted vector: supersession compares
-    # statement<->statement (resp. object<->object), so routing those types
-    # through the generic node-text builder would silently break it.
-    # ``prospective_entity_embedding_text`` picks the right text per type.
-
     embedding: list[float] = []
     if deduplicate and dedup_config.enabled:
         embeddable_text = prospective_entity_embedding_text(
@@ -242,21 +142,6 @@ async def add_entity(
             canonical_name=resolved.canonical_name,
             properties=properties,
         )
-        # Route through ``_embed_chunk_resilient`` (ADR-002 §1) instead of
-        # calling ``embedding_model.embed`` directly: the dedup embed gains the
-        # HTTP-400 bisect-and-skip resilience for free. The shared
-        # ``embedding-requests`` rate limit lives at the real network POST inside
-        # the Voyage clients, NOT here — so a ``_CachedSingleEmbedding`` cache
-        # hit (extraction hot path) acquires no slot (fail-open: an unreachable
-        # limiter warns and the call proceeds, task 178). A skipped (un-embeddable)
-        # input comes back as the empty placeholder ``[]``, which degrades to
-        # ``embedding = []`` exactly as the previous
-        # ``embedded[0] if embedded else []`` did.
-        #
-        # The **Embedding role** is ``document`` (ADR-009 §5) and is forced by
-        # the invariant above: this ONE vector is both the dedup query vector
-        # and the vector the non-merged path persists, and a persisted vector
-        # is a document vector.
         embedded = await _embed_chunk_resilient(
             embedding_model, [embeddable_text], input_type="document"
         )
@@ -274,10 +159,6 @@ async def add_entity(
     else:
         dedup_result = DeduplicationResult(action="none")
 
-    # ------------------------------------------------------------------
-    # Step 3 — dispatch on dedup action.
-    # ------------------------------------------------------------------
-
     if dedup_result.action == "merged":
         assert dedup_result.matched_node_id is not None  # noqa: S101
         target_id = dedup_result.matched_node_id
@@ -294,7 +175,6 @@ async def add_entity(
         dedup_result.applied_strategy = dedup_config.merge_strategy
         return target_id, resolved, dedup_result
 
-    # Non-merged path: upsert a new node at the prospective _id.
     target_id = prospective_id
     await _upsert_node(
         collection=collection,
@@ -329,11 +209,6 @@ async def add_entity(
     return target_id, resolved, dedup_result
 
 
-# ---------------------------------------------------------------------------
-# Internals — node upsert
-# ---------------------------------------------------------------------------
-
-
 async def _upsert_node(
     *,
     collection: Any,
@@ -350,16 +225,13 @@ async def _upsert_node(
     subtype: str | None = None,
     extractor: ExtractorInfo | None = None,
 ) -> None:
-    """Upsert a new node at ``node_id`` with a single aggregation pipeline.
+    """Insert a node, or refresh the one at ``node_id``.
 
-    Does NOT touch ``aliases`` on an existing row (the merge handlers do
-    that). On insert, ``aliases`` is initialized to ``[]``. ``embedding``
-    is only written when ``embedding`` is non-empty, as float32 ``binData``
-    (task 175), and never overwrites a vector the row already carries.
+    An existing row keeps its ``aliases``, ``confidence``, ``created_at``, and
+    ``embedding``. ``aliases`` and ``confidence`` are top-level fields of a
+    node, so they are left out of ``properties``.
     """
 
-    # Strip ``aliases`` and ``confidence`` from the caller's properties dict
-    # because they are first-class fields on the node, not free-form props.
     user_props = {
         k: v for k, v in properties.items() if k not in {"aliases", "confidence"}
     }
@@ -368,9 +240,6 @@ async def _upsert_node(
         "user_id": user_id,
         "kind": "node",
         "type": entity_type.value,
-        # #028: ``subtype`` is a top-level column; ``None`` is a real
-        # value (means "freeform / unset"). Persist on every upsert so
-        # subtype refinements from a later LLM pass land idempotently.
         "subtype": subtype,
         "name": name,
         "canonical_name": canonical_name,
@@ -391,9 +260,6 @@ async def _upsert_node(
             "$ifNull": ["$embedding", to_stored_vector(embedding)]
         }
     if extractor is not None:
-        # #030: stamp provenance on every LLM-extracted node row.
-        # Structural rows (document / chunk) pass ``extractor=None``
-        # and the column stays unset on the row.
         set_stage["extractor"] = extractor.model_dump()
 
     await collection.update_one(
@@ -401,11 +267,6 @@ async def _upsert_node(
         [{"$set": set_stage}],
         upsert=True,
     )
-
-
-# ---------------------------------------------------------------------------
-# Internals — merge strategies
-# ---------------------------------------------------------------------------
 
 
 async def _apply_merge(
@@ -419,11 +280,9 @@ async def _apply_merge(
     strategy: MergeStrategy,
     now: datetime,
 ) -> None:
-    """Dispatch on ``strategy`` and issue ONE ``update_one`` against
-    ``target_id`` with the strategy's aggregation pipeline.
+    """Merge an incoming entity into the node ``target_id``.
 
-    ``source_id`` is the source Document's ObjectId; ``None`` (an entity merge
-    whose loser has no provenance) leaves ``sources`` untouched.
+    ``source_id`` is ``None`` when the merged entity has no provenance.
     """
 
     incoming_confidence_raw = incoming_properties.get("confidence")
@@ -452,10 +311,9 @@ async def _apply_merge(
             source_id=source_id,
             now=now,
         )
-    else:  # pragma: no cover — defensive: StrEnum is closed.
+    else:  # pragma: no cover
         raise ValueError(f"Unknown merge strategy: {strategy!r}")
 
-    # Defensive: keep entity_type on the canonical (no-op when present).
     pipeline[0]["$set"].setdefault("type", entity_type.value)
 
     await collection.update_one({"_id": target_id}, pipeline)
@@ -468,10 +326,9 @@ def _merge_keep_primary(
     source_id: ObjectId | None,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Append alias, union sources; discard incoming properties.
+    """Add the alias and the source, and discard the incoming properties.
 
-    Bumps ``confidence`` to ``max(existing, incoming)`` (alias confirmation
-    can only raise confidence).
+    A confirmed alias can only raise ``confidence``.
     """
 
     set_stage: dict[str, Any] = {
@@ -497,18 +354,8 @@ def _merge_properties(
     source_id: ObjectId | None,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """KEEP_PRIMARY effects + per-key property merge.
+    """Do what ``_merge_keep_primary`` does and also merge the properties."""
 
-    Per-key merge rules:
-        * Missing on canonical → take incoming.
-        * Both strings → longer wins.
-        * Both lists → set-union.
-        * Same-type scalars or type mismatch → primary wins.
-    """
-
-    # Build the merged ``properties`` object as a sequence of per-key $cond
-    # expressions inside a single $mergeObjects call so we never need a
-    # Python-side read-modify-write step.
     user_props = {
         k: v
         for k, v in incoming_properties.items()
@@ -555,7 +402,7 @@ def _merge_keep_aliases(
     source_id: ObjectId | None,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Append alias + union sources only. Never touch ``properties``."""
+    """Add the alias and the source, and leave every other field as it is."""
 
     set_stage: dict[str, Any] = {
         "aliases": _aliases_append_expr(incoming_name),
@@ -565,25 +412,17 @@ def _merge_keep_aliases(
     return [{"$set": set_stage}]
 
 
-# ---------------------------------------------------------------------------
-# Internals — per-key property merge expression
-# ---------------------------------------------------------------------------
-
-
 def _per_key_merge_expr(existing_expr: Any, incoming_value: Any) -> dict[str, Any]:
-    """Aggregation expression: merge ``existing`` with ``incoming_value``.
+    """Return the expression that merges one property.
 
-    Returns the merged value following the rules in :func:`_merge_properties`.
+    The incoming value fills a missing property. The longer of two strings
+    wins. Two lists are united. In every other case the existing value wins.
+    ``$literal`` stops MongoDB from reading a nested value as an expression.
     """
 
-    # Constant-literal wrapper for the incoming value: ``$literal`` keeps
-    # nested dicts/lists from being interpreted as aggregation expressions.
     incoming_literal = {"$literal": incoming_value}
 
-    # Branch on Python-side type to keep the aggregation expression simple.
     if isinstance(incoming_value, str):
-        # Both strings → longer wins; if existing is not a string, primary wins
-        # (existing is kept); if missing → incoming.
         existing_is_string = {"$eq": [{"$type": existing_expr}, "string"]}
         existing_missing = {"$in": [{"$type": existing_expr}, ["missing", "null"]]}
         return {
@@ -605,7 +444,6 @@ def _per_key_merge_expr(existing_expr: Any, incoming_value: Any) -> dict[str, An
                                 "else": existing_expr,
                             }
                         },
-                        # Type mismatch — primary wins.
                         "else": existing_expr,
                     }
                 },
@@ -613,8 +451,6 @@ def _per_key_merge_expr(existing_expr: Any, incoming_value: Any) -> dict[str, An
         }
 
     if isinstance(incoming_value, list):
-        # Both lists → set-union. Missing → take incoming. Type mismatch →
-        # primary wins.
         existing_is_array = {"$eq": [{"$type": existing_expr}, "array"]}
         existing_missing = {"$in": [{"$type": existing_expr}, ["missing", "null"]]}
         return {
@@ -631,8 +467,6 @@ def _per_key_merge_expr(existing_expr: Any, incoming_value: Any) -> dict[str, An
             }
         }
 
-    # Scalar (int, float, bool, None, or any non-str/list).
-    # Missing → take incoming. Otherwise primary wins (same type or mismatch).
     existing_missing = {"$in": [{"$type": existing_expr}, ["missing", "null"]]}
     return {
         "$cond": {
@@ -643,13 +477,7 @@ def _per_key_merge_expr(existing_expr: Any, incoming_value: Any) -> dict[str, An
     }
 
 
-# ---------------------------------------------------------------------------
-# Internals — shared aggregation snippets
-# ---------------------------------------------------------------------------
-
-
 def _aliases_append_expr(incoming_name: str) -> dict[str, Any]:
-    """Aggregation expression: union ``incoming_name`` into ``aliases`` (cap 50)."""
     return {
         "$slice": [
             {
@@ -664,19 +492,14 @@ def _aliases_append_expr(incoming_name: str) -> dict[str, Any]:
 
 
 def _sources_union_stage(source_id: ObjectId | None) -> dict[str, Any]:
-    """The ``sources`` entry of a merge ``$set``; none when there is no source."""
     return {} if source_id is None else {"sources": _sources_union_expr(source_id)}
 
 
 def _sources_union_expr(source_id: ObjectId) -> dict[str, Any]:
-    """Aggregation expression: union ``source_id`` into ``sources`` (cap 500).
+    """Return the expression that adds ``source_id`` to ``sources``.
 
-    Every ``memory`` row's ``sources`` holds Document ObjectIds only — Mongo never
-    matches an ObjectId against its hex string, so a string here would hide the
-    row from every ``{"sources": {"$in": [<ObjectId>]}}`` read.
-
-    Raises:
-        TypeError: When ``source_id`` is not an ObjectId.
+    MongoDB never matches an ObjectId against its hex string. A string in
+    ``sources`` would hide the row from every read that filters by ObjectId.
     """
     if not isinstance(source_id, ObjectId):
         raise TypeError(
@@ -696,11 +519,6 @@ def _sources_union_expr(source_id: ObjectId) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Internals — SAME_AS edge (flagged path)
-# ---------------------------------------------------------------------------
-
-
 async def _upsert_pending_same_as_edge(
     *,
     collection: Any,
@@ -713,12 +531,10 @@ async def _upsert_pending_same_as_edge(
     match_type: str,
     now: datetime,
 ) -> None:
-    """Upsert a SAME_AS edge with ``status="pending"``.
+    """Upsert a pending ``SAME_AS`` edge.
 
-    Uses ``$setOnInsert`` for ``status`` and ``created_at`` so a previously-
-    reviewed pair (e.g. ``status="rejected"``) is NOT overwritten back to
-    pending. ``confidence`` and ``match_type`` are refreshed on every call
-    via ``$set``.
+    ``status`` is set only on insert, so a pair that a human has reviewed does
+    not go back to pending.
     """
 
     edge_id = build_edge_id(source_node_id, EdgeType.SAME_AS, target_node_id)
@@ -748,21 +564,13 @@ async def _upsert_pending_same_as_edge(
     )
 
 
-# ---------------------------------------------------------------------------
-# Internals — self-match guard
-# ---------------------------------------------------------------------------
-
-
 def _filter_self_match(
     result: DeduplicationResult, prospective_id: str
 ) -> DeduplicationResult:
-    """Drop a self-match from the dedup result.
+    """Turn a match on the entity's own row into ``action="none"``.
 
-    Per ``dedupe_entity``'s docstring contract, self-match exclusion is the
-    caller's responsibility. When the top candidate's ``_id`` equals the
-    prospective ``_id``, this function picks the next eligible candidate
-    from ``result.candidates`` and re-tier-decides; if no other candidate
-    qualifies, it returns ``action="none"``.
+    An entity matches itself when its document is ingested again. The other
+    candidates are not considered, so the entity updates its own row.
     """
 
     if result.action == "none" or result.matched_node_id != prospective_id:
@@ -771,14 +579,6 @@ def _filter_self_match(
     for cand in result.candidates:
         if str(cand.get("_id")) == prospective_id:
             continue
-        # Re-walk the same tier decision: ``dedupe_entity`` returned
-        # ``result.similarity_score`` for the top candidate; the next
-        # candidate's score is whatever Atlas surfaced. We don't have the
-        # raw cosine for it here, so we treat the filtered result as
-        # ``action="none"``. This is conservative — the only scenario where
-        # self-match is at the top is the soft-join re-ingest case, where
-        # we WANT the result to come back as ``none`` so the existing row
-        # is left alone.
         break
 
     return DeduplicationResult(

@@ -1,18 +1,13 @@
 import { matchesRule } from "../permissions/policy";
 import type { HookConfig, HookDefinition, HookEvent } from "./config";
 
-// Hook protocol: each hook is a shell command that reads a JSON context on stdin,
-// writes optional JSON on stdout, and signals deny via a non-zero exit code.
-//
-//   { "decision": "block", "reason": "..." }   → deny (same as exit != 0)
-//   { "prompt": "new prompt" }                  → UserPromptSubmit only: replace prompt
-//   anything else                               → allow + observation
-//
-// Matchers re-use the permissions pattern syntax ("toolName" or "toolName:prefix")
-// so users don't have to learn two DSLs. Missing matcher = match any.
-
 const HOOK_TIMEOUT_MS = 5000;
 
+/**
+ * The JSON that a hook may write to stdout. Other output is allowed and has no effect. A
+ * non-zero exit code blocks, the same as `decision: "block"`. `prompt` replaces the user's
+ * prompt and applies only to `UserPromptSubmit`.
+ */
 export interface HookStdoutParsed {
   decision?: "block" | "allow";
   reason?: string;
@@ -41,6 +36,12 @@ export function matchHooks(
   });
 }
 
+/**
+ * Run a hook as a shell command with `context` as JSON on stdin.
+ *
+ * A hook may exit without reading stdin, which raises `EPIPE`. Bun reports it from `write` on
+ * Linux and from `end` on macOS, so both calls are awaited inside the `try`.
+ */
 export async function runHook(
   def: HookDefinition,
   context: Record<string, unknown>,
@@ -56,13 +57,9 @@ export async function runHook(
     end: () => unknown;
   };
   try {
-    // BOTH are awaited: Bun reports EPIPE from ``write`` on Linux but from
-    // ``end`` on macOS, and an un-awaited rejection escapes the ``catch``.
     await stdin.write(`${JSON.stringify(context)}\n`);
     await stdin.end();
   } catch (err) {
-    // Reading stdin is optional: a hook like `echo '{...}'` exits without it,
-    // closing the pipe while we still write — EPIPE. Only that is tolerated.
     if ((err as { code?: string }).code !== "EPIPE") throw err;
   }
 
@@ -75,9 +72,7 @@ export async function runHook(
     if (trimmed) {
       try {
         parsed = JSON.parse(trimmed) as HookStdoutParsed;
-      } catch {
-        // Non-JSON stdout is fine — treat as observation.
-      }
+      } catch {}
     }
     return { command: def.command, exitCode, parsed, raw };
   } finally {
@@ -85,8 +80,6 @@ export async function runHook(
   }
 }
 
-// Convenience: run every matching hook for an event in order, aggregate result.
-// Returns the first blocking hook's reason (if any) + any prompt mutation seen.
 export async function runMatchingHooks(
   event: HookEvent,
   cfg: HookConfig,

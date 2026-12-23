@@ -1,21 +1,4 @@
-"""Main-content extraction: Unlocker HTML → markdown of the page's article (ADR-013 §6).
-
-Pure (no network, no Mongo): ``trafilatura`` keeps headings, links, lists and tables of
-the main content and drops nav / sidebar / footer. ``None`` means "too thin to trust" —
-the caller falls back to Bright Data's whole-page markdown.
-
-Best of two (task 182): trafilatura discards code wrappers whose classes match its
-boilerplate rules (Mintlify/Tailwind ``print:…``, ``overflow-y-hidden!``). When the
-default run keeps fewer fenced code blocks than the page has ``<pre>`` elements, a
-second run strips ``class`` / ``id`` from each ``<pre>`` and its ancestors (a copy of
-the HTML) and wins only with MORE fenced blocks. Stripping is not a default because it
-also removes the markers that let trafilatura find code and main content on other sites
-(a blog's ``.highlight`` / ``#primary``).
-
-Known limitations (measured live): Mintlify's ``<span data-as="p">`` paragraphs come out
-with a few duplicated sentences and link tails glued to the next word; code trafilatura
-emits WITHOUT fences can put ``# comment`` lines at line start, which read as H1s.
-"""
+"""**Main-content extraction** from a page's HTML to markdown."""
 
 from __future__ import annotations
 
@@ -28,8 +11,6 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
-# trafilatura logs ERROR ("empty HTML tree", "parsed tree length: 0") on every thin or
-# non-HTML page; our own WARNING in ``fetch_and_extract_web`` already covers that case.
 logging.getLogger("trafilatura").setLevel(logging.CRITICAL)
 
 MIN_EXTRACTED_CHARS = 300
@@ -44,8 +25,11 @@ _STRIP_STOP_TAGS = frozenset({"body", "html", "[document]"})
 
 
 class ExtractedPage(BaseModel):
-    """The main content of a page as markdown, the page's metadata title, and which
-    trafilatura run produced it."""
+    """The main content of a page.
+
+    ``title`` comes from the page metadata. ``variant`` names the ``trafilatura``
+    run that produced ``markdown``.
+    """
 
     markdown: str
     title: str | None = None
@@ -53,12 +37,14 @@ class ExtractedPage(BaseModel):
 
 
 def page_title(html: str) -> str | None:
-    """The page's metadata title (``og:title`` / single ``<h1>`` / ``<title>``, in
-    trafilatura's order), fail-open to ``None``."""
+    """Return the page's metadata title.
+
+    The title is optional, so a failure returns ``None`` and never fails the ingest.
+    """
 
     try:
         metadata = trafilatura.extract_metadata(html)
-    except Exception:  # A title is optional; never fail the ingest on it.
+    except Exception:
         logger.warning("Metadata extraction failed; no page title", exc_info=True)
         return None
     title = metadata.title if metadata is not None else None
@@ -66,7 +52,7 @@ def page_title(html: str) -> str | None:
 
 
 def _first_page_h1(html: str) -> str | None:
-    """Text of the first ``<h1>`` in the HTML, whitespace-collapsed; ``None`` if absent."""
+    """Return the text of the first non-empty ``<h1>``."""
 
     for h1 in BeautifulSoup(html, "html.parser").find_all("h1"):
         text = _WHITESPACE_RE.sub(" ", h1.get_text()).strip()
@@ -76,8 +62,7 @@ def _first_page_h1(html: str) -> str | None:
 
 
 def _as_heading(text: str | None) -> str | None:
-    """``text`` as H1 text: leading ``#``/whitespace stripped (no ``# # …``), capped at
-    ``MAX_HEADING_CHARS``; ``None`` when nothing is left."""
+    """Return ``text`` ready to follow a ``# `` marker, or ``None`` when it is empty."""
 
     if not text:
         return None
@@ -97,13 +82,18 @@ def _to_markdown(html: str, url: str) -> str | None:
 
 
 def _code_blocks(markdown: str | None) -> int:
-    """Number of fenced code blocks (pairs of line-leading ```` ``` ````)."""
-
     return len(_FENCE_RE.findall(markdown)) // 2 if markdown else 0
 
 
 def _best_markdown(html: str, url: str) -> tuple[str | None, ExtractionVariant]:
-    """Default run; if it lost code, also the ``<pre>``-unwrapped run — more fences wins."""
+    """Return the ``trafilatura`` run that keeps more fenced code blocks.
+
+    ``trafilatura`` drops code wrappers whose classes match its boilerplate rules,
+    such as Tailwind's ``print:`` classes. A second run without ``class`` and ``id``
+    on each ``<pre>`` and its ancestors recovers that code. It is not the default
+    because on other sites those attributes help ``trafilatura`` find the main
+    content.
+    """
 
     markdown = _to_markdown(html, url)
     if "<pre" not in html.lower():
@@ -127,12 +117,14 @@ def _best_markdown(html: str, url: str) -> tuple[str | None, ExtractionVariant]:
 
 
 def extract_main_content(html: str, url: str) -> ExtractedPage | None:
-    """Extract ``html``'s main content as markdown, or ``None`` when it is too thin.
+    """Return the main content of ``html``, or ``None`` when it is too thin to trust.
 
-    Returns ``None`` when trafilatura finds nothing or the markdown has fewer than
-    ``MIN_EXTRACTED_CHARS`` non-whitespace characters. trafilatura often drops the
-    page's H1; when the markdown has none, ``# {heading}`` is prepended — the page's
-    first ``<h1>`` text, else the metadata title.
+    ``trafilatura`` often drops the page's H1, so a missing one is added back. Its
+    logger is limited to critical because it logs an error for every thin page.
+
+    Two defects of ``trafilatura`` remain in the output. Mintlify pages can have
+    duplicated sentences and links glued to the next word. Code that comes out
+    without fences can have ``# comment`` lines that read as H1s.
     """
 
     if not html.strip():

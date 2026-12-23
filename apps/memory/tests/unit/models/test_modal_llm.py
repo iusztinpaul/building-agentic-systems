@@ -1,8 +1,5 @@
-"""Unit tests for :mod:`tree.models.modal_llm`.
-
-The REAL ``AsyncOpenAI`` runs over an in-process transport, and the three
-server helpers of the warm body are faked. Cold-start mechanics belong to the
-gate (``test_modal_warmup.py``).
+"""The real ``AsyncOpenAI`` runs over an in-process transport, and the server helpers of
+the warm body are faked.
 """
 
 import logging
@@ -281,8 +278,7 @@ class TestUsage:
     async def test_tokens_are_recorded_for_free_under_the_repo_id(
         self, mocker: MockerFixture
     ) -> None:
-        """The served id is an accident of the recipe; cost tables know the
-        repo id."""
+        """Cost tables know the repo id, and the served id depends on the recipe."""
 
         record = mocker.patch.object(modal_llm, "update_current_span")
 

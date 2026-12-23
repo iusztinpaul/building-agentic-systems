@@ -12,28 +12,13 @@ from tree.models import modal_cli
 
 TEST_DATABASE = "unit_tests_twin"
 
-# What a unit test is told when it reaches the Modal SDK for real. The message
-# names the two ways out, because the engineer reading it is mid-debug.
 MODAL_SDK_RAIL_MESSAGE = (
     "live Modal SDK lookup from a unit test — patch resolve_server_url / use "
     "the modal_seam fixture"
 )
 
-# Hung on the raiser so a test can prove the rail is installed (or lifted)
-# without calling anything — calling is what we are preventing.
 MODAL_SDK_RAIL_MARKER = "_tree_modal_sdk_rail"
 
-# The SDK's lookup entry points, as ``(class, attribute)``. ``Server.from_name``
-# is the ONE the source actually calls (`grep -rn "modal\." apps/memory/src` ->
-# `tree/models/modal_server.py:147`, reached by `ModalEmbeddingModel`,
-# `ModalLLM`, both smoke tests and the **Pre-warm**); ``Function.from_name`` and
-# ``App.lookup`` are the neighbouring doors a future client would use, closed
-# now so the rail does not have to be remembered twice.
-#
-# NOT closed: ``Volume.from_name`` / ``Secret.from_name`` / ``Dict`` / ``Queue``.
-# They hand back a LAZY handle — no lookup happens at the call — so raising
-# there would fire on something that is not a live lookup, and they appear only
-# in `deploy/modal_*.py`, which the unit suite parses as text and never imports.
 _MODAL_SDK_DOORS = (
     ("Server", "from_name"),
     ("Function", "from_name"),
@@ -67,12 +52,12 @@ setattr(_raise_live_modal_lookup, MODAL_SDK_RAIL_MARKER, True)
 
 
 def _install_modal_sdk_rail(mocker) -> list[str]:
-    """Replace every SDK lookup door with the raiser; name what was closed.
+    """Make every live Modal SDK lookup raise and return the names of the patched
+    lookups.
 
-    ``modal`` is imported HERE, not at conftest import time: it lives in the
-    optional ``modal`` extra (``pyproject.toml``), so an environment
-    without it must get a no-op rail — an empty list — rather than a collection
-    error for the whole unit suite. Nothing can reach the SDK there anyway.
+    ``modal`` is an optional extra. Without it there is nothing to patch and the list is
+    empty. ``Volume``, ``Secret``, ``Dict`` and ``Queue`` stay open because their
+    ``from_name`` returns a lazy handle and looks nothing up.
     """
 
     try:
@@ -90,7 +75,7 @@ def _install_modal_sdk_rail(mocker) -> list[str]:
 
 
 def _embedding_double(cfg: EmbeddingConfig) -> str:
-    """Name which embedding BLOCK the factory was asked for, by identity."""
+    """Name the embedding block that the factory was asked for."""
 
     if cfg is app_config.models.resolution_embedding:
         return "RESOLUTION-EMBEDDING"
@@ -100,21 +85,12 @@ def _embedding_double(cfg: EmbeddingConfig) -> str:
 
 @pytest.fixture
 def modal_seam(mocker) -> SimpleNamespace:
-    """The **Pre-warm** seam's gate: per-block providers + factory TRIPWIRES.
+    """Set the provider of each model block and fake the model factories.
 
-    ``tree.models.get_model.modal_backed_models`` reads
-    ``app_config.models.<block>.provider`` and calls that block's factory in
-    the ``get_model`` namespace — so patching ``tree.memory.pipeline.get_llm``
-    does NOT reach it, and a real ``ModalLLM`` would lazy-import the Modal SDK
-    into the test process. Both callers (the helper's own tests and the
-    pipeline seam's) need the same two doubles, hence one fixture:
-
-    * ``providers(llm=…, resolution=…, search=…)`` — defaults are the SHIPPED
-      ones (``gemini`` / ``voyage`` / ``voyage``), so a test names only what it
-      changes;
-    * ``llm`` / ``embedding`` — the patched ``get_llm`` and
-      ``_build_embedding_model``. A call to either under a non-Modal provider
-      IS the regression of #149's QA finding 2.
+    ``modal_backed_models`` calls the factories in the ``get_model`` namespace, so
+    patching ``tree.memory.pipeline.get_llm`` does not reach it. The ``providers``
+    defaults are the shipped ones. ``llm`` and ``embedding`` are the faked factories,
+    which must not be called under a provider other than Modal.
     """
 
     def _providers(
@@ -144,16 +120,8 @@ def modal_seam(mocker) -> SimpleNamespace:
 
 @pytest.fixture(autouse=True)
 def _noop_embedding_rate_limit(mocker) -> None:
-    """No-op the shared embedding ``rate_limit`` for unit tests (no Prefect server).
-
-    Every embedding client (ADR-002 §1) awaits ``acquire_embedding_slot`` immediately
-    before every real network POST, which calls Prefect's ``rate_limit``. With
-    ``strict=False`` a missing limit is already a no-op, but the call still
-    spends ~3s trying to reach a Prefect server that unit boxes don't run. Stub
-    it in ``tree.models.throttle`` (the one call site) so unit tests stay fast
-    and server-independent. Tests that assert on the limiter re-patch the same
-    target locally with a spy, which transparently overrides this autouse stub
-    for their duration.
+    """Stub Prefect's ``rate_limit``, which spends about 3 s per call looking for a
+    Prefect server.
     """
 
     mocker.patch("tree.models.throttle.rate_limit", new_callable=AsyncMock)
@@ -161,17 +129,11 @@ def _noop_embedding_rate_limit(mocker) -> None:
 
 @pytest.fixture(autouse=True)
 def _modal_dry_run(monkeypatch) -> None:
-    """Every unit test runs with ``TREE_MODAL_DRY_RUN=1`` (ADR-009 §3).
+    """Keep every unit test away from the authenticated ``modal`` CLI.
 
-    The suite-wide safety rail from the 2026-09-20 incident: a test that
-    invokes the deploy driver without mocking ``subprocess.run`` would
-    otherwise reach the REAL, authenticated ``modal`` CLI — ``make`` runs
-    ``uv run``, which puts ``.venv/bin`` first, so no ``PATH`` shim intercepts
-    it. With the variable set, such a test dry-runs and starts no process.
-
-    The ``run`` fixture below is the ONLY thing that leaves the rail, and it
-    replaces ``subprocess.run`` in the same act — so "no dry run" and "mocked"
-    can never come apart.
+    A test that forgets to mock ``subprocess.run`` then dry-runs instead of deploying.
+    Only the ``run`` fixture lifts this, and it replaces ``subprocess.run`` at the same
+    time.
     """
 
     monkeypatch.setenv(modal_cli.DRY_RUN_ENV, "1")
@@ -179,34 +141,17 @@ def _modal_dry_run(monkeypatch) -> None:
 
 @pytest.fixture
 def modal_sdk_allowed() -> None:
-    """The ONE opt-out from the SDK rail below — request it by name.
-
-    For a test that legitimately needs the REAL ``modal.Server.from_name`` (a
-    live-fixture diagnostic, say). Nothing uses it today; it exists so the rail
-    is never lifted by deleting it. Requesting it is the whole signal — the
-    rail reads ``request.fixturenames``.
-    """
+    """Request this fixture to use the real ``modal.Server.from_name`` in one test."""
 
     return None
 
 
 @pytest.fixture(autouse=True)
 def _no_live_modal_sdk(request, mocker) -> None:
-    """The SECOND suite-wide rail: the Modal **SDK** door (#152 QA).
+    """Make a live Modal SDK lookup raise in every unit test.
 
-    :func:`_modal_dry_run` above closes the CLI door (``modal_cli``'s one
-    ``subprocess.run``). It does nothing for the SDK door — ``modal.Server
-    .from_name`` in :mod:`tree.models.modal_server`, which every Modal client,
-    both smoke tests and the **Pre-warm** resolve through. A test that flips a
-    provider to ``modal`` without patching the ``get_model``-level factory
-    reaches Modal for real; #152's implementation hit exactly that and fixed
-    the ONE fixture that tripped it, which is convention, not a rail.
-
-    So: every unit test runs with those entry points replaced by a raiser (see
-    :func:`_install_modal_sdk_rail`, which also imports the SDK lazily). It
-    composes with the tests that patch ``modal.Server`` themselves — theirs is
-    applied inside the test and wins for its duration — and it costs nothing:
-    the whole suite passes with the rail in place, with no test opting out.
+    ``_modal_dry_run`` covers only the CLI. A test that sets a provider to ``modal``
+    without patching the model factory would reach Modal through the SDK.
     """
 
     if "modal_sdk_allowed" in request.fixturenames:
@@ -217,21 +162,16 @@ def _no_live_modal_sdk(request, mocker) -> None:
 
 @pytest.fixture
 def run(mocker, monkeypatch):
-    """The ``modal`` CLI, faked at the ONE ``subprocess.run`` door.
+    """The ``modal`` CLI, faked at ``subprocess.run``.
 
-    Returns the spy, with a ``state`` namespace steering what the fake CLI
-    answers:
+    The returned spy has a ``state`` that sets what the fake CLI answers:
 
-    * ``endpoints`` / ``apps`` — the rows ``modal endpoint list --json`` and
-      ``modal app list --json`` return (the existence guard's input);
-    * ``list_returncode`` / ``list_stdout`` — make a list call fail or answer
-      something that is not a JSON list (the guard must fail CLOSED);
-    * ``result`` — the ``CompletedProcess`` every OTHER command returns;
-    * ``results`` — a QUEUE consumed one command at a time when a test needs
-      the answers to differ (the router runs up to three: a refused create, a
-      second create, a deploy). Empty falls back to ``result``;
-    * ``error`` — an exception that command raises instead (e.g. the
-      ``FileNotFoundError`` of a missing CLI), leaving the list calls intact.
+    * ``endpoints`` and ``apps`` are the rows of the two ``list --json`` commands.
+    * ``list_returncode`` and ``list_stdout`` make a list command fail or answer
+      something other than a JSON list.
+    * ``result`` is what every other command returns.
+    * ``results`` is a queue that is used before ``result``, one item per command.
+    * ``error`` is raised by every command except the list ones.
     """
 
     monkeypatch.delenv(modal_cli.DRY_RUN_ENV, raising=False)

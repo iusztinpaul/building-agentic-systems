@@ -1,20 +1,7 @@
-"""MCP tool handlers that only make sense with a knowledge graph.
+"""MCP tools that need a knowledge graph, registered only in ``graphrag`` mode.
 
-Imported by :mod:`tree.mcp.server` ONLY when ``app_config.memory.mode ==
-"graphrag"`` (ADR-006 decision 5), so every tool registered here — including
-the graph form of ``visualize_memory_structure`` — is absent from a rag-mode
-server. That gating
-is the reason this module exists at all: in rag mode the collection holds node
-rows only, so ``max_hops``, edge expansion and the dedup review queue have
-nothing to operate on, and a registered-but-degraded tool would be worse than no
-tool.
-
-The tools both modes serve (``search_memory`` and ``visualize_memory_structure``
-in their rag forms, the three ingest tools, ``search_web``, ``scrape_web``,
-``visualize_memory_embeddings``) live in :mod:`tree.mcp.tools`, which this
-module imports for the shared Opik-threading helper. ``search_memory`` and
-``visualize_memory_structure`` are declared in BOTH modules — one name, two
-signatures, exactly one registered per mode.
+The review tools carry only the ``mcp`` tag, so they stay out of the retrieval
+and ingestion spend dashboards.
 """
 
 import json
@@ -48,9 +35,6 @@ from tree.mcp.tools import (
     tool_error,
 )
 
-# graph_download: MODE-NEUTRAL — it registers the ``graphs://`` resource as a
-# side effect and owns the one delivery helper. It does NOT import this module,
-# so there is no cycle.
 from tree.mcp.graph_download import _ORDER_ADJECTIVE, _graph_tool_result
 from tree.memory.graph.nl_query import execute_nl_query
 from tree.memory.graph.retrieval import fetch_full_graph
@@ -74,11 +58,6 @@ logger = logging.getLogger(__name__)
 
 
 def _serialize(docs: list[dict[str, Any]]) -> str:
-    """Serialize MongoDB documents to JSON, stripping embedding fields.
-
-    Also strips the viz-only ``doc_rank`` (task 168, :data:`MODEL_HIDDEN_KEYS`).
-    """
-
     cleaned = [
         {k: v for k, v in doc.items() if k not in MODEL_HIDDEN_KEYS} for doc in docs
     ]
@@ -93,23 +72,14 @@ async def _dual_graph_result(
     *,
     user_id: PydanticObjectId,
 ) -> str | ToolResult:
-    """Answer with the serialized docs AND the graph as a **Graph download**.
+    """Answer with the results and a **Graph download** of them.
 
-    The ONE visualization seam shared by ``query_memory`` and ``search_memory``
-    — both have the same shape (serialized docs + optional graph), so neither
-    builds a **Graph payload** delivery itself. That lives once, in
-    :func:`~tree.mcp.graph_download._graph_tool_result`, which also serves
-    ``visualize_memory_structure`` (ADR-005, decision 4): a **Graph file** owned
-    by ``user_id`` behind an expiring ``graphs://`` resource link.
+    ``serialized`` stays verbatim in the answer, so the model never loses the data
+    to the visualization. A query can project the ``kind`` field away. The answer
+    is then a plain ``str``, because there is nothing to draw.
 
-    ``serialized`` is carried VERBATIM into the model-visible text of whatever
-    comes back: these tools' contract is answering the user's question, so the
-    model must never lose the data to the visualization. The node/edge dump
-    travels only inside the gzipped HTML.
-
-    Returns the plain ``str`` — never a ``ToolResult`` — when the rows carry no
-    ``kind`` field, i.e. an aggregation or a projection dropped it and there is
-    nothing to draw.
+    ``max_results`` can cut the document of a ranked row. The ranks are renumbered
+    so that the first position of the Documents slider is never an empty view.
     """
 
     nodes = [d for d in docs if d.get("kind") == "node"]
@@ -125,10 +95,6 @@ async def _dual_graph_result(
             "lack 'kind' field."
         )
 
-    # `search_memory`'s rows carry a relevance rank; an NL pipeline's do not
-    # (no rank -> no Documents slider). The rows may be TRUNCATED to
-    # `max_results`, cutting a ranked document's star: re-key the slider on
-    # the stars actually drawn so position 1 is never an empty view.
     payload = densify_document_ranks(
         to_graph_payload(
             QueryResult(nodes=nodes, edges=edges), document_order="relevance"
@@ -154,7 +120,7 @@ async def visualize_memory_structure(
     With a ``query``, runs semantic + text search with graph expansion (same
     engine as ``search_memory``) and visualizes that subgraph; its
     ``Documents`` slider ranks the result's documents by search relevance and
-    shows every one by default (slide left to keep the best matches). With NO query
+    shows every one by default (slide left to keep the best matches). With no query
     (the default), visualizes the user's memory graph built from its most-recent
     documents (the Full graph). Renders read-only
     in an interactive Sigma.js force-directed view — use this when the user wants
@@ -162,7 +128,7 @@ async def visualize_memory_structure(
 
     The view is rendered as a self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -209,8 +175,6 @@ async def visualize_memory_structure(
             )
             label = repr(query)
         else:
-            # The full-graph read hits the SAME Mongo, so it is inside the same
-            # guard: "the database is down" must not differ by argument.
             result = await fetch_full_graph(
                 client=lc["client"],
                 database=lc["database"],
@@ -218,7 +182,7 @@ async def visualize_memory_structure(
                 max_docs=max_docs,
             )
             label = "your full memory"
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("visualize_memory_structure", exc)
 
     payload = to_graph_payload(
@@ -262,7 +226,7 @@ async def query_memory(
     same graph view as ``visualize_memory_structure`` comes along as a
     self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -300,7 +264,7 @@ async def query_memory(
             user_id=user_id,
             max_results=max_results,
         )
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("query_memory", exc)
     output = _serialize(results)
 
@@ -329,7 +293,7 @@ async def search_memory(
     same graph view as ``visualize_memory_structure`` comes along as a
     self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -347,7 +311,7 @@ async def search_memory(
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
     ``retryable`` is true. A blank query is ``invalid_input`` (not retryable) —
-    the SAME guard, message and code as the rag ``search_memory``, so a model
+    the same guard, message and code as the rag ``search_memory``, so a model
     sees one behaviour across both **Memory mode**s.
     """
 
@@ -370,9 +334,8 @@ async def search_memory(
             top_k=top_k,
             max_hops=max_hops,
         )
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("search_memory", exc)
-    # Hop rows first, the part_of closure after them (ADR-011 §8).
     docs = ranked_rows(result)
     if len(docs) > max_results:
         docs = docs[:max_results]
@@ -411,8 +374,8 @@ async def deep_search_memory(
         session_id: Optional session identifier for the output directory.
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
-    ``retryable`` is true. An empty memory is NOT an error: it answers the
-    plain string "No results found."; a BLANK query is ``invalid_input``.
+    ``retryable`` is true. An empty memory is not an error: it answers the
+    plain string "No results found."; a blank query is ``invalid_input``.
     """
 
     if not query.strip():
@@ -434,7 +397,7 @@ async def deep_search_memory(
             top_k=top_k,
             max_hops=max_hops,
         )
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("deep_search_memory", exc)
 
     if not result.nodes and not result.edges:
@@ -443,11 +406,6 @@ async def deep_search_memory(
     _, index_yaml = write_deep_search_results(query, result, session_id)
 
     return index_yaml
-
-
-# ---------------------------------------------------------------------------
-# Human-review tools (flagged SAME_AS pairs)
-# ---------------------------------------------------------------------------
 
 
 def _serialize_pending_duplicate(p: Any) -> dict[str, Any]:
@@ -478,10 +436,6 @@ def _serialize_review_result(r: Any) -> dict[str, Any]:
 
 
 @mcp.tool(name="review_list_pending")
-# Review tools are human-in-the-loop curation of the dedup queue, not user-facing
-# retrieval. Per the four-tag family they carry only ``mcp`` (no ``retrieval`` /
-# ``ingestion``) even though list reads and confirm/reject mutate the graph — the
-# curation surface is its own thing, kept off the read/write spend dashboards.
 @track(tags=TAGS_MCP, name="review_list_pending", create_duplicate_root_span=False)
 async def review_list_pending(
     ctx: Context,
@@ -525,7 +479,7 @@ async def review_list_pending(
         )
     except PyMongoError as exc:
         return storage_error("review_list_pending", exc)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("review_list_pending", exc)
     return json.dumps([_serialize_pending_duplicate(p) for p in pending], indent=2)
 
@@ -585,7 +539,7 @@ async def review_confirm(
         return storage_error("review_confirm", exc)
     except ValueError as exc:
         return tool_error("invalid_state", str(exc), retryable=False)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("review_confirm", exc)
 
     return json.dumps(_serialize_review_result(result), indent=2)
@@ -634,7 +588,7 @@ async def review_reject(
         return storage_error("review_reject", exc)
     except ValueError as exc:
         return tool_error("invalid_state", str(exc), retryable=False)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("review_reject", exc)
 
     return json.dumps(_serialize_review_result(result), indent=2)

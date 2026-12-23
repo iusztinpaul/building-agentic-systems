@@ -1,23 +1,6 @@
-"""GraphRAG retrieval: hybrid seeds -> parent resolution -> graph expansion.
+"""Graph retrieval.
 
-The graph half of the pre-ADR-006 ``tree.memory.graph.core``. Two steps, every
-one scoped to the run's ``user_id``:
-
-1. :func:`~tree.memory.rag.search.hybrid_search` with ``node_filter={}`` — in
-   ``graphrag`` a seed may be a **Child chunk**, an entity or a ``document``
-   row; parents are excluded by the search layer itself.
-2. :func:`expand_graph` — walk edges up to N hops from the seed ids.
-
-:func:`query_memory` composes them, and the composition is where ADR-006
-decision 2 shows up in the graph: child seeds are resolved to their **Parent
-chunk**s (via :func:`~tree.memory.rag.retrieval.group_children_by_parent`, the
-same helper **Parent-document retrieval** uses) before expansion runs, so
-``QueryResult.nodes`` carries parents — never the 256-token children that
-matched. Expansion therefore starts from ``distinct parent ids ∪ non-chunk seed
-ids``, and the ``part_of`` / ``next`` edges around a parent are what the caller
-gets to read — with every chunk's ``part_of`` chain to its document always
-complete (:func:`_attach_part_of_closure`, ADR-011 §8), however the last hop
-reached it.
+Hybrid search finds the seed nodes and edge traversal expands them.
 """
 
 import logging
@@ -43,15 +26,7 @@ from tree.observability import track
 
 logger = logging.getLogger(__name__)
 
-# Transient top-level key on every row the ``part_of`` closure appended (like
-# ``_search_score``): :func:`ranked_rows` orders by it and strips it, so it
-# never reaches the model, a file or the Graph payload.
 CLOSURE_ADDED = "_closure_added"
-
-
-# ---------------------------------------------------------------------------
-# 1. Expand graph (multi-hop traversal)
-# ---------------------------------------------------------------------------
 
 
 @track(name="expand_graph")
@@ -63,12 +38,10 @@ async def expand_graph(
     *,
     max_hops: int | None = None,
 ) -> QueryResult:
-    """Starting from seed node _ids, traverse edges up to max_hops.
+    """Return the nodes and edges within ``max_hops`` of the seed ``node_ids``.
 
-    Uses two $graphLookup passes (outgoing + incoming) to do bidirectional
-    traversal, then hydrates all discovered node documents. Every match
-    stage carries ``user_id`` and the $graphLookup ``restrictSearchWithMatch``
-    filters cross-tenant edges out of the traversal.
+    One pass follows edges forwards and one follows them backwards.
+    ``$graphLookup`` counts ``maxDepth`` from 0, so 0 is one hop.
     """
 
     max_hops = max_hops if max_hops is not None else app_config.query.max_hops
@@ -91,12 +64,10 @@ async def expand_graph(
         )
         return QueryResult(nodes=all_nodes, edges=all_edges)
 
-    # $graphLookup maxDepth is 0-indexed: 0 = direct edges, 1 = two hops, etc.
     depth = max_hops - 1
 
     pipeline = [
         {"$match": {"user_id": user_id, "kind": "node", "_id": {"$in": node_ids}}},
-        # Outgoing: seed._id → edge.source_node_id, follow edge.target_node_id
         {
             "$graphLookup": {
                 "from": MEMORY_COLLECTION,
@@ -108,7 +79,6 @@ async def expand_graph(
                 "restrictSearchWithMatch": {"user_id": user_id, "kind": "edge"},
             }
         },
-        # Incoming: seed._id → edge.target_node_id, follow edge.source_node_id
         {
             "$graphLookup": {
                 "from": MEMORY_COLLECTION,
@@ -120,13 +90,11 @@ async def expand_graph(
                 "restrictSearchWithMatch": {"user_id": user_id, "kind": "edge"},
             }
         },
-        # Merge both directions into a single deduplicated array per seed.
         {"$project": {"edges": {"$setUnion": ["$outgoing", "$incoming"]}}},
     ]
 
     cursor = await collection.aggregate(pipeline)
 
-    # Collect and deduplicate edges across all seed nodes.
     seen_edge_ids: set = set()
     all_edges: list[dict[str, Any]] = []
     node_id_set: set[Any] = set(node_ids)
@@ -141,7 +109,6 @@ async def expand_graph(
             node_id_set.add(edge["source_node_id"])
             node_id_set.add(edge["target_node_id"])
 
-    # Hydrate all discovered nodes (still scoped to user_id).
     all_nodes: list[dict[str, Any]] = []
     if node_id_set:
         async for node in collection.find(
@@ -174,23 +141,14 @@ async def _attach_part_of_closure(
     nodes: list[dict[str, Any]],
     edges: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Give every chunk in the result its ``part_of`` chain up to its document.
+    """Complete the ``part_of`` chain from every chunk up to its document.
 
-    ``$graphLookup`` stops at ``max_hops``: a chunk found on the last hop (a
-    parent via ``next``, a child via ``next``) arrives without its ``part_of``
-    edge. Two batched reads close that (ADR-011 §8):
+    A chunk found on the last hop arrives without its ``part_of`` edge. The
+    first read also fetches the edges of parents that are not in the result
+    yet, so two reads complete the chain from child to parent to document.
 
-    1. every ``part_of`` edge UP from a chunk in the result, or from a child's
-       parent that is not in it yet (one-level lookahead, so child → parent →
-       document comes in one pass), plus every edge DOWN into a parent, read
-       only to count its children;
-    2. the UP targets not in the result (those parents and their documents).
-
-    Rows are APPENDED — hydrated nodes, then each UP edge whose two endpoints
-    are now present — as copies marked ``CLOSURE_ADDED``, never reordered, so
-    :func:`ranked_rows` can keep every hop row ahead of them. Absent children
-    are never pulled in; a parent with children none of which is drawn gets a
-    copy stamped ``child_count``. No chunk in the result → no read.
+    Added rows are marked ``CLOSURE_ADDED`` and appended at the end. A parent
+    with no child in the result gets a ``child_count`` instead of its children.
     """
 
     chunks = [row for row in nodes if row.get("type") == "chunk"]
@@ -264,23 +222,16 @@ async def _attach_part_of_closure(
 
 
 def ranked_rows(result: QueryResult) -> list[dict[str, Any]]:
-    """``nodes + edges`` the way the model reads them, ranking first.
+    """Return the rows in the order the model reads them.
 
-    Hop nodes, hop edges, then the ``part_of`` closure's nodes and edges
-    (a stable sort on :data:`CLOSURE_ADDED`), with that marker stripped — so
-    truncating to ``max_results`` keeps exactly the rows it kept before the
-    closure existed (ADR-011 §8).
+    Rows that the ``part_of`` closure added come last, so a cut at
+    ``max_results`` drops them first. The ``CLOSURE_ADDED`` marker is removed.
     """
 
     rows = sorted(
         [*result.nodes, *result.edges], key=lambda row: bool(row.get(CLOSURE_ADDED))
     )
     return [{k: v for k, v in row.items() if k != CLOSURE_ADDED} for row in rows]
-
-
-# ---------------------------------------------------------------------------
-# 2. End-to-end query
-# ---------------------------------------------------------------------------
 
 
 @track(name="query_memory")
@@ -294,19 +245,16 @@ async def query_memory(
     top_k: int | None = None,
     max_hops: int | None = None,
 ) -> QueryResult:
-    """Search for seed nodes, resolve chunk seeds to parents, expand the graph.
+    """Search for seed nodes and expand the graph around them.
 
-    Every step is scoped to ``user_id``. A single query never returns rows from
-    another tenant. The result's node rows carry ``doc_rank`` by search
-    relevance (:func:`_rank_by_relevance`) — a viz concern the model-facing
-    serializers strip.
+    ``node_filter={}`` lets entities and documents be seeds next to the
+    **Child chunk** rows. The nodes carry ``doc_rank`` for the **Graph
+    renderer**, and the serializers for the model remove it.
     """
 
     top_k = top_k if top_k is not None else app_config.query.top_k
     collection = client[database][MEMORY_COLLECTION]
 
-    # graphrag reads the hits and IGNORES the **Search mode**: ``QueryResult``
-    # is Chapter 9's contract and stays unchanged (ADR-008 §3).
     hits = (
         await hybrid_search(
             collection, query, embedding_model, user_id, limit=top_k, node_filter={}
@@ -323,11 +271,10 @@ async def query_memory(
 
 
 def _seed_ids(hits: list[ScoredHit]) -> list[Any]:
-    """``distinct parent ids ∪ non-chunk seed ids``, parents first.
+    """Return the ids to expand from, with each child replaced by its parent.
 
-    A child seed is replaced by its parent, never added alongside it: the parent
-    is the retrieval unit (ADR-006 decision 2) and expanding from both would
-    double the ``part_of`` edges around every hit for no extra information.
+    The **Parent chunk** is the retrieval unit. Expanding from the child too
+    would add ``part_of`` edges but no information.
     """
 
     children: list[ScoredHit] = []
@@ -344,21 +291,13 @@ def _seed_ids(hits: list[ScoredHit]) -> list[Any]:
 
 
 def _rank_by_relevance(result: QueryResult, hits: list[ScoredHit]) -> QueryResult:
-    """Stamp ``doc_rank`` on the query view's nodes by search relevance (task 168).
+    """Stamp ``doc_rank`` on the nodes by search relevance.
 
-    The result's ``document`` rows (the stars drawn) are ranked by their best
-    hit — a hit maps to a document when their ``sources`` share an element,
-    so a child seed, a parent, an entity and a document seed all map the same
-    way — best RRF score first, ties on ``str(_id)``; documents no hit maps to
-    (pulled in by expansion or the ``part_of`` closure) follow, by ``str(_id)``.
-    The hit order is the one relevance signal left: ``expand_graph``
-    re-hydrates every row, so no score survives on them (ADR-011 §7).
-
-    Every node row a ranked document owns gets a COPY stamped ``doc_rank`` —
-    a document its own rank, any other row the best rank among its
-    ``sources`` (:func:`rank_by_provenance`). A row with no ranked provenance
-    and every edge stay unstamped (always shown). No hit or no document row →
-    the result as is. Pure: no read.
+    A document ranks by its best hit, and a hit belongs to a document when
+    their ``sources`` overlap. Documents without a hit come last. Any other
+    node takes the best rank among its ``sources``. A node without a ranked
+    source stays unstamped and is always shown. The scores come from ``hits``
+    because the expanded rows have none.
     """
 
     documents = [row for row in result.nodes if row.get("type") == "document"]
@@ -409,27 +348,15 @@ async def fetch_full_graph(
     *,
     max_docs: int | None = None,
 ) -> QueryResult:
-    """Load the **Full graph**: the ``max_docs`` most-recent documents' subgraphs.
+    """Load the **Full graph** of the ``max_docs`` most recent documents.
 
-    The no-query view (ADR-011 §7). Document rows are ranked by
-    ``properties.date`` (ISO string), else ``created_at``, newest first, ties on
-    ``_id``; the first ``max_docs`` (default ``query.full_graph_max_docs``) are
-    kept, and with them every node and edge whose ``sources`` provenance names
-    one of them, plus the endpoints those edges reach that no EXCLUDED document
-    owns, plus every no-provenance edge (``sources: []``) between two included
-    nodes (ranked with the more recent endpoint). Every returned row is a
-    copy stamped ``doc_rank`` — the 1-based rank of its most recent kept
-    document — which the **Graph renderer**'s ``Documents`` slider reveals by.
-    Only edges whose two endpoints are included are returned.
+    Each row carries the ``doc_rank`` of its most recent kept document. The
+    **Graph renderer**'s ``Documents`` slider reveals rows by it.
 
-    Four batched reads whatever ``max_docs`` is (documents → nodes → edges →
-    unreached endpoints), every one scoped to ``user_id``, node reads without
-    the ``embedding``. Ranking happens here, not in a ``$sort``: the two dates
-    are a string and a BSON date, and the document rows are the smallest set in
-    the collection (:func:`~tree.memory.rag.structure.rank_recent_documents`,
-    the ranking the rag **Memory structure** shares). graphrag's reader: in
-    ``rag`` the no-query view is
-    :func:`~tree.memory.rag.structure.fetch_rag_structure`.
+    A node that only excluded documents own is left out, and so are its edges.
+    An endpoint that no document owns is kept when a kept document's edge
+    reaches it. An edge without ``sources``, such as a manual ``same_as``, is
+    kept only when both endpoints are in the graph.
     """
 
     max_docs = (
@@ -437,7 +364,6 @@ async def fetch_full_graph(
     )
     collection = client[database][MEMORY_COLLECTION]
 
-    # 1. Rank the documents.
     documents = [
         row
         async for row in collection.find(
@@ -456,7 +382,6 @@ async def fetch_full_graph(
         provenance_rank.setdefault(row["sources"][0], rank)
     provenance = list(provenance_rank)
 
-    # 2. Their subgraph nodes: chunks, and every entity extracted from them.
     async for row in collection.find(
         {"user_id": user_id, "kind": "node", "sources": {"$in": provenance}},
         NO_EMBEDDING,
@@ -465,9 +390,6 @@ async def fetch_full_graph(
             rank = rank_by_provenance(row, provenance_rank)
             nodes[row["_id"]] = {**row, "doc_rank": rank}
 
-    # 3. Their edges, plus every edge with no provenance at all (hand-made or
-    #    merge rows such as `same_as`): those are kept below only when both
-    #    endpoints are already in, and never reach a new endpoint.
     edges = [
         {**row, "doc_rank": rank_by_provenance(row, provenance_rank)}
         async for row in collection.find(
@@ -479,8 +401,6 @@ async def fetch_full_graph(
         )
     ]
 
-    # 4. Endpoints no kept document owns (a hand-added entity, a `referenced`
-    #    target): hydrated with the best rank among the edges reaching them.
     endpoint_rank: dict[Any, int] = {}
     for edge in edges:
         if edge["doc_rank"] is None:
@@ -494,8 +414,6 @@ async def fetch_full_graph(
         {"user_id": user_id, "kind": "node", "_id": {"$in": list(endpoint_rank)}},
         NO_EMBEDDING,
     ):
-        # An edge can name a kept AND an excluded document; a row owned only
-        # by excluded documents stays out (and with it, that edge).
         if row.get("sources") and rank_by_provenance(row, provenance_rank) is None:
             continue
         nodes[row["_id"]] = {**row, "doc_rank": endpoint_rank[row["_id"]]}

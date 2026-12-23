@@ -1,14 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import { DEFAULT_MODEL } from "./constants";
 import type { Message, StreamEvent } from "./messages";
-// Import from the leaf "./tools/gemini" rather than "./tools/registry" — the
-// registry pulls in every concrete tool, which closes the import cycle
-// (registry → task → agent/subagents → agent/loop → client) that triggers TDZ
-// errors on Bun + Linux. The leaf only depends on zod and tools/types.
 import { type AnyTool, toGeminiTools } from "./tools/gemini";
 
-// Re-export for backwards compatibility with anything importing DEFAULT_MODEL
-// from "./client". The canonical home is ./constants — see that file for why.
 export { DEFAULT_MODEL };
 
 export function createClient(): GoogleGenAI {
@@ -31,10 +25,10 @@ type GeminiPart =
 
 type GeminiContent = { role: "user" | "model"; parts: GeminiPart[] };
 
-// Translate neutral Message[] into Gemini's `contents` array. Skips system messages
-// (they flow via config.systemInstruction). tool_use blocks land under role "model"
-// as `functionCall` parts; tool_result blocks land under role "user" as
-// `functionResponse` parts.
+/**
+ * System messages are skipped, because the system prompt goes in `config.systemInstruction`.
+ * Gemini reads `thoughtSignature` from the part, not from inside `functionCall`.
+ */
 function toGeminiContents(messages: Message[]): GeminiContent[] {
   const out: GeminiContent[] = [];
   for (const m of messages) {
@@ -49,7 +43,6 @@ function toGeminiContents(messages: Message[]): GeminiContent[] {
       } else if (b.type === "tool_use") {
         parts.push({
           functionCall: { name: b.name, args: b.input ?? {} },
-          // A sibling of `functionCall` on the Part, not nested inside it.
           ...(b.thought_signature ? { thoughtSignature: b.thought_signature } : {}),
         });
       } else if (b.type === "tool_result") {
@@ -74,6 +67,10 @@ export interface StreamTextOptions {
   model?: string;
 }
 
+/**
+ * Reads the parts directly. The SDK getters `chunk.text` and `chunk.functionCalls` log a warning
+ * when one chunk holds both kinds of part.
+ */
 export async function* streamText(
   client: GoogleGenAI,
   opts: StreamTextOptions,
@@ -92,8 +89,6 @@ export async function* streamText(
     config: Object.keys(config).length ? config : undefined,
   });
 
-  // Iterate parts manually instead of using chunk.text / chunk.functionCalls getters,
-  // which emit noisy "there are non-text parts" warnings when both coexist in a chunk.
   for await (const chunk of response) {
     const parts = chunk.candidates?.[0]?.content?.parts ?? [];
     for (const part of parts) {

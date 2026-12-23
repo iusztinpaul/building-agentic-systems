@@ -22,7 +22,7 @@ _USER_ID = PydanticObjectId("507f1f77bcf86cd799439011")
 def _flow_run(
     run_id: str = "run-1", state_type: StateType = StateType.SCHEDULED
 ) -> SimpleNamespace:
-    """A just-CREATED flow run, as ``run_deployment(timeout=0)`` returns it."""
+    """A flow run as ``run_deployment(timeout=0)`` returns it, created but not started."""
 
     return SimpleNamespace(id=run_id, state=State(type=state_type))
 
@@ -130,15 +130,13 @@ def test_a_payload_over_the_flow_run_parameter_cap_is_refused_at_the_edge() -> N
 def _existing_document(
     source_type: SourceType = SourceType.WEB, doc_id: str = "507f1f77bcf86cd799439012"
 ) -> SimpleNamespace:
-    """A Document row as the pre-flight ``find_one`` hands it back."""
-
     return SimpleNamespace(id=PydanticObjectId(doc_id), source_type=source_type)
 
 
 class TestDispatchOnlineIngest:
     @pytest.fixture
     def mock_find_one(self, mocker) -> AsyncMock:
-        """Pre-flight duplicate lookup — a MISS by default (nothing ingested yet)."""
+        """The duplicate lookup before dispatch, which finds nothing by default."""
 
         return mocker.patch(
             "tree.online.Document.find_one", new_callable=AsyncMock, return_value=None
@@ -146,7 +144,7 @@ class TestDispatchOnlineIngest:
 
     @pytest.fixture(autouse=True)
     def _no_existing_document(self, mock_find_one) -> None:
-        """Every test in this class needs the lookup stubbed, hit or miss."""
+        """Every test in this class needs the lookup stubbed."""
 
     async def test_submits_the_deployment_fire_and_forget(
         self, mocker, mock_find_one

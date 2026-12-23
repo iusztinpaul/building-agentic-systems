@@ -1,29 +1,4 @@
-"""The rag **Memory structure**: the document → parent → child tree, as rows.
-
-What ``make memory-visualize-structure`` and the rag ``visualize_memory_structure``
-MCP tool hand the **Graph renderer** in ``rag`` mode — a
-:class:`~tree.memory.rag.types.MemoryStructure` built from the rows
-:mod:`tree.memory.rag.load` wrote. Two views:
-
-* :func:`fetch_rag_structure` — no query: the ``max_docs`` most-recent documents
-  and every chunk they own (ADR-011 §7's capped, recency-ranked read).
-* :func:`fetch_retrieval_structure` — a query: the parents **Parent-document
-  retrieval** returned, their documents and ALL their children, ranked by
-  relevance.
-
-Why the edges are SYNTHESISED (:func:`synthesize_part_of_edges`): rag stores no
-edge rows (ADR-006 §3), yet the **Graph payload** is ``{nodes, edges}`` and the
-renderer's rigid-children drag reads ``part_of`` edges (ADR-011 §4). Each chunk
-row's ``parent_id`` already IS that edge, so it is turned into the dict a
-graphrag run would have written (same direction, same ``build_edge_id`` id) at
-read time and never persisted — the template draws a rag tree unchanged.
-
-Why the module is rag's and not ``visualize/``'s: reading rag rows from Mongo is
-rag's job, and the renderer draws what it is handed (it reads no Mongo). It never
-imports ``tree.memory.graph`` — the recency helpers below are SHARED the other
-way: ``graph/retrieval.py``'s **Full graph** imports them, so both readers rank
-documents identically.
-"""
+"""The rag **Memory structure**: the document, parent and child tree as rows."""
 
 import logging
 from datetime import UTC, datetime
@@ -49,7 +24,7 @@ NO_EMBEDDING = {"embedding": 0}
 
 
 def as_utc(value: Any) -> datetime | None:
-    """An ISO string or a datetime as a tz-aware datetime (naive = UTC), else None."""
+    """Parse an ISO string or a datetime, and read a naive value as UTC."""
 
     if isinstance(value, str):
         try:
@@ -62,7 +37,7 @@ def as_utc(value: Any) -> datetime | None:
 
 
 def document_recency(row: dict[str, Any]) -> datetime:
-    """When a document row is from: ``properties.date``, else ``created_at``."""
+    """Return the date of a document row. A row without a date ranks last."""
 
     return (
         as_utc((row.get("properties") or {}).get("date"))
@@ -74,7 +49,7 @@ def document_recency(row: dict[str, Any]) -> datetime:
 def rank_by_provenance(
     row: dict[str, Any], provenance_rank: dict[PydanticObjectId, int]
 ) -> int | None:
-    """The best (smallest) document rank among ``row["sources"]``, else None."""
+    """Return the best (smallest) document rank among the row's ``sources``."""
 
     ranks = [
         provenance_rank[source]
@@ -87,11 +62,10 @@ def rank_by_provenance(
 def rank_recent_documents(
     rows: list[dict[str, Any]], max_docs: int
 ) -> list[dict[str, Any]]:
-    """The ``max_docs`` newest document rows, newest first, ties on ``str(_id)``.
+    """Return the ``max_docs`` newest document rows, newest first.
 
-    Recency is ``properties.date`` (ISO string), else ``created_at``, else last
-    (:func:`document_recency`). Ranked in Python, not in a ``$sort``: the two
-    dates are a string and a BSON date. Pure.
+    The ranking runs in Python because ``properties.date`` is a string and
+    ``created_at`` is a BSON date.
     """
 
     by_id = sorted(rows, key=lambda row: str(row["_id"]))
@@ -101,13 +75,13 @@ def rank_recent_documents(
 def synthesize_part_of_edges(
     nodes: list[dict[str, Any]], user_id: PydanticObjectId
 ) -> list[dict[str, Any]]:
-    """One ``part_of`` edge dict per row whose ``parent_id`` is in ``nodes``.
+    """Build a ``part_of`` edge for each row whose parent is in ``nodes``.
 
-    Child → parent and parent → document, with the ``build_edge_id`` id a
-    graphrag run writes for the same pair. A ``parent_id`` pointing outside
-    ``nodes`` yields no edge — the renderer would otherwise draw an ``unknown``
-    endpoint. ``sources`` and ``doc_rank`` are copied off the child row so the
-    ``Documents`` slider hides the edge with it. Input order; pure, never stored.
+    ``rag`` mode stores no edges, but the **Graph renderer** needs them to drag
+    children with their parent. The ids match those that a ``graphrag`` run
+    stores. A parent outside ``nodes`` gets no edge, because the renderer would
+    draw an ``unknown`` node. ``doc_rank`` lets the ``Documents`` slider hide an
+    edge with its row.
     """
 
     node_ids = {row["_id"] for row in nodes}
@@ -138,14 +112,11 @@ async def fetch_rag_structure(
     *,
     max_docs: int | None = None,
 ) -> MemoryStructure:
-    """The no-query rag **Memory structure**: the newest documents' trees.
+    """Return the trees of the newest documents, for a view without a query.
 
-    Two reads, both scoped to ``user_id`` and without the ``embedding``: ① every
-    ``document`` row, cut to the ``max_docs`` most recent (default
-    ``query.full_graph_max_docs``) and stamped ``doc_rank`` 1-based; ② every node
-    row whose ``sources`` names a kept document (its parents and children),
-    stamped with that document's rank. The edges are synthesised from
-    ``parent_id``. No document → an empty structure.
+    ``max_docs`` defaults to ``query.full_graph_max_docs``. ``doc_rank`` starts
+    at 1 for the newest document. The reads leave out ``embedding``, because the
+    view draws no vector and the vectors are large.
     """
 
     max_docs = (
@@ -199,17 +170,11 @@ async def fetch_retrieval_structure(
     user_id: PydanticObjectId,
     retrieval: RetrievalResult,
 ) -> MemoryStructure:
-    """The rag query view: the retrieved parents, their documents, MATCHED children.
+    """Return the retrieved parents, their documents and only the matched children.
 
-    Documents rank by their best parent's position in ``retrieval.parents``
-    (already best first; the first occurrence wins), ``doc_rank`` 1-based, and
-    every row carries its document's rank. Three reads, all scoped to
-    ``user_id``, no ``embedding``: the documents by ``_id``, the parents by
-    ``_id``, and only the ``matched_children`` — the passages the search actually
-    hit, so the tree shows WHY each parent ranked rather than every child it
-    has. The child read is keyed on ``_id`` and still pinned to a retrieved
-    ``parent_id``, so a child id can never hang under a parent the view does not
-    draw. No parent → an empty structure and no read.
+    ``doc_rank`` follows the order of ``retrieval.parents``, so it ranks by
+    relevance. The child read also filters on ``parent_id``, so that a child
+    never hangs under a parent that the view does not draw.
     """
 
     if not retrieval.parents:

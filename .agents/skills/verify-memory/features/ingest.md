@@ -34,7 +34,7 @@ Preconditions:
 ## Gotchas
 
 - A document you add by hand makes the next `REUSE=yes` run report `FAIL data: no unexpected documents`. That check is right: run without `REUSE=yes` for a clean verdict, or pass `MODULES` without `data`.
-- The Docker `prefect-worker` runs the main checkout baked into its image. Dispatching without `VERIFY=yes` tests old code.
+- The Docker `prefect-worker` runs the code copied into its image ([Rebuilding the worker](../../../../setup/02_the_local_stack.md#rebuilding-the-worker)). Dispatching without `VERIFY=yes` tests old code.
 - A `FAIL data: ingested: …` with `ProxyError: 403` in `<run>/serve.log` means the sandbox blocks that source's host. Report it as blocked; do not edit the corpus.
 - The receipt of an ingest tool comes back before the run finishes. Wait for the run, then search.
 - `make memory-search-web INGEST=true` and the nightly run have no recipe here. Report them unverified when your change touches them.

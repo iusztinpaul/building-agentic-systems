@@ -1,4 +1,4 @@
-# Light example that loads only Substack articles via GET requests
+# Needs no API keys.
 
 - uri: https://www.decodingai.com/p/ai-agents-foundations-course
   type: substack_article

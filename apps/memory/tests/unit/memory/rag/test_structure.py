@@ -1,5 +1,3 @@
-"""Unit tests for the rag **Memory structure** reader (``tree.memory.rag.structure``)."""
-
 from __future__ import annotations
 
 from collections.abc import Callable

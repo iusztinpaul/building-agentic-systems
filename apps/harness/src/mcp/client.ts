@@ -2,9 +2,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { McpSpawn } from "./config";
 
-// A connected MCP server + its discovered tool list. `close()` terminates the
-// subprocess and frees the transport.
-
 export interface McpToolDescriptor {
   name: string;
   description: string;
@@ -20,14 +17,16 @@ export interface McpServer {
 
 const CLIENT_INFO = { name: "tree", version: "0.1.0" };
 
-// Dependency-injection seam for tests. Production callers omit this entirely
-// and get the real StdioClientTransport + Client; unit tests provide a fake
-// Client whose listTools / callTool / close behaviour they can script.
+/** Lets tests replace the transport and the client. */
 export interface McpConnectDeps {
   createTransport?: (spawn: McpSpawn) => unknown;
   createClient?: () => Client;
 }
 
+/**
+ * The server's stderr goes to the terminal, so that its startup errors are visible. `close()`
+ * ignores errors, because the server may already be gone.
+ */
 export async function connectMcpServer(
   name: string,
   spawn: McpSpawn,
@@ -40,15 +39,10 @@ export async function connectMcpServer(
       args: spawn.args,
       env: spawn.env,
       cwd: spawn.cwd,
-      // Merge the server's stderr into our stderr so import errors / tracebacks
-      // from the Python side surface in the harness terminal.
       stderr: "inherit",
     });
 
   const client = deps?.createClient?.() ?? new Client(CLIENT_INFO);
-  // The production path pairs StdioClientTransport with Client.connect; tests
-  // may pass a fake transport that doesn't extend Transport — the cast tells
-  // TS "the caller owns the pairing" and matches the runtime contract.
   await client.connect(transport as Parameters<Client["connect"]>[0]);
 
   const tools = await listAllTools(client);
@@ -59,9 +53,7 @@ export async function connectMcpServer(
     close: async () => {
       try {
         await client.close();
-      } catch {
-        // ignore — server may already be gone
-      }
+      } catch {}
     },
   };
 }
@@ -83,6 +75,10 @@ async function listAllTools(client: Client): Promise<McpToolDescriptor[]> {
   return out;
 }
 
+/**
+ * `structuredContent` is meant for programs. It is returned only when there is no other content,
+ * so that the model still gets a result.
+ */
 export async function callMcpTool(
   server: McpServer,
   toolName: string,
@@ -90,7 +86,6 @@ export async function callMcpTool(
 ): Promise<{ content: string; isError: boolean }> {
   const result = await server.client.callTool({ name: toolName, arguments: args });
 
-  // content is an array of parts; we flatten text parts and stringify anything else.
   const parts = (result.content ?? []) as Array<Record<string, unknown>>;
   const pieces: string[] = [];
   for (const p of parts) {
@@ -101,8 +96,6 @@ export async function callMcpTool(
     }
   }
 
-  // structuredContent (optional) is for machine consumption — we surface it only
-  // when there was no textual content, so the LLM still gets something useful.
   if (pieces.length === 0 && result.structuredContent) {
     pieces.push(JSON.stringify(result.structuredContent));
   }

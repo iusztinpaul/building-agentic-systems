@@ -1,45 +1,3 @@
-"""
-Run the MEMORY pipeline (``documents`` → the ``memory`` collection).
-
-What lands there depends on ``memory.mode``: document / **Parent chunk** /
-**Child chunk** rows in ``rag``, those plus entity nodes and edges in
-``graphrag``.
-
-A light CLI shim (glue lives in :mod:`tree.cli`) that dispatches the
-``offline-pipeline`` flow (:mod:`tree.offline`) with the DATA phase OFF, so the
-run is the extraction phase plus the indexing phase. Inside it, the extraction
-coordinator (#067) resolves the doc set, partitions it into
-``min(extraction.num_shards, N)`` shards (``default.yaml``) and dispatches one
-``memory-extract-etl-worker`` run per shard; then the indexing phase runs once
-for the user. Two modes select the doc set:
-
-* ``--mode offline`` (default) — batch: every PENDING document for the
-  resolved user (optionally narrowed with ``--doc-ids``).
-* ``--mode online`` — realtime: exactly the documents you select with
-  ``--doc-ids`` (e.g. the id printed by ``run_data_pipeline.py --mode online``)
-  and/or ``--source-uris`` (the ``source_uri`` an **Ingest receipt** carries,
-  resolved to ids by the flow) — one of the two is required.
-
-The command blocks streaming the run's logs and exits non-zero on failure. The
-``offline-pipeline`` deployment is core (always registered), and dispatch needs
-a reachable Prefect API — there is no in-process fallback, so a submission
-failure surfaces here as an error.
-
-Every run is scoped to a ``user_id`` (#020): defaults to the current-session
-user; override with ``USER_ID=<ObjectId>`` or ``USER_IDENTIFIER=<handle>``
-(the Makefile wires these).
-
-Requires:
-    - Prefect server + Mongo running (make local-start)
-    - Workflows served (make memory-serve-workflows)
-
-Usage:
-    make memory-run-memory-pipeline                                # offline, all pending docs
-    make memory-run-memory-pipeline MODE=online DOC_IDS="<id1>,<id2>"
-    make memory-run-memory-pipeline MODE=online SOURCE_URIS="<uri>[,<uri2>]"
-    uv run python scripts/run_memory_pipeline.py --mode online --doc-ids "id1,id2"
-"""
-
 import asyncio
 import logging
 
@@ -67,7 +25,6 @@ async def _run(
     document_ids: list[str] | None,
     source_uris: list[str] | None,
 ) -> None:
-    # These knobs are read by the SERVING process, not by this one.
     warn_ignored_config_overrides("TREE_MODELS__", "TREE_MODAL__", "TREE_EXTRACTION__")
     resolved_user_id = await connect_and_resolve_user(user_id, user_identifier)
     result = await dispatch_offline_pipeline(
@@ -77,13 +34,10 @@ async def _run(
         run_data=False,
     )
     await wait_for_dispatch(result)
-    # The dispatcher's spans belong to this short-lived process — flush before exit.
     flush_opik()
 
 
 def _parse_csv(raw: str | None) -> list[str] | None:
-    """Split a comma-separated option into entries; ``None`` when unset/empty."""
-
     if not raw:
         return None
     return [entry.strip() for entry in raw.split(",") if entry.strip()] or None
@@ -119,7 +73,13 @@ def main(
     doc_ids: str | None,
     source_uris: str | None,
 ) -> None:
-    """Run the memory extraction pipeline: offline batch or specific online docs."""
+    """Build one user's memory from the ingested documents, then index it.
+
+    Offline mode processes every pending document. Online mode processes the
+    documents that you select with --doc-ids or --source-uris.
+
+    Needs the served workflows (make memory-serve-workflows).
+    """
 
     if mode == MODE_ONLINE:
         if not doc_ids and not source_uris:

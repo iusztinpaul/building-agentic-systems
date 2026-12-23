@@ -1,17 +1,4 @@
-"""In-memory shapes the clustering layer passes around (ADR-007 §1, §3, §4).
-
-Two families live here:
-
-* The recipe's output — :class:`ClusteringResult`, one label and one 2-D point
-  per input row, in input order.
-* The read side of the **Embedding map** — :class:`MemoryClusterInfo`,
-  :class:`MapPoint` and :class:`EmbeddingMap`, built from stored rows by
-  ``clustering.store`` (#117) and rendered by ``visualize.embeddings`` (#118).
-  The persisted shapes are :class:`tree.entities.clusters.MemoryCluster` and
-  the ``cluster_id`` / ``viz`` fields of
-  :class:`tree.entities.memory.MemoryEntry`; these are the transit twins, so a
-  raw Mongo dict never reaches a renderer.
-"""
+"""Models for the result of a **Clustering run** and for the **Embedding map**."""
 
 from __future__ import annotations
 
@@ -24,11 +11,9 @@ _MAX_KEYWORDS = 5
 
 
 class ClusteringResult(BaseModel):
-    """One **Clustering run**'s two per-chunk outputs, aligned by position.
+    """The labels and map points of one **Clustering run**.
 
-    ``labels[i]`` and ``coords[i]`` describe input row ``i`` — the caller keeps
-    the row ids in the SAME order it passed the embeddings in (``_id`` order),
-    so nothing here carries an id.
+    ``labels[i]`` and ``coords[i]`` describe input row ``i``.
     """
 
     labels: list[int] = Field(
@@ -46,12 +31,6 @@ class ClusteringResult(BaseModel):
 
     @model_validator(mode="after")
     def _check_equal_lengths(self) -> "ClusteringResult":
-        """Both lists index the same rows; a mismatch mis-assigns coordinates.
-
-        The writer zips ``(chunk_id, label, coord)`` — with unequal lengths that
-        zip silently truncates, and chunks would keep a previous run's position.
-        """
-
         if len(self.labels) != len(self.coords):
             raise ValueError(
                 "labels and coords must describe the same rows: got "
@@ -61,12 +40,7 @@ class ClusteringResult(BaseModel):
 
 
 class MemoryClusterInfo(BaseModel):
-    """One **Memory cluster** as the surfaces read it (a ``memory_clusters`` row).
-
-    Flat where the row is nested (``centroid_x`` / ``centroid_y`` for the row's
-    ``centroid {x, y}``): this is what a legend entry needs, not what Mongo
-    stores.
-    """
+    """One **Memory cluster** as the map legend shows it."""
 
     cluster_id: int = Field(description="HDBSCAN label, >= 0 (noise has no row).")
     label: str = Field(
@@ -78,11 +52,7 @@ class MemoryClusterInfo(BaseModel):
 
 
 class MapPoint(BaseModel):
-    """One drawn **Child chunk** of the **Embedding map**.
-
-    Only chunks WITH coordinates from the latest run become points; unclustered
-    or stale chunks are omitted and counted instead (ADR-007 §8).
-    """
+    """One drawn **Child chunk** of the **Embedding map**."""
 
     chunk_id: str = Field(description="The child chunk row's _id.")
     x: float = Field(description="Stored viz.x — a fixed coordinate, never computed.")
@@ -102,11 +72,10 @@ class MapPoint(BaseModel):
 
 
 class QueryMap(BaseModel):
-    """A query's **Embedding map**: the matched chunks over a grey reference cloud.
+    """The chunks that match a query, drawn over the other chunks of the memory.
 
-    Both lists are drawn at the latest **Clustering run**'s stored UMAP
-    coordinates — the whole-memory map's 2D space — so a match sits where the
-    topic map puts it. Matches the run never placed are counted, not drawn.
+    Both lists use the coordinates of the latest **Clustering run**, so a match sits
+    where the **Embedding map** of the whole memory puts it.
     """
 
     matched: list[MapPoint] = Field(
@@ -131,19 +100,11 @@ class QueryMap(BaseModel):
 
 
 class EmbeddingMap(BaseModel):
-    """The whole picture one surface renders — read from storage.
+    """The **Embedding map** of one user.
 
-    Two scopes, on purpose (ADR-013 §3): ``points`` are the PLOT — only the
-    chunks of the ``plotted_documents`` most-recent documents
-    (``query.full_graph_max_docs``) — while ``clusters``, ``clustered``,
-    ``noise``, ``total_children`` and ``unclustered`` describe the WHOLE run.
-    ``total_children`` and ``unclustered`` drive the warning contract (ADR-007
-    §8): the output starts with "N/M chunks don’t have a 2D embedding. …"
-    whenever ``unclustered`` is non-zero.
-
-    ``run_id is None`` means no Clustering run yet: nothing has 2D
-    coordinates, so there are no points and every embedded child is
-    ``unclustered`` — a surface answers the missing-2D warning instead.
+    ``points`` covers only the most recent documents, up to
+    ``query.full_graph_max_docs``. The clusters and the chunk counts describe the
+    whole run.
     """
 
     run_id: str | None = Field(
@@ -186,19 +147,13 @@ class EmbeddingMap(BaseModel):
 
     @model_validator(mode="after")
     def _check_counts_fit_the_corpus(self) -> "EmbeddingMap":
-        """Every count is a SUBSET count of the one it is compared against.
+        """Reject counts that contradict each other.
 
-        The store computes ``unclustered`` as ``total_children - clustered``
-        (never ``- len(points)``: the document cap would read as staleness), and
-        the plot is a subset of the run, the run a subset of the corpus. A value
-        out of order means two queries disagreed about what an embedded child
-        chunk is — and the warning line would read "7 of 5 chunks have no
-        cluster assignment", which reads to an operator as a broken map rather
-        than a broken query.
+        The counts come from separate queries. A mismatch means that the queries
+        disagree about which chunks count as embedded children.
         """
 
         if self.run_id is None:
-            # No run: nothing is placed, so nothing is drawn or clustered.
             if self.clusters or self.points or self.clustered or self.noise:
                 raise ValueError(
                     "a map with no Clustering run (run_id=None) has no clusters, "

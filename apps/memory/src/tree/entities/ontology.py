@@ -1,65 +1,8 @@
-"""Ontology registry — extensible node + edge type catalogue.
+"""Registry of the node and edge types of the knowledge graph.
 
-This module is the **single source of truth** for what node types and
-edge types exist in the knowledge graph. Phase 3 (task #027) introduces
-the registry plumbing while preserving the pre-existing six node types
-and nine edge types byte-for-byte — no behavior change ships here.
-
-Downstream tasks (#028–#032) add new POLE+O types, subtype slots,
-property validators, and audit columns by **calling the
-``register_*`` functions** rather than editing closed enums.
-
-Quick start
------------
-
-Register a new node type::
-
-    from pydantic import BaseModel, Field
-    from tree.entities.ontology import NodeTypeSpec, register_node_type
-
-    class OrganizationProperties(BaseModel):
-        \"\"\"An organization, company, or institution.\"\"\"
-        domain: str | None = Field(default=None)
-
-    register_node_type(NodeTypeSpec(
-        name="organization",
-        properties_schema=OrganizationProperties,
-        description="An organization, company, or institution.",
-        subtypes=None,            # freeform; pass {"company", "university"} for closed
-        llm_extractable=True,
-    ))
-
-Register a new edge type::
-
-    from tree.entities.ontology import EdgeTypeSpec, register_edge_type
-
-    register_edge_type(EdgeTypeSpec(
-        name="works_for",
-        allowed_pairs=[("person", "organization")],
-        description="A person works for an organization.",
-        llm_extractable=True,
-    ))
-
-Extend an existing closed-subtype node type with a new subtype::
-
-    from tree.entities.ontology import register_node_subtype
-
-    register_node_subtype(
-        parent_type="object",
-        subtype="task",
-        description="A task or actionable item.",
-    )
-
-Backward-compat exports
------------------------
-
-The pre-existing public surface (``NODE_PROPERTIES``,
-``EDGE_CONSTRAINTS``, ``LLM_EXTRACTABLE_NODE_TYPES``,
-``LLM_EXTRACTABLE_EDGE_TYPES``, ``STRUCTURAL_EDGE_TYPES``,
-``EdgeConstraint``) is preserved as module-level views derived from the
-registry, so every existing call site keeps compiling unchanged. New
-code should prefer ``NODE_REGISTRY`` / ``EDGE_REGISTRY`` and string
-type names.
+A type registered here also needs a member in
+:class:`~tree.entities.memory.NodeType` or
+:class:`~tree.entities.memory.EdgeType`.
 """
 
 from __future__ import annotations
@@ -75,29 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from tree.entities.memory import EdgeType, NodeType
 
 
-# ---------------------------------------------------------------------------
-# Registry primitives
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class NodeTypeSpec:
-    """Declarative spec for a node type.
+    """Declarative spec of a node type.
 
-    Attributes:
-        name: snake_case identifier, e.g. ``"person"``. Used as the
-            ``type`` string on every ``MemoryEntry`` of this kind.
-        properties_schema: Pydantic model whose fields describe the
-            type-specific ``properties`` payload. The model's JSON
-            schema flows into the LLM-extraction prompt.
-        description: Human-readable description; surfaced to the LLM.
-        subtypes: ``None`` means freeform (any subtype string is
-            allowed); a non-empty ``set`` means a closed subtype
-            vocabulary. Defaults to ``None``.
-        llm_extractable: ``True`` if the LLM should be asked to extract
-            instances of this type; ``False`` for purely structural
-            types created by pipeline code (e.g. ``document``,
-            ``chunk``).
+    ``subtypes=None`` accepts any subtype. A set accepts only its members.
+    ``llm_extractable=False`` marks a type that only pipeline code creates.
+    The extraction prompt uses the docstring and the JSON schema of
+    ``properties_schema`` and not ``description``.
     """
 
     name: str
@@ -109,22 +37,10 @@ class NodeTypeSpec:
 
 @dataclass(frozen=True)
 class EdgeTypeSpec:
-    """Declarative spec for an edge type.
+    """Declarative spec of an edge type.
 
-    Attributes:
-        name: snake_case identifier, e.g. ``"todo"``.
-        allowed_pairs: ``[(source_type_name, target_type_name), ...]``
-            — the set of node-type pairs this edge may connect. An
-            empty list means "no constraint" (used by ``related_to``
-            after #029).
-        properties_schema: Pydantic model for structural edge
-            properties, or ``None`` if the edge carries no typed
-            properties. ``None`` for every built-in edge today.
-        description: Human-readable description; surfaced to the LLM
-            for ``llm_extractable`` edges.
-        llm_extractable: ``True`` if the LLM should emit this edge
-            directly; ``False`` for structural / pipeline-emitted edges
-            (e.g. ``part_of``, ``next``, ``mentions``, ``same_as``).
+    ``allowed_pairs`` holds ``(source, target)`` node type names.
+    ``llm_extractable=False`` marks an edge that only pipeline code creates.
     """
 
     name: str
@@ -136,14 +52,6 @@ class EdgeTypeSpec:
 
 @dataclass(frozen=True)
 class SubtypeSpec:
-    """Spec for a closed-vocabulary subtype on a node type.
-
-    Used by ``register_node_subtype``; the optional
-    ``extra_properties`` model layers additional Pydantic fields on
-    top of the parent's ``properties_schema`` during validation
-    (validator wiring lands in #030).
-    """
-
     name: str
     description: str
     extra_properties: type[BaseModel] | None = None
@@ -151,27 +59,10 @@ class SubtypeSpec:
 
 @dataclass(frozen=True)
 class RelationSemanticSpec:
-    """Declarative spec for one ``related_to`` semantic (#029).
+    """Declarative spec of one ``semantic_type`` of the ``related_to`` edge.
 
-    Phase 3 #029 collapses the 14 POLE+O domain relations (plus Tree's
-    two extensions ``has_task`` / ``experienced_by``) into a single
-    ``related_to`` umbrella edge discriminated by a new
-    ``semantic_type`` column. Each ``RelationSemanticSpec`` describes
-    one such semantic.
-
-    Attributes:
-        name: snake_case identifier, e.g. ``"employed_by"``. Used as
-            the ``semantic_type`` string on every ``related_to`` row.
-        allowed_pairs: ``[(source_type_name, target_type_name), ...]``
-            using POLE+O **parent** type names (never subtypes). A
-            ``related_to`` edge with this ``semantic_type`` is only
-            accepted when ``(source.type, target.type)`` is in this
-            list.
-        properties_schema: Pydantic model describing the per-semantic
-            ``properties`` payload, or ``None`` when the semantic has
-            no typed properties (e.g. ``knows`` / ``alias_of``).
-        description: Human-readable description; surfaced to the LLM
-            in the prompt assembled by :func:`get_ontology_schema`.
+    ``allowed_pairs`` holds ``(source, target)`` parent type names, never
+    subtypes. ``description`` goes into the extraction prompt.
     """
 
     name: str
@@ -180,37 +71,15 @@ class RelationSemanticSpec:
     description: str = ""
 
 
-# ---------------------------------------------------------------------------
-# Registries (mutable; populated at import time by the
-# ``register_*`` calls at the bottom of this module)
-# ---------------------------------------------------------------------------
-
-
 NODE_REGISTRY: dict[str, NodeTypeSpec] = {}
 EDGE_REGISTRY: dict[str, EdgeTypeSpec] = {}
 
-# Parallel store for subtype ``extra_properties`` models, keyed by
-# ``(parent_type, subtype)``. Lookups during validation (in #030)
-# combine ``parent.properties_schema`` and
-# ``SUBTYPE_EXTRAS.get((parent, subtype))``.
 SUBTYPE_EXTRAS: dict[tuple[str, str], type[BaseModel]] = {}
 
-# #029: per-semantic specs for the ``related_to`` umbrella edge. Keyed
-# by ``semantic_type`` name (``"employed_by"``, ``"knows"`` ...).
 RELATION_SEMANTICS: dict[str, RelationSemanticSpec] = {}
 
 
 def register_node_type(spec: NodeTypeSpec) -> None:
-    """Register a node type.
-
-    Idempotent on **identical** re-registration (same
-    ``properties_schema``, same ``subtypes``, same ``description``,
-    same ``llm_extractable`` flag).
-
-    Raises ``ValueError`` on a conflicting re-registration (same
-    ``name`` but any field differs).
-    """
-
     existing = NODE_REGISTRY.get(spec.name)
     if existing is None:
         NODE_REGISTRY[spec.name] = spec
@@ -226,13 +95,6 @@ def register_node_type(spec: NodeTypeSpec) -> None:
 
 
 def register_edge_type(spec: EdgeTypeSpec) -> None:
-    """Register an edge type.
-
-    Same idempotency contract as ``register_node_type``: identical
-    re-registration is a no-op, conflicting re-registration raises
-    ``ValueError``.
-    """
-
     existing = EDGE_REGISTRY.get(spec.name)
     if existing is None:
         EDGE_REGISTRY[spec.name] = spec
@@ -253,13 +115,10 @@ def register_node_subtype(
     description: str = "",
     extra_properties: type[BaseModel] | None = None,
 ) -> None:
-    """Append ``subtype`` to the closed-subtype vocabulary of
-    ``parent_type``.
+    """Add ``subtype`` to the closed subtypes of ``parent_type``.
 
-    Raises:
-        ValueError: if ``parent_type`` is not in ``NODE_REGISTRY``.
-        ValueError: if the parent's ``subtypes`` is ``None``
-            (freeform — extension semantics don't apply).
+    ``extra_properties`` adds fields to the ``properties_schema`` of the
+    parent. ``description`` has no effect.
     """
 
     parent = NODE_REGISTRY.get(parent_type)
@@ -281,20 +140,10 @@ def register_node_subtype(
     if extra_properties is not None:
         SUBTYPE_EXTRAS[(parent_type, subtype)] = extra_properties
 
-    # ``description`` is currently stored only via SubtypeSpec when the
-    # caller chooses to keep one; we don't attach a per-subtype
-    # description map in this task — #028 / #030 introduce that as part
-    # of the subtype-aware prompt / validator wiring.
-    _ = description  # accepted for forward-compatible signature
+    _ = description
 
 
 def register_relation_semantic(spec: RelationSemanticSpec) -> None:
-    """Register a semantic for the ``related_to`` umbrella edge (#029).
-
-    Idempotent on identical re-registration; raises ``ValueError`` on
-    conflicting re-registration (same ``name`` but any field differs).
-    """
-
     existing = RELATION_SEMANTICS.get(spec.name)
     if existing is None:
         RELATION_SEMANTICS[spec.name] = spec
@@ -309,11 +158,6 @@ def register_relation_semantic(spec: RelationSemanticSpec) -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Built-in property schemas
-# ---------------------------------------------------------------------------
-
-
 class DocumentProperties(BaseModel):
     """A source document (article, video, etc.) ingested into the system."""
 
@@ -323,8 +167,7 @@ class DocumentProperties(BaseModel):
         default=None,
         description=(
             "Human-readable document title. Prefixed onto every child chunk's "
-            "contextual header (ADR-006 decision 4); None when the source "
-            "exposes no title."
+            "contextual header; None when the source exposes no title."
         ),
     )
     date: str | None = Field(
@@ -478,7 +321,7 @@ class ObjectProperties(BaseModel):
 
 
 class PreferenceCategory(StrEnum):
-    """Closed enum of preference categories (#032).
+    """Closed enum of preference categories.
 
     Drives the supersession-candidate partition: a new preference only
     competes with prior preferences in the same ``(user_id, category)``
@@ -498,16 +341,15 @@ class PreferenceCategory(StrEnum):
 
 
 class PreferenceProperties(BaseModel):
-    """A first-person preference, opinion, or pattern of the user (#032).
+    """A first-person preference, opinion, or pattern of the user.
 
     Typed slots so retrieval and review tooling can filter / partition
     preferences (e.g. "show me my UI preferences", "supersede this
     preference if I express a contradictory UI preference").
 
-    Strict-mode policy (per `plan.md:461-465`): preferences attribute
-    first-person opinions only. Third-party preferences ("Bob prefers
-    vegetarian") are emitted as ``fact`` rows instead — never as
-    ``preference`` rows.
+    Strict-mode policy: preferences attribute first-person opinions
+    only. Third-party preferences ("Bob prefers vegetarian") are
+    emitted as ``fact`` rows instead — never as ``preference`` rows.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -558,7 +400,7 @@ class PreferenceProperties(BaseModel):
 
 
 class SupersededByProperties(BaseModel):
-    """Per-edge properties for the bi-temporal ``superseded_by`` edge (#032).
+    """Per-edge properties for the bi-temporal ``superseded_by`` edge.
 
     Resolver-written, never LLM-emitted. The edge points from the NEW
     (winning) row to the OLD (superseded) row. The OLD row's
@@ -596,9 +438,6 @@ class SupersededByProperties(BaseModel):
     @field_validator("superseded_at", mode="after")
     @classmethod
     def _require_tz_aware(cls, value: datetime) -> datetime:
-        """Reject naive datetimes - mirrors the
-        :class:`MemoryEntry` ``valid_from``/``valid_until`` rule."""
-
         if value.tzinfo is None:
             raise ValueError(
                 "SupersededByProperties.superseded_at must be tz-aware "
@@ -610,7 +449,7 @@ class SupersededByProperties(BaseModel):
 class FactProperties(BaseModel):
     """A free-form proposition that doesn't fit any typed entity relation.
 
-    Facts (#031) are the LLM extraction escape-hatch for propositions
+    Facts are the LLM extraction escape-hatch for propositions
     whose subject or object doesn't resolve to a POLE+O entity worth
     traversing, OR whose relation doesn't match any registered
     ``related_to`` semantic. They are **island nodes** — the envelope
@@ -621,9 +460,10 @@ class FactProperties(BaseModel):
 
     Bi-temporal columns ``valid_from`` / ``valid_until`` live on
     :class:`tree.entities.memory.MemoryEntry` and are
-    populated at extraction time when the LLM emits them. Supersession
-    of contradictory facts lands in #032; until then contradictory
-    facts coexist and both surface in retrieval.
+    populated at extraction time when the LLM emits them. A new fact
+    that contradicts a current fact with the same ``subject`` and
+    ``predicate`` supersedes it: the resolver sets ``valid_until`` on
+    the old fact.
 
     The ``object`` field shadows the builtin :class:`object` type, so
     it's stored on the Python class as ``object_`` with a Pydantic
@@ -656,18 +496,8 @@ class FactProperties(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Phase-3 #029 — Structural edge property models
-# ---------------------------------------------------------------------------
-#
-# Typed property schemas for the structural ``mentions`` / ``same_as``
-# edges. Lenient field-level validation (drop a single bad property
-# without rejecting the whole edge) lands in #030; these models exist
-# now so the validator + LLM-prompt assembly can reference them.
-
-
 class MentionsProperties(BaseModel):
-    """Per-edge properties for the structural ``mentions`` edge (#029).
+    """Per-edge properties for the structural ``mentions`` edge.
 
     Carried by every ``mentions`` edge from a chunk / document to a
     POLE+O entity. Defaults are deliberately permissive — extraction
@@ -699,38 +529,23 @@ class MentionsProperties(BaseModel):
 
 
 class SameAsMatchType(StrEnum):
-    """How the dedup pipeline decided two nodes are the same entity.
-
-    Pinned as a closed enum so downstream consumers (review UI, audit
-    queries) can switch-statement on the value without string churn.
-    """
-
     EMBEDDING = "embedding"
     FUZZY = "fuzzy"
     BOTH = "both"
 
 
 class SameAsStatus(StrEnum):
-    """Review lifecycle for a SAME_AS audit edge.
-
-    ``PENDING`` rows surface in the human-review queue; ``CONFIRMED``
-    rows have been merged; ``REJECTED`` rows are skipped on future
-    dedup passes (see ``tree.memory.graph.dedup``'s reject-pair
-    filter).
-    """
-
     PENDING = "pending"
     CONFIRMED = "confirmed"
     REJECTED = "rejected"
 
 
 class SameAsProperties(BaseModel):
-    """Per-edge properties for the structural ``same_as`` edge (#029).
+    """Per-edge properties for the structural ``same_as`` edge.
 
-    Schema mirrors the dict-shaped payload the dedup pipeline (#010)
-    and the human-review surface (#014) already write today; pinning
-    it as a Pydantic model gives the #030 validator a concrete
-    target.
+    Schema mirrors the dict-shaped payload the dedup pipeline and the
+    human-review surface write; pinning it as a Pydantic model gives
+    property validation a concrete target.
     """
 
     confidence: float = Field(
@@ -758,26 +573,7 @@ class SameAsProperties(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Phase-3 #029 — Per-semantic property models for ``related_to``
-# ---------------------------------------------------------------------------
-#
-# One ``*Properties`` model per ``RelationSemanticSpec`` that carries
-# typed properties. The semantic table at ``plan.md:227-242`` lists
-# each spec's properties verbatim — the models below mirror that
-# table. Semantics with no per-spec properties (``knows``,
-# ``alias_of``, ``headquarters_at``, ``occurred_at``, ``subsidiary_of``,
-# ``partner_with``, ``uses``) carry ``properties_schema=None``.
-
-
 class _EmploymentRoleDates(BaseModel):
-    """Shared shape for ``member_of`` / ``employed_by``.
-
-    Both semantics carry ``role`` + ``start_date`` / ``end_date``;
-    storing them as a base class keeps the model definitions DRY while
-    each consumer-facing class still has its own docstring.
-    """
-
     role: str | None = Field(
         default=None,
         description=(
@@ -900,27 +696,11 @@ class ExperiencedByProperties(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Backward-compat helper type (kept for nl_query.py consumers)
-# ---------------------------------------------------------------------------
-
-
 class EdgeConstraint(BaseModel):
-    """Defines the valid source and target node types for an edge type.
-
-    Retained for backward compatibility with ``nl_query.py`` and tests
-    that compare ``EdgeConstraint(...)`` instances; the registry now
-    holds the canonical truth as ``EdgeTypeSpec.allowed_pairs``.
-    """
-
     source_type: NodeType
     target_type: NodeType
     description: str
 
-
-# ---------------------------------------------------------------------------
-# Built-in registrations (POLE+O Phase 0 — pre-existing types only)
-# ---------------------------------------------------------------------------
 
 register_node_type(
     NodeTypeSpec(
@@ -937,12 +717,6 @@ register_node_type(
         name="chunk",
         properties_schema=ChunkProperties,
         description=ChunkProperties.__doc__ or "",
-        # ADR-006 decision 2: the chunk LEVEL is the existing ``subtype``
-        # column, closed to the two-level hierarchy — a ``parent`` chunk
-        # (4096 tokens, never embedded, the retrieval + LLM-extraction unit)
-        # and a ``child`` chunk (256 tokens, embedded, the search unit). No
-        # new ``level`` field: ``subtype`` is already indexed
-        # (``user_kind_type_subtype``) and already validated.
         subtypes=frozenset({"parent", "child"}),
         llm_extractable=False,
     )
@@ -953,7 +727,6 @@ register_node_type(
         name="person",
         properties_schema=PersonProperties,
         description=PersonProperties.__doc__ or "",
-        # #028: closed POLE+O subtype set.
         subtypes=frozenset({"individual", "alias", "persona"}),
         llm_extractable=True,
     )
@@ -996,7 +769,6 @@ register_node_type(
         name="event",
         properties_schema=EventProperties,
         description=EventProperties.__doc__ or "",
-        # Canonical POLE+O event subtypes only.
         subtypes=frozenset(
             {
                 "incident",
@@ -1017,8 +789,6 @@ register_node_type(
         name="object",
         properties_schema=ObjectProperties,
         description=ObjectProperties.__doc__ or "",
-        # Canonical POLE+O subtypes only; Tree's ``task`` / ``topic`` /
-        # ``project`` extensions are registered downstream.
         subtypes=frozenset(
             {"vehicle", "phone", "email", "document", "device", "software"}
         ),
@@ -1031,18 +801,11 @@ register_node_type(
         name="preference",
         properties_schema=PreferenceProperties,
         description=PreferenceProperties.__doc__ or "",
-        # Typed slots land in #032.
         subtypes=None,
         llm_extractable=True,
     )
 )
 
-# #031: ``fact`` is the LLM-extractable escape-hatch node type for
-# propositions that don't fit any registered relation semantic. Island
-# rule: the envelope validator rejects every edge whose source or
-# target is a ``fact`` row (see ``_FORBIDDEN_EDGE_ENDPOINT_TYPES`` in
-# :mod:`tree.memory.graph.validation`). Subtypes are ``None``
-# (freeform — facts are not categorized).
 register_node_type(
     NodeTypeSpec(
         name="fact",
@@ -1053,15 +816,6 @@ register_node_type(
     )
 )
 
-
-# ---------------------------------------------------------------------------
-# #029 — Relation-semantics catalogue (16 entries)
-# ---------------------------------------------------------------------------
-#
-# 14 canonical POLE+O semantics (``plan.md:227-242``) plus 2 Tree
-# extensions (``has_task``, ``experienced_by``). Registered BEFORE the
-# umbrella ``related_to`` edge so its ``allowed_pairs`` can be
-# computed as the union of every spec's pairs.
 
 register_relation_semantic(
     RelationSemanticSpec(
@@ -1208,7 +962,6 @@ register_relation_semantic(
     )
 )
 
-# --- Tree extensions (per the task spec). Not canonical POLE+O. ---
 
 register_relation_semantic(
     RelationSemanticSpec(
@@ -1230,32 +983,23 @@ register_relation_semantic(
 )
 
 
-# ---------------------------------------------------------------------------
-# Built-in edge registrations
-# ---------------------------------------------------------------------------
-
-
-# Compute the union of every semantic's allowed_pairs for ``related_to``.
-# Deduplicated + sorted so the registry view is stable across runs.
 def _related_to_allowed_pairs() -> list[tuple[str, str]]:
+    """Return every pair that a relation semantic allows.
+
+    The semantics must be registered before the ``related_to`` edge.
+    """
+
     pairs: set[tuple[str, str]] = set()
     for spec in RELATION_SEMANTICS.values():
         pairs.update(spec.allowed_pairs)
     return sorted(pairs)
 
 
-# POLE+O LLM-extractable node types — the targets that ``mentions`` and
-# ``same_as`` accept after #029's broadening. Derived from the registry
-# (rather than hard-coded) so a future #031 ``fact`` registration that
-# adds ``llm_extractable=True`` would NOT silently slip into ``mentions``
-# — the carve-out below is explicit.
 def _pole_o_llm_extractable_for_mentions() -> list[str]:
-    """Targets the ``mentions`` edge accepts (carve-out per ``plan.md:479``).
+    """Return the node types that a ``mentions`` edge can target.
 
-    ``preference`` is excluded because preferences attach only to
-    ``person:self`` via the structural ``has`` edge, not via chunk
-    mentions. ``fact`` (lands in #031) is also excluded — encoding the
-    carve-out now keeps #031's surface area small.
+    A ``preference`` attaches only to ``person:self``, through the ``has``
+    edge. A ``fact`` takes part in no extracted edge.
     """
 
     out: list[str] = []
@@ -1270,11 +1014,9 @@ def _pole_o_llm_extractable_for_mentions() -> list[str]:
 
 
 def _pole_o_llm_extractable_for_same_as() -> list[str]:
-    """Source/target type for ``same_as`` (self-pair only).
+    """Return the node types that a ``same_as`` edge can join.
 
-    Includes ``preference`` (a confirmed merge between two preference
-    rows is a legitimate dedup outcome) but excludes ``fact`` (island
-    rule per #031). All other LLM-extractable POLE+O types qualify.
+    A ``preference`` is included because two preferences can be duplicates.
     """
 
     out: list[str] = []
@@ -1291,9 +1033,6 @@ def _pole_o_llm_extractable_for_same_as() -> list[str]:
 register_edge_type(
     EdgeTypeSpec(
         name="part_of",
-        # ADR-006 decision 3: the hierarchy is TWO levels deep, so ``part_of``
-        # carries both hops — a child chunk into its parent chunk, and a parent
-        # chunk into its document.
         allowed_pairs=[("chunk", "document"), ("chunk", "chunk")],
         properties_schema=None,
         description="Chunk belongs to a parent chunk or a document",
@@ -1311,9 +1050,6 @@ register_edge_type(
     )
 )
 
-# #029: ``mentions`` is broadened from (document, person) to
-# {chunk, document} → every POLE+O LLM-extractable type EXCEPT
-# preference (carve-out per ``plan.md:479``).
 register_edge_type(
     EdgeTypeSpec(
         name="mentions",
@@ -1338,11 +1074,6 @@ register_edge_type(
     )
 )
 
-# #029: ``related_to`` is now the LLM-extractable umbrella edge. Its
-# allowed_pairs are the union of every RELATION_SEMANTICS spec's
-# allowed_pairs. The per-semantic constraint (``semantic_type`` ∈ registry
-# AND (source.type, target.type) ∈ spec.allowed_pairs) is enforced by
-# the ``MemoryEntry`` model validator.
 register_edge_type(
     EdgeTypeSpec(
         name="related_to",
@@ -1356,12 +1087,6 @@ register_edge_type(
     )
 )
 
-# #029: ``has`` survives as a STRUCTURAL edge (pipeline-emitted, not
-# LLM-extractable) for ``person:self`` attachments only. Today's
-# constraint covers (person, preference); the spec also calls for
-# broadening to (person, object) so the deterministic pipeline can
-# write "self has a task" without re-shaping it as a ``related_to``
-# row. The LLM never emits this edge.
 register_edge_type(
     EdgeTypeSpec(
         name="has",
@@ -1379,8 +1104,6 @@ register_edge_type(
     )
 )
 
-# #029: ``same_as`` broadened from the legacy four-type set to every
-# POLE+O LLM-extractable type (excluding ``fact``), source==target.
 register_edge_type(
     EdgeTypeSpec(
         name="same_as",
@@ -1391,16 +1114,6 @@ register_edge_type(
     )
 )
 
-# #032: ``superseded_by`` is the bi-temporal supersession edge. The NEW
-# (winning) row points at the OLD (superseded) row; the OLD row's
-# ``valid_until`` is set to the same instant the NEW row's
-# ``valid_from`` carries. The edge is resolver-written -
-# ``llm_extractable=False`` - and intentionally same-type only:
-# ``(preference, preference)`` for the canonical user-preference
-# supersession path and ``(fact, fact)`` for contradictory propositions
-# (per ``plan.md:557``). Cross-type chains (e.g. preference -> fact)
-# are intentionally rejected at the envelope: contradictions only
-# make sense within a single row type.
 register_edge_type(
     EdgeTypeSpec(
         name="superseded_by",
@@ -1416,28 +1129,8 @@ register_edge_type(
 )
 
 
-# ---------------------------------------------------------------------------
-# Backward-compat views derived from the registry
-# ---------------------------------------------------------------------------
-#
-# Existing call sites in ``tree.memory.graph.extraction``,
-# ``tree.memory.pipeline``, and ``tree.memory.graph.nl_query``
-# read these constants directly. They MUST keep working unchanged after
-# this refactor — task #027 is behavior-neutral. Downstream tasks
-# (#028–#032) will migrate consumers to read the registry directly.
-
-
 def _per_type_constraints(name: str) -> list[EdgeConstraint]:
-    """Reconstruct the legacy ``EdgeConstraint`` list for a given edge.
-
-    Looks up the spec in ``EDGE_REGISTRY`` and produces one
-    ``EdgeConstraint`` per allowed pair. The description is shared
-    across all pairs (the spec carries a single description); this
-    matches the original ``EDGE_CONSTRAINTS`` shape for every built-in
-    edge. The SAME_AS pair-specific descriptions kept for legacy
-    callers; pair endpoints that aren't part of the active enum
-    (``NodeType``) are skipped so the back-compat view never raises.
-    """
+    """Skip a pair whose node type has no :class:`NodeType` member."""
 
     spec = EDGE_REGISTRY[name]
 
@@ -1447,10 +1140,6 @@ def _per_type_constraints(name: str) -> list[EdgeConstraint]:
             src_enum = NodeType(src)
             tgt_enum = NodeType(tgt)
         except ValueError:
-            # A registered pair references a node type not in the
-            # backward-compat enum (e.g. a future ``fact`` type). Skip
-            # — back-compat callers iterate the enum, so they only need
-            # entries the enum can express.
             continue
         constraints.append(
             EdgeConstraint(
@@ -1476,14 +1165,6 @@ LLM_EXTRACTABLE_NODE_TYPES: set[NodeType] = {
 
 
 def _edge_type_safe(name: str) -> EdgeType | None:
-    """Best-effort lookup against the back-compat enum.
-
-    Returns ``None`` when the registered edge isn't in ``EdgeType`` —
-    which happens transiently if a downstream consumer registers a
-    new edge before the next ``EdgeType`` shim refresh. Today every
-    built-in registration has a matching enum member.
-    """
-
     try:
         return EdgeType(name)
     except ValueError:
@@ -1496,7 +1177,6 @@ LLM_EXTRACTABLE_EDGE_TYPES: set[EdgeType] = {
     if spec.llm_extractable and (et := _edge_type_safe(name)) is not None
 }
 
-# Edges created deterministically by pipeline code (not LLM-extracted).
 STRUCTURAL_EDGE_TYPES: set[EdgeType] = {
     et
     for name, spec in EDGE_REGISTRY.items()
@@ -1505,24 +1185,15 @@ STRUCTURAL_EDGE_TYPES: set[EdgeType] = {
 
 
 def get_ontology_schema() -> dict[str, Any]:
-    """Build the ontology schema for LLM extraction prompts.
+    """Build the ontology section of the extraction prompt.
 
-    Returns a dict describing extractable node types (with their
-    property schemas + closed subtype vocabularies) and edge types
-    (with their source/target constraints). Iteration is deterministic
-    (alphabetical by name) so the generated prompt is byte-stable across
-    Python runs.
-
-    Phase-3 #028: each LLM-extractable node type now also surfaces its
-    ``subtypes`` list when the registry pins a closed vocabulary; the
-    LLM is expected to emit a ``subtype`` field alongside ``type`` and
-    ``name``. Types with ``subtypes=None`` (freeform — e.g. legacy
-    ``preference``) omit the ``subtypes`` key, signalling the LLM that
-    subtype is optional and freeform.
+    The docstrings of the node property classes are part of the prompt. The
+    names are sorted so that the prompt is byte-stable. A node type without
+    ``subtypes`` accepts any subtype. ``extractor`` is left out of
+    ``common_fields`` because the pipeline sets it.
     """
 
     node_types: dict[str, Any] = {}
-    # Sort alphabetically by name for deterministic prompt output.
     extractable_node_names = sorted(
         name for name, spec in NODE_REGISTRY.items() if spec.llm_extractable
     )
@@ -1535,8 +1206,6 @@ def get_ontology_schema() -> dict[str, Any]:
             "required": schema.get("required", []),
         }
         if spec.subtypes is not None:
-            # Sorted for deterministic prompt; an empty set still surfaces
-            # so the LLM knows the type accepts no subtypes today.
             node_info["subtypes"] = sorted(spec.subtypes)
         node_types[name] = node_info
 
@@ -1550,9 +1219,6 @@ def get_ontology_schema() -> dict[str, Any]:
             "description": spec.description,
             "allowed_pairs": [list(pair) for pair in sorted(spec.allowed_pairs)],
         }
-        # #029: the ``related_to`` umbrella edge surfaces its per-
-        # semantic catalogue so the LLM emits
-        # ``{"type": "related_to", "semantic_type": "...", ...}``.
         if name == "related_to":
             semantic_types: dict[str, Any] = {}
             for semantic_name in sorted(RELATION_SEMANTICS):
@@ -1569,11 +1235,6 @@ def get_ontology_schema() -> dict[str, Any]:
             edge_info["semantic_types"] = semantic_types
         edge_types[name] = edge_info
 
-    # #030: surface the row-level common columns to the LLM so it
-    # knows it can emit ``description`` / ``valid_from`` / ``valid_until``
-    # alongside the type-specific ``properties`` payload. The
-    # ``extractor`` column is **server-stamped** by the extraction
-    # pipeline, so the LLM is told not to emit it.
     common_fields = {
         "description": {
             "type": "string",
@@ -1607,17 +1268,4 @@ def get_ontology_schema() -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Tree downstream subtype extensions (self-application of the extension API)
-# ---------------------------------------------------------------------------
-#
-# Imported here at the BOTTOM of the canonical ontology module so the
-# canonical POLE+O parents (``object`` / ``event``) are already in
-# :data:`NODE_REGISTRY` when ``register_node_subtype`` is called. The
-# extensions module is intentionally side-effecting — see its docstring.
-#
-# We intentionally do **not** re-export anything from it; consumers that
-# need the Tree-specific Pydantic shells (``ProjectExtras`` /
-# ``ExternalRef``) import them from
-# :mod:`tree.entities.ontology_tree_extensions` directly.
 from tree.entities import ontology_tree_extensions as _tree_extensions  # noqa: E402, F401

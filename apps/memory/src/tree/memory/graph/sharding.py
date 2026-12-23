@@ -1,44 +1,4 @@
-"""Pure document-shard fan-out helpers for the memory extraction coordinator
-(#067, ADR-002 §3 as amended #066).
-
-The coordinator flow ``memory-extract-etl-coordinator`` consumes these helpers to
-resolve → partition → dispatch ``memory-extract-etl-worker`` runs (see
-:func:`tree.memory.pipeline.memory_extract_etl_coordinator`). This module
-holds the reusable PURE helpers — there is NO Prefect ``@flow`` and NO deployment
-here.
-
-The pure partitioning math (``_partition_into_shards``) lives in the neutral
-:mod:`tree.sharding` module (ADR-002 §3 Amendment #066) and is re-exported here
-so memory call sites and tests keep their existing import paths; the
-MEMORY-specific helpers (``_resolve_pending_document_ids``,
-``_fan_out_extraction``, ``FanOutStats``) remain in this module.
-
-The fan-out axis is document-shards of ONE user. Topology (coordinator path):
-
-1. **Resolve pending docs.** If ``document_ids`` is ``None``, compute the user's
-   not-yet-ingested documents: a :class:`~tree.entities.documents.Document` is
-   ingested iff its ``_id`` appears in some ``memory`` object's
-   ``sources`` array (there is no status flag on ``Document``). An explicit list
-   is used verbatim. Empty result ⇒ no-op returning a zero report.
-2. **Partition.** Split into ``min(extraction.num_shards, N)`` contiguous,
-   disjoint, balanced shards; ``N < num_shards`` collapses to ``N`` shards.
-3. **Fan out extraction.** One ``memory-extract-etl-worker`` run per shard via
-   ``run_deployment`` under ``asyncio.gather(return_exceptions=True)`` so one
-   shard's failure is isolated and recorded, never aborting the others. The
-   coordinator dispatches a DISTINCT worker deployment — there is NO recursion and
-   each child carries only ``{user_id, document_ids}`` (the worker has no
-   ``num_shards`` param).
-
-The topology STOPS at the gather: there is NO indexing here. Indexing is its own
-**Offline phase** (``run_indexing``), run once per target user by
-:func:`tree.offline.offline_pipeline` after every user's extraction — ADR-007
-Decision 5, which superseded ADR-002 §3's rule of indexing ONCE right after the
-shards. The Coordinator does one thing.
-
-Per ``CLAUDE.md`` the Prefect ``@flow`` wiring is covered by integration tests;
-the pure decision logic here is unit-tested directly with ``run_deployment``
-mocked.
-"""
+"""Document-shard fan-out helpers for the memory extraction coordinator."""
 
 from __future__ import annotations
 
@@ -53,8 +13,6 @@ from prefect import get_run_logger
 from tree.entities.memory import MEMORY_COLLECTION
 from tree.entities.documents import Document
 
-# Re-exported from the neutral ``tree.sharding`` module (ADR-002 §3 Amendment
-# #066) so memory call sites and tests keep their import paths.
 from tree.sharding import (
     _partition_into_shards,
     _shard_failure_reason,
@@ -69,37 +27,27 @@ __all__ = [
     "_resolve_pending_document_ids",
 ]
 
-# The coordinator dispatches the WORKER deployment (#067) — NOT itself. There is
-# no recursion; the worker has no ``num_shards`` param.
 _WORKER_DEPLOYMENT = "memory-extract-etl-worker/memory-extract-etl-worker"
 
 
 def _get_run_logger() -> logging.Logger:
-    """Prefect run logger inside a flow/task; the module logger otherwise.
+    """Return the Prefect run logger, or the module logger outside a flow run.
 
-    Lets the pure helpers log through ``caplog`` when invoked outside a flow
-    run (unit tests call them directly).
+    Unit tests call the helpers outside a flow run and read the logs from
+    ``caplog``.
     """
 
     try:
         return get_run_logger()  # type: ignore[return-value]
-    except Exception:  # noqa: BLE001 — Prefect raises a typed context error
+    except Exception:  # noqa: BLE001
         return logger
-
-
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
 
 
 @dataclass
 class FanOutStats:
-    """Per-run accounting for the document-shard fan-out (coordinator path).
+    """Shard counts of one fan-out.
 
-    ``shards_total`` is how many shards the pending docs were partitioned into;
-    ``succeeded`` / ``failed`` partition them by extraction outcome. ``failures``
-    maps the failing shard index (string) to the exception message so one
-    shard's blow-up is logged and isolated, never aborting the others.
+    ``failures`` maps the index of a failed shard to its failure message.
     """
 
     shards_total: int = 0
@@ -116,36 +64,23 @@ class FanOutStats:
         }
 
 
-# ---------------------------------------------------------------------------
-# Pending-doc resolution
-# ---------------------------------------------------------------------------
-
-
 async def _resolve_pending_document_ids(
     *,
     database: Any,
     user_id: PydanticObjectId,
 ) -> list[str]:
-    """Return the user's NOT-yet-ingested document ids, deterministic order.
+    """Return the ids of the user's documents that are not ingested yet.
 
-    A :class:`Document` is *ingested* iff its ``_id`` appears in some
-    ``memory`` object's ``sources`` array — there is no status flag on
-    ``Document`` itself. So the pending set is every user-scoped ``Document``
-    whose ``_id`` is absent from the union of all ``sources`` arrays in the
-    user's ``memory`` rows.
-
-    Only documents with non-null ``content`` are eligible (mirrors
-    ``memory_extract_etl_worker``'s own ``content != None`` fetch — a contentless row
-    has nothing to extract). Returned ids are sorted by their string form so
-    the shard order is deterministic across runs.
+    ``Document`` has no status flag. A document is ingested when a memory
+    row lists its id in ``sources``. Documents without ``content`` are
+    skipped. The ids are sorted so that the shard order is the same on
+    every run.
     """
 
-    # All document ids referenced by any of this user's KG objects.
     kg = database[MEMORY_COLLECTION]
     ingested: set[PydanticObjectId] = set()
     cursor = kg.find({"user_id": user_id, "sources": {"$ne": []}}, {"sources": 1})
     async for row in cursor:
-        # Every ``sources`` element is a Document ObjectId, so ``doc.id`` matches.
         for src in row.get("sources", []) or []:
             ingested.add(src)
 
@@ -159,11 +94,6 @@ async def _resolve_pending_document_ids(
     return pending
 
 
-# ---------------------------------------------------------------------------
-# Fan-out core (run_deployment injected so it is unit-testable)
-# ---------------------------------------------------------------------------
-
-
 async def _fan_out_extraction(
     *,
     user_id: PydanticObjectId,
@@ -171,30 +101,12 @@ async def _fan_out_extraction(
     run_deployment: Any,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> FanOutStats:
-    """Fan one worker dispatch out per shard and isolate per-shard failures.
+    """Dispatch one worker run per shard and isolate the failure of each shard.
 
-    Pure coordination core (no DB, no partitioning) so the gather /
-    failure-isolation contract is unit-testable directly. ``run_deployment`` is
-    injected (the Prefect entrypoint in the flow; a fake in tests).
-
-    * One ``memory-extract-etl-worker`` run per shard under
-      ``asyncio.gather(return_exceptions=True)``, each carrying only
-      ``{user_id, document_ids}`` — the coordinator dispatches a DISTINCT worker
-      deployment, so there is NO recursion and NO ``num_shards`` child key (the
-      worker has no such param). A single shard's exception is caught, logged,
-      recorded in ``stats.failures``, and the gather still completes for the others
-      (ADR-002 §3). A shard counts as succeeded ONLY when its flow run comes back
-      COMPLETED (``_shard_failure_reason``, #095) — ``run_deployment`` RETURNS a
-      Failed / Crashed / Cancelled run instead of raising, and counting that as a
-      success made the summary read green while extraction output was missing.
-    * NOTHING follows the gather: indexing is an **Offline phase** of
-      ``offline_pipeline`` (ADR-007 Decision 5), not the Coordinator's job.
-
-    ``opik_trace_headers`` (the coordinator's distributed-trace headers) is
-    forwarded to every worker, so the coordinated run renders as ONE Opik trace
-    across the process hops that ``run_deployment`` introduces. Workers get it as
-    a flow PARAMETER and only when set — ``None`` is omitted from the parameter
-    dict so flow-run parameter validation is untouched.
+    A shard succeeds only when its flow run comes back completed, because
+    ``run_deployment`` returns a failed, crashed or cancelled run instead of
+    raising. Every worker gets ``opik_trace_headers`` so that the whole run
+    shows as one Opik trace.
     """
 
     log = _get_run_logger()

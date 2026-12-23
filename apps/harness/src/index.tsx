@@ -1,16 +1,4 @@
 #!/usr/bin/env bun
-// Tree — harness entry (Milestone 5 of docs/harness-plan.md).
-// Modes:
-//   tree --print "<prompt>"           CLI streaming, fresh session
-//   tree "<prompt>"                   same as --print
-//   tree                              Ink REPL, fresh session
-//   tree --resume                     list recent sessions and exit
-//   tree --resume <id> [prompt…]      load <id>; replay into --print or Ink
-//   tree --continue [prompt…]         load most recent for this cwd; ditto
-//
-// On startup the harness reads the root .mcp.json and spawns each server as a
-// stdio subprocess. Discovered MCP tools register alongside the built-in ones
-// under mcp__<server>__<tool> names.
 
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -116,7 +104,6 @@ async function bootMcpServers(cwd: string, skip: boolean): Promise<Map<string, M
   const entries = Object.entries(config.mcpServers ?? {}).filter(([, cfg]) => isStdioServer(cfg));
   if (entries.length === 0) return servers;
 
-  // Each server independent — one failure doesn't block the rest.
   await Promise.all(
     entries.map(async ([name, cfg]) => {
       try {
@@ -142,7 +129,6 @@ async function runPrintMode(
   session: SessionStore,
   hooks: HookConfig,
 ): Promise<void> {
-  // UserPromptSubmit — runs before we add the user message to the conversation.
   let effectivePrompt = prompt;
   const pre = await runMatchingHooks("UserPromptSubmit", hooks, { prompt });
   for (const fire of pre.fires) {
@@ -209,8 +195,6 @@ async function runPrintMode(
     }
   };
 
-  // Sub-agent spawner for CLI mode — events flow into the print stream so the
-  // user can see tool banners from inside any sub-agent.
   const spawnSubagent = makeSpawnSubagent({
     client,
     baseSystemPrompt: SYSTEM_PROMPT,

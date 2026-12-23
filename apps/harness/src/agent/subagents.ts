@@ -1,8 +1,3 @@
-// Sub-agent registry + spawner factory. A sub-agent is a recursive call into the
-// same `loop()` with a narrowed tool set and fresh conversation context. The
-// single teaching point: reusing the loop is the whole point — no separate
-// runtime, no separate prompt machinery.
-
 import type { GoogleGenAI } from "@google/genai";
 import type { Message } from "../messages";
 import { subagentSessionPath } from "../session/paths";
@@ -95,20 +90,19 @@ export interface SpawnDeps {
   parentSessionId: string;
   cwd: string;
   permission?: PermissionCheck;
-  // Hook callbacks inherited by every sub-agent so Pre/PostToolUse fires inside
-  // nested loops too. Parent app wires these to the shell-exec hook runner once.
   onBeforeTool?: BeforeToolHook;
   onAfterTool?: AfterToolHook;
   onProgress?: (ev: SubagentProgressEvent) => void;
 }
 
 function newId(): string {
-  // Short id — enough uniqueness for a single session, readable in tool banners.
   return `sub_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-// Build a spawner closure. The same closure is re-bound at each depth level so
-// sub-agents receive their own fresh (but still bounded) recursion gate.
+/**
+ * Build the function that runs a sub-agent. A sub-agent is a recursive call to `loop()` with its
+ * own tool set and an empty conversation.
+ */
 export function makeSpawnSubagent(deps: SpawnDeps): SpawnSubagent {
   const spawn: SpawnSubagent = async (req: SpawnSubagentRequest) => {
     const subagentId = newId();
@@ -142,8 +136,6 @@ export function makeSpawnSubagent(deps: SpawnDeps): SpawnSubagent {
       return result;
     }
 
-    // Filter tools for this type + strip `task` unless the type can spawn AND
-    // we still have depth budget.
     const tools = deps.allTools.filter((t) => {
       if (t.name === "task") return config.canSpawn && depth < MAX_DEPTH;
       return config.toolFilter(t);

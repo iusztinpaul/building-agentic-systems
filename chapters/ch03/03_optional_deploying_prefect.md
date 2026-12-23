@@ -1,21 +1,19 @@
 # Deploying Prefect
 
-> **Optional:** You can go through the whole book only by running locally, so deploying the full system to the cloud is optional. To skip it, continue with [Chapter 4](../ch04/README.md).
+> **Optional:** The whole book also runs locally. To skip the cloud deployment, continue with [Chapter 4](../ch04/README.md).
 
-The guide for deploying the pipelines to Prefect Cloud, from Chapter 3, section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_optional_deploying_mongodb.md) is up and `make env-status` prints `prod`.
+This guide follows section `3.3 Deploying the pipelines to Prefect Cloud` of the book. It assumes the MongoDB Atlas cluster from [Deploying MongoDB](02_optional_deploying_mongodb.md) is up and `make env-status` prints `prod`.
 
 ## Serving the Prefect deployments
 
-[`orchestrator.py`](../../apps/memory/src/tree/orchestrator.py) registers these deployments:
+The deploy commands take a `GROUPS` argument, which selects the deployments by pipeline:
 
-| Deployment | Role | Group |
-| :-- | :-- | :-- |
-| `data-etl-worker` | Ingests one shard of sources | `data` |
-| `memory-extract-etl-worker` | Turns one shard of documents into memory | `memory` |
-| `online-pipeline` | Takes one source through data and memory | both |
-| `offline-pipeline` | Takes a batch of sources through data and memory. Scheduled at 3 AM UTC, but paused | both |
+| Group | Deployments |
+| :-- | :-- |
+| `data` | `data-etl-worker`, `online-pipeline`, `offline-pipeline` |
+| `memory` | `memory-extract-etl-worker`, `online-pipeline`, `offline-pipeline` |
 
-Locally, the `prefect-worker` container from `make local-start` serves them all. While the local stack is running, you can see them at http://127.0.0.1:4200/dashboard:
+Locally, the `prefect-worker` container serves them all. While the local stack is running, you can see them at http://127.0.0.1:4200/dashboard:
 
 ![Figure 3.5 The deployments in Prefect's dashboard. Note the offline-pipeline scheduled every day at 03:00 AM UTC](assets/3_3_1_prefect_deployments.png)
 
@@ -52,7 +50,7 @@ If it prints the book's repository instead, run `gh repo fork --remote`, which m
 
 ### 3. Fill in `.env.prod`
 
-The setup script copies these values to Prefect Cloud, so all of them must be the production ones:
+The setup script copies these values to Prefect Cloud, so use the production ones:
 
 | Variable | Value |
 | --- | --- |
@@ -66,7 +64,7 @@ The setup script copies these values to Prefect Cloud, so all of them must be th
 
 ### 4. Deploy the data pipelines
 
-Create your user in the production database, as it's separate from the local one. **Replace `your-email@example.com`** with the email you will sign in with on FastMCP Gateway in Chapter 5, as the deployed MCP server finds you by it:
+Create your user in the production database, which is separate from the local one. **Replace `your-email@example.com`** with the email you will use for FastMCP Gateway in Chapter 5, as the deployed MCP server finds you by it:
 
 ```bash
 make memory-signup USER_IDENTIFIER=your-email@example.com
@@ -99,7 +97,7 @@ Deployed offline-pipeline to tree-managed
 Deployed 3 pipeline(s) to tree-managed.
 ```
 
-An `Env <VAR> is empty` warning means that the pipelines run without that variable. Set it and run the command again, as it's safe to repeat.
+An `Env <VAR> is empty` warning means that the pipelines run without that variable. If they need it, set it and run the command again.
 
 Check the deployments:
 
@@ -117,7 +115,7 @@ limit: embedding-requests limit=2000 decay=33.333333333333336/s active=True
   offline-pipeline/offline-pipeline: work_pool=tree-managed ref=branch:main
 ```
 
-You should see the same deployments in Prefect Cloud:
+Prefect Cloud shows the same deployments:
 
 ![The `data-etl-worker`, `offline-pipeline`, and `online-pipeline` deployments in Prefect Cloud after `setup-up GROUPS=data`](assets/3_3_1_prefect_cloud.png)
 
@@ -142,13 +140,13 @@ make memory-deploy-prefect GROUPS=data GIT_REF=<branch-or-commit>
 
 **Never run `make memory-serve-workflows` on `make env-prod`.** It overwrites the cloud deployments, which then show up as `work_pool=<none — clobbered, re-run up>` in the status. Run `make memory-deploy-prefect-setup-up` to restore them.
 
-**Treat a failed CD run as a production incident.** When our Prefect Cloud API key expired, every CD run failed with `401` for hours, the deployments silently stayed pinned to the old commit, and the new `offline-pipeline` deployment was never registered. Service accounts, Prefect's non-expiring keys for CI, start at the Team plan, so on Hobby or Starter, give the API key a long expiration and set a reminder before it lapses.
+**An expired API key stops continuous deployment.** Every CD run then fails with `401`, and the deployments stay pinned to the old commit. Service accounts, Prefect's non-expiring keys for CI, start at the Team plan. On Hobby or Starter, give the API key a long expiration and set a reminder before it expires.
 
 </details>
 
 ## Running the backfill in the cloud
 
-On `make env-prod`, the commands you used locally run on Prefect Cloud. The backfill takes about 6 minutes:
+On `make env-prod`, the commands you used locally run on Prefect Cloud. Run the backfill, which takes about 6 minutes:
 
 ```bash
 make memory-run-data-pipeline SOURCE_FILE="sources/backfill.yaml"
@@ -180,7 +178,7 @@ Databases: tree, admin, local
 
 ## Continuous deployment
 
-On every push to `main`, after CI passes, [cd.yml](../../.github/workflows/cd.yml) updates the deployments and pins them to that commit. To turn it on, enable the workflows from your fork's **Actions** tab, as GitHub disables them on new forks. Then, point `gh` to your fork:
+[cd.yml](../../.github/workflows/cd.yml) deploys each push to `main` after CI passes. To turn it on, enable the workflows from your fork's **Actions** tab, as GitHub disables them on new forks. Then, point `gh` to your fork:
 
 ```bash
 gh repo set-default <your-username>/building-agentic-systems
@@ -196,11 +194,11 @@ gh secret set PREFECT_API_URL
 gh secret set PREFECT_API_KEY
 ```
 
-Without both secrets, CD passes but skips the deployment, with the notice `Skipped: no PREFECT_API_URL / PREFECT_API_KEY repository secrets.`, so a fork that deploys nothing stays green. Setting only one of them makes CD fail.
+With neither secret set, CD passes but skips the deployment, with the notice `Skipped: no PREFECT_API_URL / PREFECT_API_KEY repository secrets.`. With only one of them, it fails.
 
 Expected outcome: after the next push to `main`, the **CD** workflow passes, and `make memory-deploy-prefect-setup-status` prints `ref=commit:<sha>` instead of `ref=branch:main`.
 
-To run the same update by hand, use the command below on `make env-prod`. It deploys the code from `main`:
+To deploy the code from `main` by hand, run this on `make env-prod`:
 
 ```bash
 make memory-deploy-prefect
@@ -210,13 +208,13 @@ Expected output, at the end: `Applied 4 Prefect deployment(s) on tree-managed @ 
 
 ## Teardown
 
-Delete the data deployments from Prefect Cloud. Without `GROUPS`, it deletes every deployment and the work pool. Your data stays in Atlas. It asks you to confirm, then prints `Tore down the data deployments.`:
+Delete the data deployments from Prefect Cloud. Your data stays in Atlas. Without `GROUPS`, the command deletes every deployment and the work pool. It asks you to confirm, then prints `Tore down the data deployments.`:
 
 ```bash
 make memory-deploy-prefect-setup-down GROUPS=data
 ```
 
-The credentials also stay in Prefect Cloud. Delete the `tree-*` blocks and variables from its dashboard.
+The credentials stay in Prefect Cloud. To remove them, delete the `tree-*` blocks and variables from its dashboard.
 
 ## Next steps
 

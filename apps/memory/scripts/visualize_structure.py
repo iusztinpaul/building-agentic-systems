@@ -1,48 +1,3 @@
-"""
-Render the **Memory structure** of one user as an interactive HTML file.
-
-Reads ``memory.mode`` ONCE at start (ADR-006 decision 5) and draws what that
-mode stores, through the ONE **Graph renderer** (ADR-005):
-
-* ``rag`` — the ``document`` → **Parent chunk** → **Child chunk** tree. rag
-  stores no edge rows, so the ``part_of`` edges are synthesised from each chunk
-  row's ``parent_id`` at read time and never written
-  (:mod:`tree.memory.rag.structure`). With no query: the most-recent documents
-  and every chunk they own, in ``.tree/graphs/structure-<stamp>.html``. With a
-  query: the parents **Parent-document retrieval** returns, their documents and
-  ALL their children.
-* ``graphrag`` — the knowledge graph: the **Full graph** with no query
-  (``graph-<stamp>.html``), the expanded subgraph around the search seeds with
-  one.
-
-Either mode, no query: the ``query.cli_max_docs`` (1000) most-recent documents
-are embedded and the ``Documents`` slider shows 100 (``--max-docs`` overrides).
-The MCP tools keep ``query.full_graph_max_docs`` (250): their resource read
-fails through Horizon on a larger view. A query view ranks
-its documents by relevance and shows them all. An empty memory, a query that
-finds nothing and both search legs down each print ONE line and exit 1 without
-writing a file. Text instead of a picture: ``make memory-search``.
-
-Every read is scoped to a single ``user_id`` (#020). It defaults to the
-current-session user; override with ``USER_ID=<ObjectId>`` or
-``USER_IDENTIFIER=<handle>`` (the Makefile wires these for you). See
-:func:`tree.entities.sessions.resolve_user_id` for the resolution precedence.
-
-Usage:
-    # The current user's memory structure: 1000 most-recent documents embedded,
-    # 100 shown by the Documents slider
-    make memory-visualize-structure
-
-    # Embed only the 50 most-recent documents
-    make memory-visualize-structure MAX_DOCS=50
-
-    # Narrow to a query's results (relevance-ranked)
-    make memory-visualize-structure QUERY="What does Paul work on?"
-
-    # Direct invocation, pinned output file, no browser
-    uv run python scripts/visualize_structure.py --query "MLOps" -o /tmp/mlops.html --no-open
-"""
-
 import asyncio
 import logging
 
@@ -70,9 +25,6 @@ from tree.models.get_model import get_embedding_model
 init_logger()
 logger = logging.getLogger(__name__)
 
-# BOTH legs down (``SearchUnavailableError``) is an operator-facing outcome, not
-# a bug: ONE line and exit 1 instead of a traceback (the same line
-# ``search_memory.py`` prints).
 SEARCH_UNAVAILABLE_LINE = "Search unavailable: {message} — retryable"
 
 
@@ -85,7 +37,7 @@ async def _read_structure(
     max_hops: int,
     max_docs: int,
 ) -> MemoryStructure:
-    """Read the rows the mode draws; an empty structure means nothing to draw."""
+    """Return the rows to draw. An empty structure means nothing to draw."""
 
     client = await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(),
@@ -94,8 +46,6 @@ async def _read_structure(
     database = settings.mongo.mongo_initdb_database
     resolved = await resolve_user_id(user_id, user_identifier)
 
-    # No pre-warm here, on purpose (ADR-009 §11): a script issues ONE query, so
-    # the Warm gate's warm-at-use pays the cold start exactly once.
     if mode == "rag":
         if not query:
             return await fetch_rag_structure(
@@ -225,7 +175,12 @@ def main(
     output: str | None,
     no_open: bool,
 ) -> None:
-    """Render the resolved user's memory structure, in the configured memory mode."""
+    """Render one user's memory structure as an interactive HTML file.
+
+    In rag mode it draws documents with their parent and child chunks. In graphrag
+    mode it draws the knowledge graph. When there is nothing to draw, the command
+    writes no file and exits 1.
+    """
 
     asyncio.run(
         _run(

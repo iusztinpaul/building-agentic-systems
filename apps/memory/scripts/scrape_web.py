@@ -1,20 +1,3 @@
-"""
-On-demand scrape of one or more URLs via Bright Data Web Unlocker.
-
-Sanity-check companion to the ``scrape_web`` MCP tool. Reuses the tool's
-private ``_scrape_one`` helper directly so the CLI and the MCP path share a
-single source of truth for the per-URL contract (error taxonomy, truncation,
-result envelope shape).
-
-Read-only: does NOT write to MongoDB and does NOT trigger memory extraction.
-Use ``ingest_url`` (or its CLI equivalents) afterwards to persist a URL.
-
-Usage:
-    uv run python scripts/scrape_web.py --urls "https://example.com"
-    uv run python scripts/scrape_web.py --urls "https://a,https://b" --max-chars 500
-    uv run python scripts/scrape_web.py --urls "https://example.com" --data-format html
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -44,10 +27,7 @@ async def _run(
     max_chars: int | None,
     timeout_seconds: float,
 ) -> int:
-    """Scrape each URL concurrently and print the JSON envelope.
-
-    Returns the desired CLI exit code.
-    """
+    """Return the exit code of the command."""
 
     if not urls:
         logger.error("Invalid input: --urls is empty")
@@ -130,7 +110,10 @@ def main(
     max_chars: int,
     timeout: float,
 ) -> None:
-    """Scrape one or more URLs via Bright Data Web Unlocker. No ingestion."""
+    """Scrape one or more URLs with Bright Data Web Unlocker and print the result.
+
+    Nothing is stored in memory.
+    """
 
     parsed_urls = _parse_urls(urls)
     parsed_max_chars: int | None = max_chars if max_chars > 0 else None

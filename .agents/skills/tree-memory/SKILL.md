@@ -7,79 +7,52 @@ disable-model-invocation: true
 
 # Tree Memory
 
-A facade over Tree's MCP server, `tree-memory`. Each tool's description says what it takes and returns; this skill says which tools to **chain**, in what order, and why.
+Each tool of the `tree-memory` MCP server describes what it takes and returns. This skill says which tools to chain, in what order, and why.
 
 The query or instruction to run is: $ARGUMENTS
 
 If no arguments are provided, ask the user what they want to know or do with Tree's memory.
 
-**Provenance** is the thread through every chain: each claim you make carries an inline `[n]` citation to where it came from — a memory document or a web URL (see [Answer format](#answer-format)).
-
----
-
 ## Steps
 
-1. **Find the mode.** The server registers its tools once at boot from `memory.mode` (default `rag`), so the tool list IS the mode: `query_memory` absent → `rag`, read [`rag.md`](rag.md); present → `graphrag`, read [`graphrag.md`](graphrag.md). Done when you have named the mode and read its file.
-2. **Pick the chain.** Reading or seeing memory → the read chains below plus the mode file. Adding to memory → read [`write.md`](write.md). Done when you can name the chain you will run.
-3. **Run it to a checkable end.** A read is done when every claim carries an `[n]` that resolves in the References list, or you gave the no-hits answer of read chain 5. A write is done when every source has its **receipt** reported.
-
-| Tool | `rag` | `graphrag` | Purpose |
-|---|---|---|---|
-| `search_memory` | ✅ | ✅ | First reader for any question. |
-| `visualize_memory_structure` | ✅ | ✅ | Picture of an answer, or of the whole memory. |
-| `visualize_memory_embeddings` | ✅ | ✅ | Topic map; with `query`, only the matched chunks (no clusters). |
-| `ingest_url` / `ingest_file` / `ingest_conversation` | ✅ | ✅ | Writes. |
-| `search_web` / `scrape_web` | ✅ | ✅ | Find and read web pages. |
-| `query_memory` | — | ✅ | Exact counts and filters. |
-| `deep_search_memory` | — | ✅ | Wide sweep → index → selective reads. |
-| `review_list_pending` / `review_confirm` / `review_reject` | — | ✅ | Dedup review loop. |
-
-A tool marked `—` is absent in that mode; the mode file names the chain to use instead.
-
----
+1. **Find the mode.** The tool list tells you. Without `query_memory`, the mode is `rag`, so read [`rag.md`](rag.md). With it, the mode is `graphrag`, so read [`graphrag.md`](graphrag.md).
+2. **Pick the chain.** To read or see memory, use the read chains below plus the mode file. To add to memory, read [`write.md`](write.md).
+3. **Run it to a checkable end.** A read is done when every claim carries an `[n]` that resolves in the References list, or you gave the no-hits answer of read chain 5. A write is done when you reported the receipt of every source.
 
 ## Read chains
 
-1. **Memory first: answering a question ALWAYS starts with `search_memory`, never `search_web`.** Why: the user asked their memory; a web answer given first reads as something they stored. An explicit "pull this page into memory" is a write, not a question — [`write.md`](write.md) chain 3.
+1. **Answer every question from `search_memory` first, never from `search_web`.** The user asked their memory, and a web answer reads as something they stored. "Pull this page into memory" is a write, not a question, so use [`write.md`](write.md) chain 3.
    - Good: "what did I decide about Modal?" → `search_memory("Modal decision")`.
    - Bad: the same question → `search_web("Modal")`.
-2. **Multi-topic question → decompose it into single-topic queries, one `search_memory` call each, in parallel.** Why: one embedding of two topics lands between both and ranks neither well.
+2. **Split a multi-topic question into one `search_memory` call per topic, in parallel.** One embedding of two topics lands between both and ranks neither well.
    - Good: "what do I know about Prefect limits and Voyage pricing?" → `search_memory("Prefect deployment limits")` + `search_memory("Voyage AI embedding pricing")`.
    - Bad: `search_memory("Prefect limits and Voyage pricing")`.
 
-   **Then merge the results, dropping duplicates by `parent_id` (graphrag: the row's `_id`) before you read or cite.** Why: two topics can share a passage, and keeping both copies weights it twice and splits one source across two numbers.
+   **Then drop duplicates by `parent_id` (in graphrag, the row's `_id`) before you read or cite.** A passage kept twice counts twice and splits one source across two numbers.
    - Good: both queries return parent `66f1…a2` → read it once, cite it as `[1]` under both topics.
    - Bad: the same passage summarised twice, cited as `[1]` and `[3]`.
-3. **`top_k=5` per query (graphrag: also `max_results=5`), then cite only the passages that answer the question.** Relevance is gated on the server — the vector search keeps hits ≥ `query.min_vector_score` (0.70 similarity), the text search keeps only rows matching at least `ceil(query.text_min_match_ratio × M)` of the question's M content words (`0.5` → half of them) — so `top_k` only caps how many survivors reach you. Never threshold the returned `score`: it is a rank-fusion score (max ≈ 0.033), not a similarity. The one exception is count/list questions, which raise the cap (see the mode file).
+3. **Pass `top_k=5` per query (in graphrag, also `max_results=5`), then cite only the passages that answer the question.** Only count and list questions raise it, as the mode file says. The server already drops irrelevant hits. Never threshold the returned `score`, as it is a rank-fusion score (max ≈ 0.033), not a similarity.
    - Good: `search_memory("Modal cold starts", top_k=5)` → 2 of the 5 passages answer → cite those 2.
-   - Bad: dropping every passage with `score < 0.85` — that drops all of them.
-4. **Budget: at most 3 memory-reader calls per topic** — `search_memory`, plus `query_memory` and `deep_search_memory` in graphrag, counted together — **each retry a new angle**: different entities or a different framing. Why: a synonym lands in the same embedding neighbourhood and returns the same results.
+   - Bad: dropping every passage with `score < 0.85`, which drops all of them.
+4. **Make at most 3 reader calls per topic, each from a new angle:** different entities or a different framing. In graphrag, `search_memory`, `query_memory`, and `deep_search_memory` count together. A synonym returns the same results. Stop as soon as the answer is covered.
    - Good: `"Prefect deployment slots"` → `"free-tier limit five deployments"`.
-   - Bad: `"Prefect deployment slots"` → `"Prefect deployment slot"`.
-5. **No hits (an empty answer — the mode file says what it looks like — or no passage that answers) → ONE new-angle retry, then answer exactly `I don't know. I couldn't find anything.`, name the queries you ran, and suggest `search_web`. Run the web only on a yes.** Why: an answer stitched from unrelated passages or general knowledge is a hallucination; web text without its URL reads as something the user stored. In a multi-topic question, answer the topics that hit and give this line for the ones that did not.
-   - Good: two empty searches → "I don't know. I couldn't find anything. I searched "sourdough starter decision" and "bread baking notes" — want me to search the web with `search_web`?" → yes → `search_web` → `scrape_web` → answer citing the URLs → offer to keep the useful pages ([`write.md`](write.md)).
+   - Bad: `"Prefect deployment slots"` → `"Prefect deployment slot"`, or two more calls "to be thorough" after the first one answered.
+5. **With no hits, retry once from a new angle. Then answer exactly `I don't know. I couldn't find anything.`, name the queries you ran, and offer `search_web`. Search the web only on a yes.** No hits means an empty answer, which the mode file describes, or no passage that answers. An answer stitched from unrelated passages or general knowledge is a hallucination. In a multi-topic question, answer the topics that hit and give this line for the others.
+   - Good: two empty searches → "I don't know. I couldn't find anything. I searched "sourdough starter decision" and "bread baking notes". Want me to search the web with `search_web`?" → yes → `search_web` → `scrape_web` → answer citing the URLs → offer to keep the useful pages ([`write.md`](write.md)).
    - Bad: answering from general knowledge, or calling `search_web` before the user says yes.
-6. **Stop once the answer is covered — 3 is a budget, not a target.**
-   - Good: the first call returns the decision asked about → answer and stop.
-   - Bad: two more calls "to be thorough".
-7. **Answer + picture → reuse the SAME `query` in the visual call.** Why: the picture then shows exactly the passages you quoted.
+6. **For an answer with a picture, reuse the same `query` in the visual call,** so the picture shows the passages you quoted.
    - Good: `search_memory("Modal cold starts")`, then the mode's picture call with `"Modal cold starts"`.
    - Bad: a picture of the whole memory next to an answer about one topic.
-8. **Map labels name no topic.** Clusters are `Cluster 1 … Cluster K`, numbered by size. To say what a cluster holds, read its chunks — never guess from the label.
+7. **Never guess a cluster's topic from its label.** To say what a cluster holds, read its chunks.
    - Good: "what's in Cluster 2?" → `visualize_memory_embeddings(query=<the user's topic>)` or a `search_memory` on the user's own words.
    - Bad: "Cluster 2 is about Prefect".
+8. **Relay the map's `don’t have a 2D embedding` warning verbatim, as the first line of the answer.** The map under-reports, or is missing when no clustering run exists. Offer to run `make memory-run-clustering-pipeline`.
 
-**Relay the map's fixed warning verbatim**, as the first line of the answer:
-
-- `N/M chunks don’t have a 2D embedding. Run the clustering algorithm manually or wait for the scheduled offline pipeline to compute them.` — repeat it. With a picture: the map is real but under-reports. Without one (no clustering run yet): that line IS the answer. Offer to run `make memory-run-clustering-pipeline`.
-
-**Every visual answer carries a `graphs://…html.gz` link**: when it also gives a local path (the local server), share that path; otherwise (the deployed server) read the linked blob within its expiry (about 5 minutes), base64-decode + gunzip it to a local `.html` (`base64 -d < blob.b64 | gunzip > map.html`) and open it; an expired link → re-run the visual tool once.
-
----
+If a `graphs://` link expired, run the visual tool again once.
 
 ## Answer format
 
-**Compile one answer in your own words, cite every claim inline with `[n]`, and end with a References list.** Number sources in order of first citation, one number per memory document or web URL, reused for every claim from it; each entry is `[n] <title> — <source_uri> (<date>)`, dropping `(<date>)` when unknown. Why: the inline number shows which claim rests on which source, and the list makes each one checkable.
+**Write one answer in your own words, cite every claim inline with `[n]`, and end with a References list.** Number the sources in order of first citation. Use one number per memory document or web URL, and reuse it for every claim from that source. Drop `(<date>)` when it is unknown.
 
 ```
 Modal cold starts dropped to about 2 s once memory snapshots were enabled [1]; the Prefect worker relies on that [2].
@@ -89,13 +62,8 @@ References
 [2] Prefect worker setup — file:///notes/prefect.md (2026-08-30)
 ```
 
-- Good: the answer above — claims in prose, each with its `[n]`.
-- Bad: a dump of the passages grouped by document, or a claim with no `[n]`.
-
----
+Bad: a dump of the passages grouped by document, or a claim with no `[n]`.
 
 ## Errors
 
-Any tool may answer `{"error_type", "retryable", "message"}`. Act on `retryable`: `true` → retry the SAME call ONCE, then relay `message` and end the chain; `false` → change the input or end the chain. Why end it: the next link would work from missing data.
-
-`configuration_error` naming `horizon-actor-email` or `TREE_USER_IDENTIFIER` means the request carries no user (Horizon auth disabled, a service-account key, or an empty local env); `configuration_error` naming `make memory-signup` means the email has no user yet — the operator runs `make memory-signup USER_IDENTIFIER=<their Horizon account email>`. Either way, relay the message, do not retry.
+When a tool answers `{"error_type", "retryable", "message"}`, act on `retryable`. If `true`, retry the same call once, then relay `message` and end the chain. If `false`, change the input, or relay `message` and end the chain, as the next step would work from missing data. Never retry a `configuration_error`. Its `message` says what the user or the operator must fix.

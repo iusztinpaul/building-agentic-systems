@@ -1,17 +1,4 @@
-"""
-Read-only MongoDB connectivity check against the configured target.
-
-Builds the URI from ``MongoSettings`` exactly like every pipeline does
-(honouring the ``.env.target`` switch the Makefile wires), pings the
-server, and lists the configured database's collections with document
-counts. Exits non-zero on failure so it can gate pipeline runs.
-
-Usage:
-    make memory-check-db
-
-    # Direct invocation
-    uv run python scripts/check_db.py
-"""
+"""Read-only check of the MongoDB connection. It exits 1 on failure, so it can gate a pipeline run."""
 
 import asyncio
 import logging
@@ -30,8 +17,6 @@ _SERVER_SELECTION_TIMEOUT_MS = 8000
 
 
 async def check_db() -> bool:
-    """Ping the configured MongoDB target and report what it contains."""
-
     mongo = settings.mongo
     target = mongo.redacted_target()
     logger.info(

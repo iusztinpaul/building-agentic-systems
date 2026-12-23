@@ -1,10 +1,3 @@
-// `AnyTool`, `GeminiFunctionDeclaration`, and `toGeminiTools` live in ./gemini —
-// a leaf module with no sibling-tool imports. Re-exported here for back-compat
-// so existing `from "./tools/registry"` consumers keep working. New code that
-// only needs the type or the adapter should import from "./tools/gemini"
-// directly to avoid pulling in the full tool list (and the import cycle that
-// comes with it: registry → task → agent/subagents → agent/loop → client).
-
 import { bashTool } from "./bash";
 import { editTool } from "./edit";
 import { type AnyTool, type GeminiFunctionDeclaration, toGeminiTools } from "./gemini";

@@ -12,7 +12,7 @@ mongodb://tree:tree@localhost:27017/?directConnection=true&authSource=admin
 
 ![Inspecting the local database in MongoDB Compass](assets/0_0_0_mongodb_compass.png)
 
-## Bun: for the harness
+## Bun for the harness
 
 The harness, from Chapter 6, is a TypeScript app that runs on [Bun](https://bun.sh/) 1.1 or newer:
 
@@ -20,11 +20,11 @@ The harness, from Chapter 6, is a TypeScript app that runs on [Bun](https://bun.
 curl -fsSL https://bun.sh/install | bash
 ```
 
-Optionally, install [ripgrep](https://github.com/BurntSushi/ripgrep#installation), which powers the harness's `grep` tool.
+Optionally, install [ripgrep](https://github.com/BurntSushi/ripgrep#installation). The harness needs it only for its `grep` tool.
 
-## direnv: for the MCP clients and the cloud
+## direnv for the MCP clients and the cloud
 
-The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) also loads it into your terminal, for the programs you start without `make`, such as Claude Code, which reads the MongoDB MCP server's credentials from it.
+The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) also loads it into your terminal, for the programs you start without `make`. For example, Claude Code reads the credentials of the MongoDB MCP server from it.
 
 1. [Install direnv](https://direnv.net/docs/installation.html).
 2. [Add its hook to your shell](https://direnv.net/docs/hook.html). For zsh, the default on macOS:
@@ -33,7 +33,7 @@ The `make` commands read `.env` by themselves. [direnv](https://direnv.net/) als
     echo 'eval "$(direnv hook zsh)"' >> ~/.zshrc
     ```
 
-3. Open a new terminal in the repository and allow it, which prints `direnv: loading ...`. Run it again whenever `.envrc` changes:
+3. Open a new terminal in the repository and allow direnv to load it. The command prints `direnv: loading ...`. Run it again whenever `.envrc` changes:
 
     ```bash
     direnv allow

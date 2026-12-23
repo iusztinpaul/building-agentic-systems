@@ -1,4 +1,3 @@
-# Env-target switch (mirrors root Makefile): .env.target == "prod" selects ../../.env.prod, otherwise ../../.env.
 ENV_TARGET := $(strip $(shell cat ../../.env.target 2>/dev/null))
 ifeq ($(ENV_TARGET),prod)
 ENV_FILE := ../../.env.prod

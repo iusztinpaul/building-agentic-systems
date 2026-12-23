@@ -16,22 +16,22 @@ make memory-visualize-structure
 
 Expected outcome: the run ends with `Done. Flow completed successfully.`, the search prints the best matching chunks, and the structure of your memory opens in your browser.
 
-Duplicates are not ingested again. If you ran the Chapter 3 backfill, the first command also embeds its ~10,000 documents, which takes about 10 minutes on Tier 1.
+If you ran the Chapter 3 backfill, the first command also embeds its ~10,000 documents, which takes about 10 minutes on Tier 1.
 
 ## Guides
 
 1. [Setting up the memory pipeline](01_setup_memory_pipeline.md), section 5.2
 2. [Running the memory pipeline](02_running_memory_pipeline.md), section 5.2
-3. Bonus: [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), section 5.2.3 (optional)
-4. Bonus: [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md), section 5.2.3 (optional)
+3. Bonus: [Deploying embedding models on Modal](03_bonus_modal_embeddings.md), section 5.2.3
+4. Bonus: [Using embedding models from OpenRouter](04_bonus_openrouter_embeddings.md), section 5.2.3
 
-   Guides 3 and 4 are two independent ways to swap Voyage for another embedding model: serve an open-weight model yourself on Modal, or call a hosted one through OpenRouter. Follow either one, or both to compare them.
+   Guides 3 and 4 are independent. Each one replaces Voyage with another embedding model.
 
 5. Optional: [Deploying the memory pipeline to Prefect Cloud](05_optional_deploying_memory.md), section 5.2.5
 6. Optional: [Deploying the MCP server](06_optional_deploying_mcp.md), section 5.4.4
 7. [Running the MCP server](07_running_mcp_server.md), section 5.5.1
-8. Bonus: [Running the MCP server from Pi](08_bonus_pi_mcp.md), section 5.5.2 (optional)
-9. Bonus: [Searching and scraping the web from the CLI](09_bonus_web_search.md) (optional)
+8. Bonus: [Running the MCP server from Pi](08_bonus_pi_mcp.md), section 5.5.2
+9. Bonus: [Searching and scraping the web from the CLI](09_bonus_web_search.md)
 
 ## Code
 
@@ -74,5 +74,5 @@ The guides give the arguments each target needs.
 
 - [MTEB leaderboard](https://huggingface.co/spaces/mteb/leaderboard): comparing embedding models
 - [OpenRouter embedding rankings](https://openrouter.ai/rankings/embeddings): which embedding models are used most
-- [FastMCP Gateway](https://www.prefect.io/fastmcp): the managed service for hosting the MCP server, formerly Prefect Horizon
+- [FastMCP Gateway](https://www.prefect.io/fastmcp): the managed service for hosting the MCP server
 - [Pi](https://pi.dev): the open-source harness

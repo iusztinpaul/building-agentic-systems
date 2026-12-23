@@ -1,4 +1,3 @@
-# Env-target switch (mirrors root Makefile): .env.target == "prod" selects ../../.env.prod, otherwise ../../.env.
 ENV_TARGET := $(strip $(shell cat ../../.env.target 2>/dev/null))
 ifeq ($(ENV_TARGET),prod)
 ENV_FILE := ../../.env.prod
@@ -12,8 +11,6 @@ endif
 
 include $(ENV_FILE)
 
-# VERIFY=yes aims any target at the database, user and mode of the last
-# `make verify` run, and at its Prefect server while that run is held (HOLD=yes).
 ifeq ($(VERIFY),yes)
 ifeq ($(ENV_TARGET),prod)
 $(error VERIFY=yes is local only: the verifier never runs against production.)
@@ -32,23 +29,16 @@ export PYTHONPATH = ./src/
 
 .PHONY: tests
 
-# --- Default Values ---
-
 QA_FOLDERS := src/ tests/ scripts/ deploy/
 DIR_PATH ?= inputs/tests/00_debug
 HUMAN_FEEDBACK ?=
 TRANSPORT_ARG := $(if $(TRANSPORT),--transport $(TRANSPORT),)
-
-# --- Utilities ---
 
 help: # Display memory-app targets.
 	@grep -E '^[a-zA-Z0-9 _-]+:.*#'  Makefile | sort | while read -r l; do printf "\033[1;32m%s\033[00m:%s\n" "$$(echo $$l | cut -f 1 -d':')" "$$(echo $$l | cut -f 2- -d'#')"; done
 
 build: # Build the project (incl. the modal extra).
 	uv sync --extra modal
-
-
-# --- Tests & QA ---
 
 tests: # Run the unit test suite.
 	uv run pytest
@@ -69,11 +59,6 @@ lint-check: # Check code for linting issues without fixing them using ruff linte
 	uv run ruff check $(QA_FOLDERS)
 	uv run lint-imports --no-cache
 
-
-# --- Infrastructure ---
-#
-### --- Modal ---
-
 deploy-model: # Serve ONE Modal catalog model — embedding or LLM — on Modal as its own app (ep-tree-<model>). The driver asks Modal first and logs ONE `Routing ...` line: a Dedicated Endpoint when Modal can serve the model, else our App for the entry's kind (vLLM for embeddings, SGLang for LLMs). Requires MODEL=<repo_id>, e.g. MODEL=Qwen/Qwen3-Embedding-0.6B. Optional SERVING=endpoint|app pins the path for THIS command only (an ops escape hatch; nothing records it). DRY_RUN=yes logs the (redacted) modal command and exits 0 without starting modal. FORCE=yes deploys over a name that is already live on Modal — it never overrides the `tree-` ownership check.
 	@if [ -z "$(MODEL)" ]; then echo 'USAGE: make memory-deploy-model MODEL=<repo_id> [SERVING=endpoint|app] [DRY_RUN=yes] [FORCE=yes]'; exit 1; fi
 	uv run python scripts/modal_model.py deploy --model "$(MODEL)" $(if $(SERVING),--serving "$(SERVING)",) $(if $(filter yes,$(DRY_RUN)),--dry-run,) $(if $(filter yes,$(FORCE)),--force,)
@@ -86,17 +71,10 @@ deploy-model-stop: # Stop one catalog model on Modal, path-blind: the Dedicated 
 	@if [ -z "$(MODEL)" ]; then echo 'USAGE: make memory-deploy-model-stop MODEL=<repo_id> [SERVING=endpoint|app] [DRY_RUN=yes]'; exit 1; fi
 	uv run python scripts/modal_model.py stop --model "$(MODEL)" $(if $(SERVING),--serving "$(SERVING)",) $(if $(filter yes,$(DRY_RUN)),--dry-run,)
 
-### --- MongoDB ---
-
 check-db: # Read-only connectivity check against the configured MongoDB target (follows .env.target). Pings, lists databases + collection counts; exits non-zero on failure.
 	uv run python scripts/check_db.py
 
-### --- MongoDB Atlas IaC ---
-# Manage the shared Atlas cluster through code. Requires Atlas service-account
-# creds MDB_MCP_API_CLIENT_ID / MDB_MCP_API_CLIENT_SECRET (in .env / .env.prod).
-# Defaults target project "Tree" / cluster "tree" (Free tier, GCP, WESTERN_EUROPE);
-# override with ATLAS_ARGS="--tier M10 --provider AWS --region US_EAST_1 ...".
-
+# Override the cluster defaults with ATLAS_ARGS="--tier M10 --provider AWS --region US_EAST_1".
 atlas-up: # Create the Atlas cluster (idempotent) + seed DB user + IP access list, wait until IDLE.
 	uv run python deploy/atlas_cluster.py up $(ATLAS_ARGS)
 
@@ -108,8 +86,6 @@ atlas-status: # Print the Atlas cluster state and connection strings.
 
 atlas-down: # Delete the Atlas cluster (irreversible; pass ATLAS_ARGS=--yes to skip the prompt).
 	uv run python deploy/atlas_cluster.py down $(ATLAS_ARGS)
-
-### --- Prefect Orchestration ---
 
 serve-workflows: # LOCAL dev: serve workflow deployments from local code (point PREFECT_API_URL at the local server via make local-start). Do NOT run against the Cloud workspace managed by deploy-prefect-setup-up.
 	uv run python -m tree.orchestrator
@@ -129,9 +105,6 @@ deploy-prefect-setup-status: # IaC: print the managed work pool, the embedding-r
 deploy-prefect-setup-down: # IaC: delete the managed deployments + work pool + embedding-requests limit. Add YES=1 to skip the prompt. Optional GROUPS=data|memory tears down only those pipelines and keeps the pool and limit.
 	GROUPS="$(GROUPS)" uv run python deploy/prefect_pipelines_setup.py down $(if $(YES),--yes,)
 
-
-# --- Users & Session ---
-
 signup: # Create a user (idempotent on USER_IDENTIFIER) and set it current. Requires USER_IDENTIFIER=<email>. Optional NAME="Display Name".
 	@if [ -z "$(USER_IDENTIFIER)" ]; then echo 'USAGE: make signup USER_IDENTIFIER=<handle e.g. email> [NAME="Display Name"]'; exit 1; fi
 	uv run python scripts/signup.py signup --user-identifier "$(USER_IDENTIFIER)" $(if $(NAME),--name "$(NAME)",)
@@ -143,11 +116,6 @@ set-current-user: # Point the current-user session at an existing user. Requires
 whoami: # Print the current user (id, identifier, name).
 	uv run python scripts/signup.py whoami
 
-
-# --- Pipelines ---
-# Each target is a thin shim over its same-named script, which itself just
-# dispatches tree/online.py / tree/offline.py or a core deployment. All take
-# MODE=offline (default) | MODE=online; shared shorthands:
 PIPELINE_MODE = --mode "$(or $(MODE),offline)"
 USER_FLAGS = $(if $(USER_ID),--user-id "$(USER_ID)",) $(if $(USER_IDENTIFIER),--user-identifier "$(USER_IDENTIFIER)",)
 OFFLINE_SOURCE_FLAGS = $(foreach f,$(SOURCE_FILE),--source-file "$(f)") $(foreach u,$(URI),--uri "$(u)")
@@ -168,19 +136,14 @@ run-indexing-pipeline: # INDEXING phase only (embeddings backfill, search indexe
 reset-embeddings: # EMBEDDING RESET for one user: empties every persisted vector (child chunks + entity nodes) and clears children's cluster_id/viz so make memory-run-indexing-pipeline re-embeds them with the CURRENT models.search_embedding. Needed after changing the embedding model or the Embedding role — rows carry no model stamp. Dry run unless CONFIRM=yes. Forwards USER_ID/USER_IDENTIFIER.
 	uv run python scripts/reset_embeddings.py $(USER_FLAGS) $(if $(filter yes,$(CONFIRM)),--yes,)
 
-reset-mode: # MODE RESET for ALL users (memory.mode is one per deployment, ADR-006): drops `memory` + `memory_clusters` and keeps `documents` + `users`, so every document is pending again and the next make memory-run-memory-pipeline rebuilds the current user's memory in the CONFIGURED mode. Switch the mode FIRST (YAML or TREE_MEMORY__MODE in the serving shell), then run this, then re-serve + run the pipeline. Dry run unless CONFIRM=yes, on every target (prints the target + counts either way, plus a PROD warning on prod / mongodb+srv).
+reset-mode: # MODE RESET for ALL users (memory.mode is one per deployment): drops `memory` + `memory_clusters` and keeps `documents` + `users`, so every document is pending again and the next make memory-run-memory-pipeline rebuilds the current user's memory in the CONFIGURED mode. Switch the mode FIRST (YAML or TREE_MEMORY__MODE in the serving shell), then run this, then re-serve + run the pipeline. Dry run unless CONFIRM=yes, on every target (prints the target + counts either way, plus a PROD warning on prod / mongodb+srv).
 	uv run python scripts/reset_mode.py --env-target "$(if $(filter prod,$(ENV_TARGET)),prod,local)" $(if $(CONFIRM),--confirm "$(CONFIRM)",)
 
 run-clustering-pipeline: # CLUSTERING phase only (UMAP + HDBSCAN over child-chunk embeddings, plain `Cluster N` names, no LLM -> `memory_clusters` + each chunk's cluster_id/viz), as ONE offline-pipeline run with the data + extraction + indexing phases OFF (needs served workflows). The on-demand twin of the nightly cron's clustering. Cached: with no new/re-embedded/deleted chunk and the same UMAP/HDBSCAN config, it skips (no UMAP fit). Forwards USER_ID/USER_IDENTIFIER.
 	uv run python scripts/run_clustering_pipeline.py $(USER_FLAGS)
 
-
-# --- Dream Consolidation ---
-
 run-dream-consolidation: # Trigger the dream-consolidation fan-out ETL via Prefect (all active users). No USER_ID.
 	uv run python scripts/run_dream_consolidation.py
-
-# --- Querying ---
 
 visualize-structure: # Render the MEMORY STRUCTURE of one user as an interactive HTML file under `.tree/graphs/` and open it, following memory.mode: in `rag` the document → parent chunk → child chunk tree (edges drawn from parent_id), in `graphrag` the knowledge graph. No QUERY: the 1000 most-recent documents (query.cli_max_docs; the MCP tools keep query.full_graph_max_docs = 250), 100 shown (MAX_DOCS=N overrides). QUERY="…" narrows to the search results (rag: the retrieved parents + their documents and children; graphrag: the expanded subgraph); the Documents slider then ranks by relevance. OUTPUT=<path> pins the file. Defaults to the current user; USER_ID=<oid> / USER_IDENTIFIER=<email> override.
 	uv run python scripts/visualize_structure.py $(USER_FLAGS) $(if $(QUERY),--query "$(QUERY)",) $(if $(TOP_K),--top-k "$(TOP_K)",) $(if $(MAX_DOCS),--max-docs "$(MAX_DOCS)",) $(if $(OUTPUT),--output "$(OUTPUT)",)
@@ -209,8 +172,6 @@ scrape-web: # On-demand scrape of one or more URLs via Bright Data Web Unlocker 
 		$(if $(MAX_CHARS),--max-chars $(MAX_CHARS),) \
 		$(if $(TIMEOUT),--timeout $(TIMEOUT),)
 
-# MEMORY_MODE=both runs rag, then graphrag (two processes: the mode is fixed at
-# import); the second pass starts from the first pass's documents, so nothing is scraped twice.
 VERIFY_ENV_TARGET = --env-target "$(if $(filter prod,$(ENV_TARGET)),prod,local)"
 
 verify: # END-TO-END VERIFIER over the pinned corpus (sources/end_to_end.yaml) in an isolated stack: its own Prefect server, the tree_verify DB, the verify@tree.local user, the tree-memory-verify Opik project. Logs a pass/warn/fail table per module + cost + latency; exit 1 on any fail. MODULES=data,memory,storage,retrieval,mcp,orchestration[,clustering] (default: all but clustering). MEMORY_MODE=rag|graphrag|both (default: memory.mode in YAML). REUSE=yes re-checks tree_verify without dispatching. FROM_DOCUMENTS=yes keeps the stored documents and skips the data phase. HOLD=yes keeps the stack up after the checks, for manual `make memory-<target> VERIFY=yes` checks, until its process is killed (one mode only).
@@ -232,7 +193,5 @@ verify-cleanup: # Remove what a KILLED verify run left behind: its recorded proc
 verify-scope: # Print the memory-verify modules a change needs, from the files changed since BASE (default: origin/main). The labeled-PR E2E workflow uses the same mapping (verify.scope in default.yaml).
 	uv run python scripts/verify_scope.py --base "$(or $(BASE),origin/main)"
 
-# stdio reads TREE_USER_IDENTIFIER from .env (exported by this Makefile); over
-# HTTP the gateway (Horizon) or the client (local) sends horizon-actor-email.
 serve-mcp: # Serve the MCP server. Optional TRANSPORT=stdio|http|sse|streamable-http.
 	uv run python scripts/serve_mcp.py $(TRANSPORT_ARG)

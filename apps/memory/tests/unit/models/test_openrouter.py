@@ -1,5 +1,3 @@
-"""Unit tests for :mod:`tree.models.openrouter`."""
-
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 

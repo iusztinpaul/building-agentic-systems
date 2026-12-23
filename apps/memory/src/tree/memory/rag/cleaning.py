@@ -1,31 +1,12 @@
-"""The Clean step — the FIRST memory-pipeline stage (ADR-006 §7).
+"""The **Clean step** of the memory pipeline.
 
-``clean_text`` is a deterministic, idempotent, PURE function: stdlib imports
-only, no Prefect, no DB, no config, no ``tree.*`` import (a unit test walks
-this module's AST and enforces it). Purity is the point — a future
-fine-tuning pipeline imports this exact function, so training text and served
-text cannot drift, and a process with neither Mongo nor a Prefect server can
-import it with no side effects.
+This module imports only the standard library, so that a fine-tuning pipeline
+can clean its text with the same functions and no side effects. The output must
+depend only on the input text, because Prefect caches the extraction task on its
+inputs.
 
-Determinism and idempotence are hard requirements: the extraction pipeline's
-task ① caches on Prefect ``INPUTS``, which is only valid while the cleaned
-text is a pure function of the raw text.
-
-The four stages run in this order::
-
-    strip_invalid_chars -> normalize_markdown -> collapse_whitespace
-                        -> drop_boilerplate_lines
-
-Everything inside a FENCED CODE BLOCK is content, not prose: only the
-CRLF->LF rewrite and per-line trailing-whitespace stripping reach it, so
-``#comment`` stays a Python comment, four-space indentation stays four spaces
-and the two blank lines between two ``def``s stay two. This module owns the ONE
-fence definition (:func:`fenced_line_flags` / :func:`fenced_ranges`); the
-splitter imports it, so cleaner and chunker can never disagree about where code
-starts.
-
-HTML->markdown conversion, language detection, cross-document dedup and PII
-scrubbing are explicitly NOT done here.
+Fenced code is content. Cleaning inside a fence touches only invalid characters,
+line endings and trailing whitespace.
 """
 
 from __future__ import annotations
@@ -65,17 +46,12 @@ _CODE_FENCE_MARKERS = ("```", "~~~")
 
 
 def clean_text(text: str) -> str:
-    """Run the full Clean step over raw document content.
+    """Run the full **Clean step**, which is idempotent.
 
-    Idempotent (``clean_text(clean_text(x)) == clean_text(x)``) and
-    deterministic — no randomness, no clock, no config read. ``""`` in,
-    ``""`` out; ``None`` is not accepted (callers pass
-    ``document.content or ""``).
-
-    The stages repeat until the text settles: dropping a repeated heading can
+    The stages repeat until the text settles. Dropping a repeated heading can
     leave a ``=====`` line right under a paragraph, which then reads as that
     paragraph's underline. Only a pass that removed a line can need another, so
-    this always ends.
+    the loop always ends.
     """
 
     cleaned = _clean_once(text)
@@ -85,28 +61,25 @@ def clean_text(text: str) -> str:
 
 
 def _clean_once(text: str) -> str:
-    """One pass over the four stages."""
-
     return drop_boilerplate_lines(
         collapse_whitespace(normalize_markdown(strip_invalid_chars(text)))
     )
 
 
 def strip_invalid_chars(text: str) -> str:
-    """Remove control characters and lone surrogates; keep ``\\n`` and ``\\t``."""
+    """Remove control characters and lone surrogates; keep ``\\n``, ``\\r`` and ``\\t``.
+
+    Voyage's embeddings endpoint rejects them with HTTP 400.
+    """
 
     return _INVALID_CHARS_RE.sub("", text)
 
 
 def fenced_line_flags(lines: Sequence[str]) -> list[bool]:
-    """``True`` for every line inside (or delimiting) a fenced code block.
+    """Flag every line that is inside a fenced code block or delimits one.
 
-    THE fence definition — :func:`fenced_ranges` is a character-offset view of
-    this same scan, and :mod:`tree.memory.rag.chunking` imports that view so a
-    heading and a shell comment are told apart the same way in both stages.
-
-    Per CommonMark an UNCLOSED fence runs to the end of the document, so every
-    later line is code too.
+    The splitter uses the same scan, so that both stages agree on where code
+    starts. An unclosed fence runs to the end of the document, as in CommonMark.
     """
 
     flags = [False] * len(lines)
@@ -125,12 +98,11 @@ def fenced_line_flags(lines: Sequence[str]) -> list[bool]:
 
 
 def fenced_ranges(text: str) -> list[tuple[int, int]]:
-    """Half-open character ranges covered by fenced code blocks.
+    """Return the half-open character ranges of the fenced code blocks.
 
-    The offset view of :func:`fenced_line_flags`; adjacent blocks merge into one
-    range, which is irrelevant to every caller (all of them ask "is this offset
-    inside a fence?"). Lines end at ``\\n`` alone, as everywhere in this module:
-    ``str.splitlines`` also breaks at U+2028, so the two scans would disagree.
+    Adjacent blocks merge into one range. Lines end at ``\\n`` alone, because
+    ``str.splitlines`` also breaks at U+2028 and would disagree with
+    :func:`fenced_line_flags`.
     """
 
     lines = re.findall(r"[^\n]*\n|[^\n]+", text)
@@ -150,15 +122,12 @@ def fenced_ranges(text: str) -> list[tuple[int, int]]:
 
 
 def normalize_markdown(text: str) -> str:
-    """Normalise line endings, headings and blank-line runs.
+    """Normalise line endings, headings, trailing whitespace and blank-line runs.
 
-    CRLF/CR become LF; every line loses its trailing whitespace; setext
-    headings become ATX (``Title\\n=====`` -> ``# Title``, ``-----`` -> ``## ``);
-    sloppy ATX headings gain their space (``#Heading`` -> ``# Heading``); runs
-    of 3+ newlines collapse to 2 (one blank line).
-
-    Fenced lines get the line-ending rewrite and the trailing ``rstrip`` only:
-    inside a fence ``#comment`` is code and a blank-line run is formatting.
+    Setext headings become ATX (``Title\\n=====`` -> ``# Title``) and
+    ``#Heading`` becomes ``# Heading``. An underline counts only right below
+    plain text, because below a blank line it is a thematic break. It needs two
+    characters, so that a lone ``-`` bullet is not an underline.
     """
 
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -186,14 +155,13 @@ def normalize_markdown(text: str) -> str:
 
 
 def drop_boilerplate_lines(text: str) -> str:
-    """Drop cookie/nav/Substack residue lines and repeated header/footer lines.
+    """Drop cookie, navigation and Substack residue, and repeated headers or footers.
 
-    A line goes when its whole trimmed form (trailing punctuation ignored,
-    case-insensitive) is in the closed phrase list, or when that identical
-    trimmed form is at least ``20`` characters long and occurs ``3`` or more
-    times in the document. Fenced lines are never dropped and never counted —
-    a ``raise ValueError(...)`` repeated three times is a code sample, not a
-    footer.
+    A phrase must match the whole line, so "You should subscribe to good
+    newsletters." survives. A repeated line must have ``_REPEAT_MIN_LENGTH``
+    characters, so a repeated "OK" survives. Fenced lines are never dropped or
+    counted. The blank runs that a dropped line leaves are collapsed to keep
+    :func:`clean_text` idempotent.
     """
 
     lines = text.split("\n")
@@ -216,44 +184,33 @@ def drop_boilerplate_lines(text: str) -> str:
 
 
 def collapse_whitespace(text: str) -> str:
-    """Collapse runs of spaces/tabs inside a line to one space; keep newlines.
+    """Collapse spaces and tabs inside a line to one space, outside fenced code.
 
-    Skips fenced code blocks — collapsing a 4-space indent to one space turns a
-    Python sample into a syntax error.
+    Newlines stay, because the recursive splitter cuts on paragraphs.
     """
 
     return _outside_fences(text, lambda part: _INTRA_LINE_WS_RE.sub(" ", part))
 
 
 def _is_boilerplate_phrase(stripped_line: str) -> bool:
-    """Whole-line (not substring) match against the closed phrase list."""
-
     return (
         stripped_line.rstrip(_TRAILING_PUNCT).strip().casefold() in _BOILERPLATE_PHRASES
     )
 
 
 def _collapse_blank_runs(text: str) -> str:
-    """Collapse 3+ consecutive newlines to 2 (at most one blank line).
-
-    Outside fences only: PEP 8 puts TWO blank lines between top-level ``def``s.
-    """
+    """Keep at most one blank line in a row, outside fenced code."""
 
     return _outside_fences(text, lambda part: _BLANK_RUN_RE.sub("\n\n", part))
 
 
 def _outside_fences(text: str, rewrite: Callable[[str], str]) -> str:
-    """Apply ``rewrite`` to every part of ``text`` that is NOT fenced code.
+    """Apply ``rewrite`` to the parts of ``text`` outside fenced code.
 
-    No run of spaces or newlines is ever split across a boundary, so rewriting
-    the parts separately gives the same result as rewriting a fence-free
-    document. A fenced range already starts at a fence line's first character;
-    at the other end the closing fence line carries its own ``"\\n"``, so that
-    terminator is handed back to the OUTSIDE part — otherwise a 3-newline run
-    after a fence kept two blank lines while the same run after a paragraph
-    kept one. The fenced CONTENT is untouched by the hand-back (the terminator
-    only ever ends the fence line) and every rewrite here keeps at least one
-    newline, so the fence line still ends where it did.
+    The newline that ends a closing fence goes to the outside part. Otherwise a
+    blank-line run would collapse differently after a fence than after a
+    paragraph. ``rewrite`` must keep at least one newline of a run, so that the
+    fence line still ends.
     """
 
     ranges = fenced_ranges(text)

@@ -1,7 +1,5 @@
-"""Unit tests for the two Voyage clients: text (``/v1/embeddings``) and
-multimodal (``/v1/multimodalembeddings``).
-
-They are separate code with one contract, so every test runs against both.
+"""The text and the multimodal client are separate code with one contract, so every test
+runs against both.
 """
 
 from collections.abc import Callable
@@ -60,7 +58,8 @@ def _serve(
     mocker: MockerFixture, *answers: AsyncMock | Exception
 ) -> tuple[MagicMock, MagicMock]:
     """Answer each POST with the next of ``answers``; return the post and the
-    session-class spies."""
+    session-class spies.
+    """
 
     session = AsyncMock()
     session.post = MagicMock(side_effect=list(answers))

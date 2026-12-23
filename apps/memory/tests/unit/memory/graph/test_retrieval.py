@@ -125,10 +125,10 @@ _SRC_STUB = PydanticObjectId("6abf6ab76789660069adda0f")
 def ranked_corpus(
     make_document_row, make_parent_row, make_child_row, make_entity_row
 ) -> list[dict]:
-    """Documents A, B, C; A and B each with a parent and a child chunk.
+    """Documents A, B and C, where A and B each have a parent and a child chunk.
 
-    ``e-ab`` is extracted from A AND B, ``e-none`` has no provenance, and C is
-    reachable only through ``pB -references-> C`` — no chunk of C is a hit.
+    ``e-ab`` is extracted from A and B, ``e-none`` has no provenance, and C is reachable
+    only through ``pB -references-> C``.
     """
 
     return [
@@ -538,7 +538,7 @@ class TestPartOfClosure:
 
 
 def _with_sources(row: dict, *sources: object) -> dict:
-    """``row`` with its ``sources`` provenance set (the builders leave it out)."""
+    """Set the ``sources`` of ``row``, which the builders leave out."""
 
     return {**row, "sources": list(sources)}
 
@@ -573,9 +573,8 @@ def _rank_of(rows: list[dict]) -> dict:
 def seven_documents(make_document_row) -> list[dict]:
     """Seven document rows with mixed ISO ``properties.date`` strings.
 
-    Most recent first: d-new (Z suffix), d-tie-a / d-tie-b (same instant,
-    written with different offsets), d-naive (no offset = UTC), d-mid,
-    d-old, d-oldest.
+    Most recent first, they are d-new, d-tie-a and d-tie-b (the same instant in
+    different offsets), d-naive (no offset means UTC), d-mid, d-old and d-oldest.
     """
 
     return [

@@ -1,7 +1,5 @@
-"""RAG layer of the memory app: everything Chapter 5 needs (ADR-006 §8).
+"""The RAG layer of the memory app, which never imports ``tree.memory.graph``.
 
-Holds the Clean step, chunking, embedding, load, search, retrieval and
-indexing. Never imports ``tree.memory.graph``. Intentionally empty of
-re-exports so importing a submodule (e.g. the pure
-:mod:`tree.memory.rag.cleaning`) pulls in nothing else.
+It re-exports nothing, so that importing a pure submodule such as
+:mod:`tree.memory.rag.cleaning` pulls in nothing else.
 """

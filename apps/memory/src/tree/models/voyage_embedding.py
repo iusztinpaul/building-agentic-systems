@@ -1,46 +1,9 @@
-"""Embedding model that calls the Voyage AI **text** embeddings API.
+"""Client for the Voyage AI text embeddings API.
 
-Uses ``aiohttp`` to call ``POST https://ai.mongodb.com/v1/embeddings`` (the
-Atlas-hosted Voyage Embedding API — Atlas-issued ``al-`` model keys ONLY
-authenticate against ``ai.mongodb.com``, not the legacy
-``api.voyageai.com``) for text-only embedding models: the current 4 series
-(``voyage-4-large``, ``voyage-4``, ``voyage-4-lite``, ``voyage-code-4`` — all
-32K context, 1024-d by default, one shared embedding space) and the legacy but
-still-served ``voyage-3`` family (``voyage-3.5``, ``voyage-3-lite``, …).
-
-Distinct from
-:class:`tree.models.voyage_multimodal_embedding.VoyageMultimodalEmbeddingModel`,
-which targets ``/v1/multimodalembeddings`` and only accepts the
-``voyage-multimodal-*`` model family. Routing a text model id such as
-``voyage-4`` to the multimodal endpoint returns ``HTTP 400: Model voyage-4 is
-not supported.`` — the headline regression this client guards against. The two
-clients coexist; :func:`tree.models.get_model._build_embedding_model` routes by
-model id (``voyage-multimodal-*`` → multimodal, everything else → this client).
-
-**Rate-limit behavior.** Voyage's free tier is 3 RPM / 10K TPM (see
-https://docs.voyageai.com/docs/pricing); the per-task Prefect retry count
-(``retries=2`` on ``embed_entities_task``) is not enough to ride out a
-60-second rate window on its own. :meth:`embed` therefore wraps the POST in an
-internal exponential-backoff loop that retries on HTTP 429 and fails fast on
-every other non-200 status, so Prefect's retry budget isn't burned on transient
-rate-limit errors. The schedule is configurable via
-``rate_limit_backoff_seconds``; when it runs out, :meth:`embed` surfaces an
-``ExtractionError`` whose message contains the literal anchor
-``"rate-limit retries exhausted"`` so operators can grep for it.
-
-**``status_code`` discriminator.** Both the 429 path and every non-200 raise
-carry ``ExtractionError.status_code`` (the underlying HTTP status). This is the
-contract :func:`tree.memory.rag.embedding_text._embed_chunk_resilient` keys off to
-distinguish a content-rejection 400 (skip the poison input) from a transient
-429/5xx (re-raise, never silently drop a vector).
-
-The batching / sanitization / bisect skip-and-continue layer lives at
-``tree.memory.rag.embedding_text`` and wraps any ``BaseEmbeddingModel``; it is NOT
-duplicated here. This client only owns the per-request HTTP call, the 429
-backoff loop, and the ``status_code`` contract.
+Model keys issued by Atlas work on ``ai.mongodb.com`` and not on
+``api.voyageai.com``.
 
 API docs: https://docs.voyageai.com/docs/embeddings
-API ref: https://docs.voyageai.com/reference/embeddings-api
 """
 
 import asyncio
@@ -64,13 +27,9 @@ _API_URL = "https://ai.mongodb.com/v1/embeddings"
 
 
 def _record_voyage_cost(model: str, body: dict) -> None:
-    """Record Voyage embedding usage + manual cost on the current Opik span.
+    """Record usage and cost in Opik. Errors are logged and never raised.
 
-    Fully exception-safe: a failure to read usage or look up the price map must
-    NEVER fail the embed call. The Voyage response carries
-    ``usage.total_tokens``; cost is ``total_tokens × price_per_token`` from the
-    YAML price map (Opik does not natively cost Voyage). Models absent from the
-    map record usage with ``total_cost=0``.
+    Opik has no Voyage prices, so the cost comes from the YAML price map.
     """
 
     try:
@@ -87,17 +46,10 @@ def _record_voyage_cost(model: str, body: dict) -> None:
             total_tokens=total_tokens,
             total_cost=cost,
         )
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break embed
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Opik Voyage cost recording no-op: %s", exc)
 
 
-# Known native output dimensions per Voyage **text** model id. Used when the
-# caller does not request Matryoshka truncation via ``output_dimension``.
-# Source: https://docs.voyageai.com/docs/embeddings (September 2026) — keep in
-# lockstep with the API docs. The 4 series is current (all 1024-d by default,
-# Matryoshka 256/512/1024/2048); the ``voyage-3.x`` rows are LEGACY but kept,
-# because those models are still served and the
-# ``TREE_MODELS__SEARCH_EMBEDDING__MODEL`` escape hatch must keep resolving.
 _MODEL_NATIVE_DIMENSIONS: dict[str, int] = {
     "voyage-4-large": 1024,
     "voyage-4": 1024,
@@ -115,29 +67,10 @@ _MODEL_NATIVE_DIMENSIONS: dict[str, int] = {
 
 
 class VoyageTextEmbeddingModel(BaseEmbeddingModel):
-    """Embedding model backed by the Voyage AI **text** embeddings API.
+    """Embedding model for the Voyage text endpoint.
 
-    Each text string is passed flat in the ``input`` list::
-
-        {"input": ["..."], "model": "voyage-4", ...}
-
-    This is DIFFERENT from the multimodal client's nested
-    ``{"inputs": [{"content": [{"type": "text", "text": "..."}]}]}`` shape;
-    sending the multimodal shape to ``/v1/embeddings`` (or a text model to the
-    multimodal endpoint) 400s.
-
-    Supports the per-call **Embedding role** (``embed(..., input_type=...)``
-    → the API's ``input_type`` field) for retrieval-optimised embeddings, and
-    ``output_dimension`` for Matryoshka truncation when the model supports it
-    (e.g. ``voyage-4``).
-
-    Calls to :meth:`embed` are wrapped in an exponential-backoff loop that
-    retries transient HTTP 429 (rate-limit) responses and fails fast on every
-    other non-200 status. The retry schedule is overridable via the
-    ``rate_limit_backoff_seconds`` constructor parameter; when the schedule runs
-    out, :meth:`embed` raises ``ExtractionError`` with the anchor message
-    ``"rate-limit retries exhausted"``. Every error raise carries the structured
-    ``status_code`` so ``_embed_chunk_resilient`` can branch 400-vs-429.
+    The ``voyage-4`` models accept an ``output_dimension`` of 256, 512, 1024 or
+    2048.
     """
 
     def __init__(
@@ -163,12 +96,7 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
 
     @property
     def dimensions(self) -> int:
-        """Output vector size.
-
-        Uses the caller-supplied Matryoshka ``output_dimension`` when set,
-        otherwise the model's native dimensionality from
-        ``_MODEL_NATIVE_DIMENSIONS``.
-        """
+        """The native sizes come from https://docs.voyageai.com/docs/embeddings."""
 
         if self._output_dimension is not None:
             return self._output_dimension
@@ -187,22 +115,11 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
     async def embed(
         self, texts: list[str], input_type: EmbeddingRole | None = None
     ) -> list[list[float]]:
-        """Embed text strings via the Voyage **text** embeddings API.
+        """Embed ``texts`` and retry HTTP 429 on the backoff schedule.
 
-        ``input_type`` — the **Embedding role** — is sent verbatim as the
-        API's ``input_type`` field (Voyage's own name for the same concept);
-        ``None`` leaves the key out of the payload, which is Voyage's
-        symmetric default.
-
-        Retries transparently on HTTP 429 per
-        ``self._rate_limit_backoff_seconds``; fails fast on every other
-        non-200 status. Raises ``ExtractionError`` (carrying ``status_code``)
-        when the backoff schedule is exhausted or any non-rate-limit failure
-        occurs.
-
-        Wrapped in an Opik ``llm``-type span. On success the response's
-        ``usage.total_tokens`` and a manual ``total_cost`` (from the YAML price
-        map) are recorded on the span; recording is fully fail-open.
+        The Voyage free tier allows 3 requests per minute, so a normal run hits
+        the limit. The retries of the Prefect task are too few to wait it out.
+        Every other HTTP failure raises at once with its ``status_code``.
         """
 
         if not texts:
@@ -223,15 +140,9 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
             "Content-Type": "application/json",
         }
 
-        # Exponential-backoff loop for HTTP 429 (rate limit). All other
-        # statuses fail fast — they are not transient. Free-tier Voyage is
-        # 3 RPM, so even normal extraction runs into 429s; without this retry
-        # the Prefect task burns its retry budget and the entire flow fails.
         backoff_iter = iter(self._rate_limit_backoff_seconds)
         while True:
             try:
-                # One ``embedding-requests`` slot per real POST attempt (fail-open;
-                # placement rationale in ``acquire_embedding_slot``).
                 await acquire_embedding_slot()
                 timeout = aiohttp.ClientTimeout(total=self._timeout)
                 async with aiohttp.ClientSession(
@@ -277,7 +188,6 @@ class VoyageTextEmbeddingModel(BaseEmbeddingModel):
                             )
 
                         _record_voyage_cost(self._model, body)
-                        # A missing ``index`` falls back to the item's position.
                         return vectors_in_input_order(
                             [
                                 (item.get("index", position), item["embedding"])

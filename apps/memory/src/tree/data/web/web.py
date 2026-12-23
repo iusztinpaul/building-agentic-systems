@@ -1,20 +1,4 @@
-"""Web ingestion core: fetch a URL via Bright Data Web Unlocker, build a Document, persist it.
-
-The Document keeps the page's main content (``web_extract``, ADR-013 §6), not its nav.
-
-Mirrors the layered structure of ``tree.data.substack.substack`` (extraction
-helpers + ``fetch_and_extract_*`` + ``load_*_document``) and the LATENT-promotion
-pattern from ``tree.data.file.file.load_file_document``.
-
-Persistence rules:
-
-- ``find_one`` first; if a non-LATENT duplicate exists, return ``None``.
-- If a ``LATENT`` document exists, upgrade it in place (replace) to ``WEB``.
-- Otherwise insert; on a ``DuplicateKeyError`` race, upgrade a concurrently created
-  ``LATENT`` placeholder in place, else return ``None`` (``tree.data.persist``).
-- Never use ``replace_one(upsert=True)`` — that would silently overwrite documents
-  promoted by other pipelines.
-"""
+"""Fetch a web page, build a ``Document`` from its main content, and persist it."""
 
 from __future__ import annotations
 
@@ -39,19 +23,9 @@ _WHITESPACE_RE = re.compile(r"\s+")
 
 
 def _derive_title(markdown: str, url: str) -> str:
-    """Pick a human-readable title for the document.
-
-    Order of preference:
-      1. The first markdown ``# H1`` heading.
-      2. The URL's last non-empty path segment, hyphens/underscores replaced
-         with spaces, then title-cased.
-      3. The URL host (title-cased) when the URL has no path segments.
-    """
-
     match = _H1_RE.search(markdown)
     if match:
         title = match.group(1).strip()
-        # Strip any extra leading hashes left over from "## " edge cases.
         title = title.lstrip("#").strip()
         if title:
             return title
@@ -66,8 +40,6 @@ def _derive_title(markdown: str, url: str) -> str:
 
 
 def _derive_summary(markdown: str) -> str:
-    """First 300 chars of the body, single-line, whitespace-collapsed."""
-
     if not markdown:
         return ""
 
@@ -76,24 +48,16 @@ def _derive_summary(markdown: str) -> str:
 
 
 async def fetch_and_extract_web(url: str, user_id: PydanticObjectId) -> Document:
-    """Fetch ``url`` via Bright Data Web Unlocker and build a Document of its main content.
+    """Build an unsaved ``Document`` from the main content of ``url``.
 
-    Fetches the page's HTML and runs **Main-content extraction** (``extract_main_content``,
-    ADR-013 §6). When that is too thin, falls back to Bright Data's whole-page markdown —
-    a SECOND billable Unlocker request, logged as a WARNING.
-    ``metadata["extraction"]`` records the path (``trafilatura`` | ``brightdata_markdown``);
-    on the trafilatura path ``metadata["extraction_variant"]`` records which run won
-    (``default`` | ``pre_unwrapped``).
+    When the extracted content is too thin, the page is fetched again as Bright
+    Data's whole-page markdown. That second request is also billed.
 
-    The returned Document has ``source_type=SourceType.WEB``, ``source_uri=url``,
-    a derived ``title`` (page metadata title → first markdown H1 → URL path tail, on
-    both paths), a 300-char
-    ``summary``, the markdown ``content``, ``authors=["Unknown"]``, and a
-    timezone-aware UTC ``date``. The document is **not** persisted.
+    Extraction is synchronous CPU work, so it runs in a thread to keep the event
+    loop free.
     """
 
     html = await fetch_url(url, data_format="html")
-    # trafilatura is synchronous CPU work; keep it off the event loop (batch gathers).
     extracted = await asyncio.to_thread(extract_main_content, html, url)
     if extracted is not None:
         markdown = extracted.markdown
@@ -109,7 +73,6 @@ async def fetch_and_extract_web(url: str, user_id: PydanticObjectId) -> Document
             url,
         )
         markdown = await fetch_url(url, data_format="markdown")
-        # The HTML is already here, so its title is free (no third request).
         metadata_title = await asyncio.to_thread(page_title, html)
         metadata = {"extraction": "brightdata_markdown"}
 
@@ -130,11 +93,10 @@ async def fetch_and_extract_web(url: str, user_id: PydanticObjectId) -> Document
 
 
 async def load_web_document(doc: Document) -> Document | None:
-    """Persist a single web Document with idempotent upsert semantics
-    (scoped to ``doc.user_id``).
+    """Persist ``doc``, or return ``None`` when the user already has the page.
 
-    Returns the persisted Document, or ``None`` if a non-LATENT duplicate
-    already exists or a concurrent insert wins the race.
+    A ``LATENT`` placeholder is upgraded in place. An upsert would silently
+    overwrite documents that other pipelines promoted.
     """
 
     existing = await Document.find_one(

@@ -156,8 +156,9 @@ def test_a_half_proxy_token_fails_before_a_modal_client_exists(
 
 
 class TestCacheIdentity:
-    """The identity is part of the Prefect cache keys, so any model change made
-    after import must move it: a stale one replays the old model's output."""
+    """The identity is part of the Prefect cache keys, so a stale one replays the output
+    of the old model.
+    """
 
     def test_every_embedding_field_moves_the_identity(
         self, use_embedding: Callable
@@ -190,8 +191,9 @@ class TestCacheIdentity:
 
 
 def test_the_factory_works_without_the_modal_extra() -> None:
-    """The slim cloud install ships no ``modal`` package. A fresh interpreter,
-    because this one has already imported it."""
+    """The slim cloud install ships no ``modal`` package, and only a fresh interpreter
+    has not imported it yet.
+    """
 
     probe = "import sys; sys.modules['modal'] = None; import tree.models.get_model"
 

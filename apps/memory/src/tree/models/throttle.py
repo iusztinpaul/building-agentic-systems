@@ -1,9 +1,7 @@
-"""The shared embedding throttle and 429 backoff schedule, for every provider.
+"""The rate limit and HTTP 429 backoff that every remote embedding client shares.
 
-Every remote embedding client (Voyage, Modal, OpenRouter) calls
-:func:`acquire_embedding_slot` once per request attempt and retries HTTP 429
-on :data:`RATE_LIMIT_BACKOFF_SECONDS` — this module is the only Prefect
-``rate_limit`` call site in ``tree``.
+The backoff outlasts a free-tier window of 3 requests per minute, and still
+reports a real outage within minutes.
 """
 
 import asyncio
@@ -21,16 +19,10 @@ from tree.config.app_config import app_config
 
 logger = logging.getLogger(__name__)
 
-# The Prefect global concurrency limit (ADR-002 §1) that throttles every real
-# embedding request across separate flow runs, whatever the provider.
 EMBEDDING_LIMIT = "embedding-requests"
 
-# The limit's name before it covered every provider; the setup script deletes it.
 LEGACY_EMBEDDING_LIMIT = "voyage-embeddings"
 
-# Exponential backoff for HTTP 429, shared by every embedding client: tight
-# enough that a real outage surfaces within minutes, long enough to ride out a
-# free-tier 3 RPM window.
 RATE_LIMIT_BACKOFF_SECONDS: tuple[float, ...] = (
     2.0,
     4.0,
@@ -42,12 +34,6 @@ RATE_LIMIT_BACKOFF_SECONDS: tuple[float, ...] = (
     60.0,
 )
 
-# "Cannot reach the limiter" (ADR-013 §5). prefect 3.6's
-# ``aacquire_concurrency_slots`` wraps every acquire failure in
-# ``ConcurrencySlotAcquisitionError`` (the client's 401 / ConnectError chained
-# as ``__cause__``) and timeouts in ``AcquireConcurrencySlotTimeoutError``; the
-# bare client errors are listed for an unwrapped path. ``PrefectHTTPStatusError``
-# is already an ``httpx.HTTPError`` — kept by name because the ADR names it.
 _LIMITER_UNAVAILABLE = (
     ConcurrencySlotAcquisitionError,
     AcquireConcurrencySlotTimeoutError,
@@ -57,30 +43,21 @@ _LIMITER_UNAVAILABLE = (
 
 
 async def acquire_embedding_slot() -> None:
-    """Acquire one ``embedding-requests`` slot before a real embedding request.
+    """Acquire one ``embedding-requests`` slot, a limit shared by all flow runs.
 
-    Placement (ADR-002 §1): callers await this immediately before each real
-    network POST attempt, INSIDE their 429-backoff loop, so a 429-retry
-    re-acquires a fresh slot, and AFTER their ``if not texts: return []``
-    short-circuit, so an empty call never occupies a slot. A
-    ``_CachedSingleEmbedding`` cache hit never reaches a provider client, so it
-    is never throttled. ``strict=False`` makes an absent limit a no-op (Prefect
-    logs its own "do not exist - skipping acquisition" warning).
+    Call this right before each POST attempt and inside the 429 backoff loop, so
+    that every retry takes a new slot. Do not call it for empty input.
 
-    Fail-open (ADR-013 §5, task 178): the limiter is a courtesy to the shared
-    free-tier key — each client's own 429 backoff is the quota guard. When the
-    limiter cannot be reached (stale ``PREFECT_API_KEY``, Prefect down, HTTP
-    error, timeout) this logs ONE WARNING and returns, so the POST proceeds.
-    Any other exception propagates unchanged.
+    The limiter is optional. When it is missing, unreachable or slow, the request
+    proceeds, and the client's own 429 backoff protects the quota. The warning
+    logs the cause because the message of Prefect's wrapper is generic.
 
-    Bounded acquire (task 178): a limiter that accepts but never replies would
-    otherwise stall each POST for Prefect's whole retry budget (~6-8 min).
-    ``asyncio.wait_for`` is the hard caller bound — Prefect serializes acquires
-    per limit in one background service, and its ``timeout_seconds`` only
-    starts once this request reaches the head of that queue. Passing the same
-    ``timeout_seconds`` lets the service drop a hung request so the queue
-    drains. Trade-off: the bound also caps a legitimate throttling wait; past
-    it the POST proceeds and the client's 429 backoff guards the quota.
+    ``asyncio.wait_for`` is needed because Prefect starts its own timeout only
+    when the request reaches the head of its queue. Prefect gets the same timeout
+    so that the queue drains after a hung request.
+
+    ``AcquireConcurrencySlotTimeoutError`` is a ``TimeoutError``, so the
+    ``_LIMITER_UNAVAILABLE`` clause must come first.
     """
 
     bound = app_config.concurrency.embedding_slot_acquire_timeout_seconds
@@ -90,8 +67,6 @@ async def acquire_embedding_slot() -> None:
             timeout=bound,
         )
     except _LIMITER_UNAVAILABLE as exc:
-        # The wrapper's message is generic; the cause names the 401 / refusal.
-        # A timeout's cause is a message-less ``TimeoutError`` — fall back.
         detail = str(exc.__cause__ or "") or str(exc)
         logger.warning(
             "Prefect rate limiter %r unavailable: %s — embedding without throttle",
@@ -99,8 +74,6 @@ async def acquire_embedding_slot() -> None:
             detail,
         )
     except TimeoutError:
-        # ``wait_for``'s own bound (message-less). Must follow the clause above:
-        # prefect's ``AcquireConcurrencySlotTimeoutError`` is a ``TimeoutError``.
         logger.warning(
             "Prefect rate limiter %r unavailable: no reply within %s s"
             " — embedding without throttle",

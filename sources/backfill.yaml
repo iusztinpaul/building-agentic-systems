@@ -1,4 +1,4 @@
-# Backfill sources — one-shot ingests (articles, datasets, videos, web pages).
+# One-shot ingests.
 
 - uri: https://www.decodingai.com/p/ai-agents-foundations-course
   type: substack_article
@@ -34,7 +34,7 @@
 - uri: https://www.youtube.com/watch?v=UNzCG3lw6O0
   type: youtube_video
 
-# Web Arbitrary URLs (blogs, reddit, x, linkedin) — type inferred to `web`
+# Without a `type`, it is inferred as `web`.
 - uri: https://www.anthropic.com/engineering/harness-design-long-running-apps
 - uri: https://modal.com/llm-almanac/summary
 - uri: https://modal.com/blog/scaling-to-1-million-concurrent-sandboxes-in-seconds
