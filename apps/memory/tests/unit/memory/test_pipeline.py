@@ -34,6 +34,7 @@ from tree.entities.users import User
 from tree.memory import pipeline
 from tree.memory.clustering.store import ChildEmbeddingRow, ClusterWriteCounts
 from tree.memory.clustering.types import ClusteringResult
+from tree.memory.graph import extraction
 from tree.memory.graph.dedup import DeduplicationConfig, DeduplicationResult
 from tree.memory.graph.resolution.types import ResolvedEntity
 from tree.memory.graph.types import (
@@ -443,6 +444,24 @@ class TestWorkerReruns:
         old, new = (call.kwargs["llm_identity"] for call in extract.await_args_list)
         assert old != new
 
+    async def test_a_new_prompt_changes_the_extraction_cache_input(
+        self, mocker: MockerFixture, worker: _Worker
+    ) -> None:
+        extract = mocker.patch.object(
+            pipeline,
+            "llm_extract_entities_task",
+            new=AsyncMock(side_effect=pipeline._llm_extract_entities),
+        )
+        await worker.run("graphrag")
+        await worker.run("graphrag")
+        mocker.patch.object(extraction, "_SYSTEM_PROMPT", "Extract less. {ontology}")
+        await worker.run("graphrag")
+
+        first, same, changed = (
+            call.kwargs["prompt_identity"] for call in extract.await_args_list
+        )
+        assert first == same != changed
+
     @pytest.mark.parametrize(
         "name",
         [
@@ -475,8 +494,15 @@ class TestWorkerReruns:
             (pipeline.embed_children_task, "embedding_identity"),
             (pipeline.embed_entities_task, "embedding_identity"),
             (pipeline.llm_extract_entities_task, "llm_identity"),
+            (pipeline.llm_extract_entities_task, "prompt_identity"),
         ],
-        ids=["chunk", "embed-children", "embed-entities", "extract"],
+        ids=[
+            "chunk",
+            "embed-children",
+            "embed-entities",
+            "extract-llm",
+            "extract-prompt",
+        ],
     )
     def test_the_cache_ignores_trace_headers_but_not_what_shapes_the_output(
         self, cached_task: Task[..., Any], changed_input: str

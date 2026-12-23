@@ -167,8 +167,7 @@ class DocumentProperties(BaseModel):
         default=None,
         description=(
             "Human-readable document title. Prefixed onto every child chunk's "
-            "contextual header (ADR-006 decision 4); None when the source "
-            "exposes no title."
+            "contextual header; None when the source exposes no title."
         ),
     )
     date: str | None = Field(
@@ -322,7 +321,7 @@ class ObjectProperties(BaseModel):
 
 
 class PreferenceCategory(StrEnum):
-    """Closed enum of preference categories (#032).
+    """Closed enum of preference categories.
 
     Drives the supersession-candidate partition: a new preference only
     competes with prior preferences in the same ``(user_id, category)``
@@ -342,16 +341,15 @@ class PreferenceCategory(StrEnum):
 
 
 class PreferenceProperties(BaseModel):
-    """A first-person preference, opinion, or pattern of the user (#032).
+    """A first-person preference, opinion, or pattern of the user.
 
     Typed slots so retrieval and review tooling can filter / partition
     preferences (e.g. "show me my UI preferences", "supersede this
     preference if I express a contradictory UI preference").
 
-    Strict-mode policy (per `plan.md:461-465`): preferences attribute
-    first-person opinions only. Third-party preferences ("Bob prefers
-    vegetarian") are emitted as ``fact`` rows instead — never as
-    ``preference`` rows.
+    Strict-mode policy: preferences attribute first-person opinions
+    only. Third-party preferences ("Bob prefers vegetarian") are
+    emitted as ``fact`` rows instead — never as ``preference`` rows.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -402,7 +400,7 @@ class PreferenceProperties(BaseModel):
 
 
 class SupersededByProperties(BaseModel):
-    """Per-edge properties for the bi-temporal ``superseded_by`` edge (#032).
+    """Per-edge properties for the bi-temporal ``superseded_by`` edge.
 
     Resolver-written, never LLM-emitted. The edge points from the NEW
     (winning) row to the OLD (superseded) row. The OLD row's
@@ -451,7 +449,7 @@ class SupersededByProperties(BaseModel):
 class FactProperties(BaseModel):
     """A free-form proposition that doesn't fit any typed entity relation.
 
-    Facts (#031) are the LLM extraction escape-hatch for propositions
+    Facts are the LLM extraction escape-hatch for propositions
     whose subject or object doesn't resolve to a POLE+O entity worth
     traversing, OR whose relation doesn't match any registered
     ``related_to`` semantic. They are **island nodes** — the envelope
@@ -462,9 +460,10 @@ class FactProperties(BaseModel):
 
     Bi-temporal columns ``valid_from`` / ``valid_until`` live on
     :class:`tree.entities.memory.MemoryEntry` and are
-    populated at extraction time when the LLM emits them. Supersession
-    of contradictory facts lands in #032; until then contradictory
-    facts coexist and both surface in retrieval.
+    populated at extraction time when the LLM emits them. A new fact
+    that contradicts a current fact with the same ``subject`` and
+    ``predicate`` supersedes it: the resolver sets ``valid_until`` on
+    the old fact.
 
     The ``object`` field shadows the builtin :class:`object` type, so
     it's stored on the Python class as ``object_`` with a Pydantic
@@ -498,7 +497,7 @@ class FactProperties(BaseModel):
 
 
 class MentionsProperties(BaseModel):
-    """Per-edge properties for the structural ``mentions`` edge (#029).
+    """Per-edge properties for the structural ``mentions`` edge.
 
     Carried by every ``mentions`` edge from a chunk / document to a
     POLE+O entity. Defaults are deliberately permissive — extraction
@@ -542,12 +541,11 @@ class SameAsStatus(StrEnum):
 
 
 class SameAsProperties(BaseModel):
-    """Per-edge properties for the structural ``same_as`` edge (#029).
+    """Per-edge properties for the structural ``same_as`` edge.
 
-    Schema mirrors the dict-shaped payload the dedup pipeline (#010)
-    and the human-review surface (#014) already write today; pinning
-    it as a Pydantic model gives the #030 validator a concrete
-    target.
+    Schema mirrors the dict-shaped payload the dedup pipeline and the
+    human-review surface write; pinning it as a Pydantic model gives
+    property validation a concrete target.
     """
 
     confidence: float = Field(

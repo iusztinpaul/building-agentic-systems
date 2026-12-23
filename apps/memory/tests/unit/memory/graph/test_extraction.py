@@ -1,15 +1,22 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from typing import Any
 
 import pytest
 from bson import BSON
+from pytest_mock import MockerFixture
 
 from tree.entities.memory import EdgeType, NodeType
+from tree.entities.ontology import FactProperties
+from tree.memory.graph import extraction
 from tree.memory.graph.extraction import (
     _parse_extraction,
     build_structural_entries,
     extract_entities,
+    extraction_prompt_identity,
 )
 from tree.memory.graph.types import ExtractedEdge, ExtractedNode, ExtractionResult
 from tree.memory.rag.types import ChildChunk, ParentChunk
@@ -31,6 +38,45 @@ def _raw_edge(**overrides: Any) -> dict[str, Any]:
         **overrides,
     }
     return {key: value for key, value in edge.items() if value is not None}
+
+
+def test_the_prompt_identity_follows_the_prompt_and_the_ontology(
+    mocker: MockerFixture,
+) -> None:
+    original = extraction_prompt_identity()
+    assert extraction_prompt_identity() == original
+
+    mocker.patch.object(FactProperties, "__doc__", "A proposition.")
+    new_ontology = extraction_prompt_identity()
+    mocker.patch.object(extraction, "_SYSTEM_PROMPT", "Extract less. {ontology}")
+    new_prompt = extraction_prompt_identity()
+
+    assert len({original, new_ontology, new_prompt}) == 3
+
+
+def test_the_prompt_identity_is_the_same_in_every_process() -> None:
+    """A flow run is a new process, so an identity that followed the hash seed
+    would never hit the cache.
+    """
+
+    probe = (
+        "from tree.memory.graph.extraction import extraction_prompt_identity; "
+        "print(extraction_prompt_identity())"
+    )
+
+    identities = {
+        subprocess.run(
+            [sys.executable, "-c", probe],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for seed in ("1", "2")
+    }
+
+    assert len(identities) == 1
+    assert len(identities.pop()) == 64
 
 
 async def test_extraction_normalises_names_and_stamps_the_chunk() -> None:

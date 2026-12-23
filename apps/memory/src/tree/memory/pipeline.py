@@ -47,7 +47,11 @@ from tree.memory.rag.embedding_text import (
     prospective_entity_embedding_text,
 )
 from tree.memory.graph.add_entity import add_entity
-from tree.memory.graph.extraction import build_structural_entries, extract_entities
+from tree.memory.graph.extraction import (
+    build_structural_entries,
+    extract_entities,
+    extraction_prompt_identity,
+)
 from tree.memory.graph.dedup import (
     DeduplicationConfig,
     DeduplicationResult,
@@ -409,14 +413,16 @@ async def _llm_extract_entities(
     llm: BaseLLM | None = None,
     *,
     llm_identity: str,
+    prompt_identity: str,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> RawExtraction:
     """Call the LLM once per **Parent chunk** and merge the extractions.
 
     ``user_id`` is a ``str`` because an ``ObjectId`` has no JSON form. Prefect
     would hash a pickle instead, which differs per process, and a rerun would
-    repeat the LLM calls. ``llm_identity`` only feeds the cache key, so that a
-    model change does not replay the output of the previous model.
+    repeat the LLM calls. ``llm_identity`` and ``prompt_identity`` only feed the
+    cache key, so that a model or prompt change does not replay the output of
+    the previous one.
     """
 
     log = _get_run_logger()
@@ -1609,6 +1615,7 @@ async def _run_extraction_worker_body(
         raise ValueError(f"User {user_id} not found; cannot run extraction.")
     await user.ensure_self_person()
 
+    prompt_identity = extraction_prompt_identity()
     raws: list[RawExtraction] = []
     for chunked in chunked_docs:
         raws.append(
@@ -1616,6 +1623,7 @@ async def _run_extraction_worker_body(
                 chunked,
                 str(user_id),
                 llm_identity=extraction_llm_identity,
+                prompt_identity=prompt_identity,
                 opik_trace_headers=headers,
             )
         )
