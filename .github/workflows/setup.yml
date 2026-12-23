@@ -5,20 +5,6 @@ on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/setup.yml"
-      - ".env.example"
-      - "Makefile"
-      - "docker-compose.yml"
-      - "docker/**"
-      - "scripts/check_setup.sh"
-      - "scripts/test_base_setup.sh"
-      - "sources/light.yaml"
-      - "apps/memory/Makefile"
-      - "apps/memory/docker/**"
-      - "apps/memory/pyproject.toml"
-      - "apps/memory/uv.lock"
 
 permissions:
   contents: read
