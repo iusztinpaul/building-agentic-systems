@@ -1,15 +1,21 @@
-# Tree — your rooted personal assistant
+# Tree: Your rooted personal assistant
 
-A personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
+Your personal assistant rooted in your memory.
 
 Code used to support the "Agent Engineering" book written by Paul Iusztin and Maxime Labonne published by Manning.
 
 # Key principles you will respect all over your work
 
 - Always prioritize removing instructions over adding more.
-- Whenever you add a new rule within the memory (such as AGENTS.md), resources or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Good examples: "a 200-token chunk size", "sub-100ms latency". Bad examples: "a powerful architecture", "a robust pipeline".
+- Whenever you add a new harness rule within AGENTS.md or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Example: "File names have at most 4 words, number and prefix included, so they stay easy to scan. Good examples: `chapters/ch03/02_optional_deploying_mongodb.md`, `chapters/ch05/03_bonus_modal_embeddings.md`. Bad examples: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name), `04_deploy_memory_pipeline_to_prefect_cloud.md` (8 words)."
 
-# Memory
+# Application 
+
+The application is a monorepo split into two core modules: 
+- apps/harness (custom harness; replacement for Claude Code/Pi)
+- apps/memory (the assistant's memory)
+
+## Memory
 
 - **Configuration:**
   1. The root `.env` file holds the credentials and the config needed to boot the harness and memory (see `.env.example`). `apps/memory/src/tree/config/settings.py` loads it.
@@ -17,9 +23,9 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
   3. Operators may override any YAML key with a `TREE_<SECTION>__<KEY>` env var, such as `TREE_EXTRACTION__DEDUP__AUTO_MERGE_THRESHOLD=0.99`. The override is for one-off operations, so never document a knob in `.env.example`.
 - **Entry-point scripts** (`apps/memory/scripts/`, `apps/memory/deploy/`) hold only glue code that calls the logic in `apps/memory/src/tree/`. Each one calls `init_logger()` from `tree.logging` at module level.
 
-# Key software design choices
+# Key software design choices when writing Python
 
-- All dates are timezone aware (UTC by default). We don't accept naive datetime objects.
+- All dates are timezone-aware (UTC by default). We don't accept naive datetime objects.
 - Always add types to function/method parameters and return types — even when they return `None`.
 - Pipelines must be idempotent, retried, and checkpointed.
 - Logging: the native Python logger — never `print`.
@@ -30,11 +36,15 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
   - Infrastructure we don't plan to change (MongoDB, Prefect, Opik) is imported directly — not made modular.
   - Flat structure and naming based on actionability rather than dogmatic clean architecture.
 
-# Finding documentation
+# Documentation 
 
-Before writing code against any dependency or external service, use the `tech-docs` skill.
+## Finding tech docs
 
-# Writing documentation
+Before writing code against any dependency or external service, use the `tech-docs` skill to ground your answer in real docs.
+
+## General writing docs rules
+
+Written around the book for a top-notch reader experience. Prioritize clarity and use the minimum number of words that convey an idea.
 
 The code is the only source of truth, so the docs never explain what it does. They add what the code cannot hold:
 - the scope of the code and book
@@ -45,27 +55,31 @@ The code is the only source of truth, so the docs never explain what it does. Th
 
 State each idea once and link to it from everywhere else.
 
-## In code
+## Writing code docs
 
-Write no comments, only function and class docstrings. A docstring holds what the code cannot show, such as a reason, a constraint or a unit. Good example: "The ids are sorted so that the shard order is the same on every run." Bad examples: a comment that names the next step, an `Args:` entry that repeats the name and the type, a reference to an issue or to a deleted ADR.
+Write no comments in code, only function and class docstrings. A docstring holds what the code cannot show, such as a reason, a constraint or a unit. Good example: "The ids are sorted so that the shard order is the same on every run." Bad examples: a comment that names the next step, an `Args:` entry that repeats the name and the type, a reference to an issue or to a deleted ADR.
 
 The docstring of an MCP tool or of an ontology `*Properties` class is sent to the model, so edit it as a prompt.
 
-## User-facing
+## Repository docs
+
+### User-facing
 
 - `README.md`: repository landing page + pointers.
 - `apps/memory/README.md` and `apps/harness/README.md`: one paragraph on what the app does and a pointer to the root README's table of contents. Good example: a 5-line README. Bad example: a configuration table or a command reference in the app README (it belongs in a chapter guide).
 - `setup/` and `chapters/chNN/` (one folder per book chapter): all setup and usage docs, so readers run each step as the book reaches it.
   - Every guide reflects a step from the book. Every chapter has a folder, even with no code.
   - Each `chapters/chNN/README.md` holds only the chapter's scope image, quick start, guides, code, commands and resources.
-  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever the chapter's `parts` in `assets/journey/chapters.js` change. Good example: adding `memory_store` to Chapter 11's parts and recapturing `ch11.png`. Bad example: an image that still shows the old highlights.
-  - Agent prompts don't go in any README, as the `teach-me` skill guides readers. The root README alone tells readers how to start it.
-  - Guides that go beyond the book's main path carry a `bonus_` prefix, and the cloud deployment ones an `optional_` prefix, as everything also runs locally.
+  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever `assets/journey/map.html` changes.
   - File names have at most 4 words, number and prefix included, so they stay easy to scan. Good examples: `chapters/ch03/02_optional_deploying_mongodb.md`, `chapters/ch05/03_bonus_modal_embeddings.md`. Bad examples: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name), `04_deploy_memory_pipeline_to_prefect_cloud.md` (8 words).
+- `assets/journey`: shows the journey through the 12 chapters of the book. This is the source of truth. Whenever we change it, recapture the derivatives:
+    - the chapter images: `assets/chapters/chNN.png`
+    - the system architecture of the whole design (from ch01): `assets/system_architecture.png` (plus `.svg`)
+    - the journey so far GIF (created by taking a screenshot from `map.html` over the 12 chapter): `assets/journey_so_far.gif` 
 
-## Agent-facing
+### Agent-facing
 
-- `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters. When a chapter's scope changes, update its entry in `assets/journey/chapters.js`, which also drives the map in `assets/journey/map.html`.
+- `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
 - `docs/agents/`: core agent documentation.
 - `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps.
 
@@ -87,7 +101,7 @@ Run the `uv`-managed CLIs (`python`, `prefect`, `modal`, `opik`) from the repo r
 
 - **Run tests via the `make memory-*` targets, never a bare `uv run pytest`.** The Makefile exports `.env` and a bare run does not, so live-model tests fail with "Voyage API key is required".
 - **Run tests only in the local environment.** With `.env.target=prod` the suite writes to the Atlas cluster, where index-creating tests fail with "The maximum number of FTS indexes has been reached for this instance size". direnv exports the prod vars into every shell and an `--env-file` override does not win over them, so switch with `make env-local`.
-- **Neither app has an integration test suite,** as it was too slow for feedback loops. Each `make <app>-tests` target runs the unit suite, and running the real pipelines is the e2e check.
+- **Neither app has an integration test suite,** as it was too slow for feedback loops. Each `make <app>-tests` target runs the unit suite, and for e2e checks, run the `verify-memory` skill or, for targeted features, run the `verify-formally` skill
 
 ## Verification cadence
 
@@ -99,11 +113,10 @@ After any other commit:
 2. Pre-commit: `make pre-commit`
 3. Tests: `make memory-tests`
 
-When a feature is done and ready for PR, and it is a bigger memory change, also run the `verify-memory` skill on the modules the diff touches, and add the `e2e` label to the PR: the E2E workflow runs the same `make memory-verify` and must end `RESULT: PASS`. Bigger: extraction, chunking, indexing, retrieval, MCP, pipeline or orchestration logic, a dependency or model upgrade. Not bigger: docs, tests only, a config value, a rename. Bad: dropping the label because the unit tests pass, or merging on a FAIL you called flaky.
+When a feature is done and ready for PR, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
 # Git
 
-- **Commit and push only when the user asks,** so they can review the change first. Good example: finish the edit, then ask whether to commit. Bad example: committing because the tests passed.
 - **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.
 
 # Agent skills

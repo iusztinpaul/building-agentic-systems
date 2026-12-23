@@ -86,7 +86,7 @@ Rules for a proof:
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 
-On GitHub, the `e2e` PR label runs the same scope in both modes (`.github/workflows/e2e.yml`) and uploads the run directory as an artifact.
+Add the `e2e` label to the PR. It runs the same scope in both modes on GitHub (`.github/workflows/e2e.yml`), uploads the run directory as an artifact, and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
 
 ## Cleanup
 
