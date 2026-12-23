@@ -84,6 +84,7 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
   - Update it when two names compete for one concept or one name means two things. Propose the name to the user, as later sessions treat a row as fact, then change the row and every use of the name together. Good example: "Coordinator", because "orchestrator" means Prefect here. Bad example: "Graph file", which has one name and one meaning.
   - Qualify a generic noun with the concept that owns it, so that it cannot clash. Good example: "Memory mode" and "Search mode". Bad example: "mode".
   - A row says what the concept is and which name or concept it is not, in one or two sentences. Good example: the **Worker** row. Bad example: a row that explains how the concept works, which goes stale when the code changes.
+- `docs/agents/issue-tracker.md` and `docs/agents/triage-labels.md`: where agent tasks live and what each label means. Write issues with the `to-issues` skill and implement them with the `implement-issues` skill, which runs on the pstack plugin.
 - `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps. The ADRs that they cite are deleted, so read one with `git show 3a10c9b:docs/adrs/<file>`.
 
 # Running commands
