@@ -7,8 +7,8 @@ description: "Turn a plan, a bug report or the current conversation into GitHub 
 
 The commands are in [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md) and the labels in [`docs/agents/triage-labels.md`](../../../docs/agents/triage-labels.md).
 
-1. **Gather.** Work from the conversation, or read the referenced issue with its comments. Reproduce a bug report before you write it up. If you cannot, label it `needs-info` and comment with what you established and the specific questions left.
-2. **Slice.** Split the work into issues that each fit one pull request, and give each issue the issues that block it.
+1. **Gather.** Work from the conversation, a plan file of pstack's Multi-phase plan playbook, or the referenced issue with its comments. Reproduce a bug report before you write it up. If you cannot, label it `needs-info` and comment with what you established and the specific questions left.
+2. **Slice.** Split the work into issues that each fit one pull request, and give each issue the issues that block it. In a pstack plan, each pull request section is one issue and the dependency graph gives the blockers.
 3. **Draft** each issue with the template below.
 4. **Show the list to the user and wait for approval,** as the repository is public and an issue cannot be deleted. Show the title, the blockers and what each issue delivers.
 5. **Publish** the blockers first, so that each later issue can point at a real number. Label each issue with its category and its state.
