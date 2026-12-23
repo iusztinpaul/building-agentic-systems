@@ -108,7 +108,7 @@ Run the `uv`-managed CLIs (`python`, `prefect`, `modal`, `opik`) from the repo r
 
 ## Verification cadence
 
-If a commit changes only docs, run only `make pre-commit`, as no code check or test reads them. Good example: a commit that edits `chapters/ch03/README.md` runs only pre-commit. Bad example: skipping the tests for a commit that edits a guide and `default.yaml`.
+If a commit or a PR changes only docs, run only `make pre-commit`, with no tests and no verify skills, as none of them read the docs. Good example: a PR that edits only `chapters/ch03/README.md` runs only pre-commit, even when it leaves draft mode. Bad example: skipping the tests for a commit that edits a guide and `default.yaml`.
 
 After any other commit:
 
@@ -116,7 +116,7 @@ After any other commit:
 2. Pre-commit: `make pre-commit`
 3. Tests: `make memory-tests`
 
-When a feature is done and the PR is taken out of draft mode, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
+When a feature is done and its PR is taken out of draft mode, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
 # Git
 
