@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -15,6 +16,7 @@ from tree.entities.ontology import (
     MentionsProperties,
     PersonProperties,
     PreferenceProperties,
+    SupersededByProperties,
 )
 from tree.entities.ontology_tree_extensions import ProjectExtras
 from tree.memory.graph.validation import (
@@ -116,6 +118,30 @@ def test_property_at_the_constraint_limit_is_kept() -> None:
     )
 
     assert validated == {"statement": "x" * 80}
+    assert drops == []
+
+
+def test_property_failing_a_field_validator_is_dropped() -> None:
+    naive = datetime(2026, 1, 1)
+    raw = {"superseded_at": naive, "reason": "stale"}
+
+    validated, drops = validate_properties(raw, SupersededByProperties)
+
+    assert validated == {"reason": "stale"}
+    assert [drop.field for drop in drops] == ["superseded_at"]
+    assert drops[0].value == naive
+    assert drops[0].reason.startswith("<root>: ")
+    assert "tz-aware" in drops[0].reason
+
+
+def test_property_passing_a_field_validator_is_kept() -> None:
+    aware = datetime(2026, 1, 1, tzinfo=UTC)
+
+    validated, drops = validate_properties(
+        {"superseded_at": aware}, SupersededByProperties
+    )
+
+    assert validated == {"superseded_at": aware}
     assert drops == []
 
 

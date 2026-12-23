@@ -23,10 +23,9 @@ without a Mongo connection.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
-from pydantic.fields import FieldInfo
+from pydantic import BaseModel, ValidationError
 
 from tree.entities.ontology import (
     EDGE_REGISTRY,
@@ -60,19 +59,26 @@ class FieldDrop:
     """Short structured reason: ``"unknown_field"`` or a Pydantic message."""
 
 
-def _field_adapter(field_info: FieldInfo) -> TypeAdapter[Any]:
-    """Build the adapter that validates one property on its own.
+def _validate_field(model: type[BaseModel], python_name: str, value: Any) -> Any:
+    """Validate one property on its own, through its model's validator.
 
-    ``field_info.metadata`` holds the ``Field`` constraints
-    (``max_length``, ``ge``, ``le``, ``pattern``, ...), so they are
-    attached to the annotation and a value breaking one is rejected,
-    as it would be on the model itself.
+    Assigning the value on an otherwise empty instance runs everything
+    the model declares for that field: its type, its ``Field``
+    constraints (``max_length``, ``ge``, ``le``, ``pattern``, ...) and
+    its ``@field_validator``s. The other fields, required ones
+    included, stay unset, so one bad field cannot fail the rest.
+
+    A ``@model_validator(mode="after")`` would run too, on an instance
+    holding only this field, so property models must not declare one.
+
+    Raises:
+        ValidationError: The value is not valid for the field. The
+            first ``loc`` entry of each error is ``python_name``.
     """
 
-    annotation = field_info.annotation
-    if field_info.metadata:
-        annotation = Annotated[annotation, *field_info.metadata]
-    return TypeAdapter(annotation)
+    instance = model.model_construct()
+    model.__pydantic_validator__.validate_assignment(instance, python_name, value)
+    return getattr(instance, python_name)
 
 
 def validate_properties(
@@ -90,8 +96,8 @@ def validate_properties(
     Unknown keys (not in either schema) → dropped with
     ``reason="unknown_field"``.
 
-    Type or ``Field``-constraint failures → dropped with
-    ``reason=<pydantic-msg>``.
+    Type, ``Field``-constraint or ``@field_validator`` failures →
+    dropped with ``reason=<pydantic-msg>``.
     Valid fields are kept verbatim in the returned dict. The function
     **never raises** — that's the whole point: a single bad LLM
     emission must not destroy the row.
@@ -115,10 +121,11 @@ def validate_properties(
     # Build the combined field map. ``extras`` wins when both define
     # the same key — matches Pydantic's own multiple-inheritance MRO.
     combined_fields: dict[str, Any] = {}
-    if schema is not None:
-        combined_fields.update(schema.model_fields)
-    if extras is not None:
-        combined_fields.update(extras.model_fields)
+    field_owners: dict[str, type[BaseModel]] = {}
+    for model in (schema, extras):
+        if model is not None:
+            combined_fields.update(model.model_fields)
+            field_owners.update(dict.fromkeys(model.model_fields, model))
 
     # If neither schema nor extras was supplied (no typed properties on
     # this row type), every key is unknown.
@@ -133,8 +140,8 @@ def validate_properties(
     # ``Field(alias=...)`` is the alias, not the Python name.
     # ``key_to_python_name`` maps every accepted key (both Python name
     # and alias when present) onto the Python field name so the
-    # ``TypeAdapter`` annotation lookup works regardless of how the
-    # caller spelled it. Validated keys are stored under the wire-form
+    # field lookup works regardless of how the caller spelled it.
+    # Validated keys are stored under the wire-form
     # key (alias when present, Python name otherwise) so the on-disk
     # shape preserves the LLM's emitted key — important for
     # ``FactProperties.object``, which is named ``object_`` in Python
@@ -157,19 +164,18 @@ def validate_properties(
             continue
         wire_key = python_name_to_wire_key[python_name]
         try:
-            adapter = _field_adapter(combined_fields[python_name])
-            validated[wire_key] = adapter.validate_python(value)
+            validated[wire_key] = _validate_field(
+                field_owners[python_name], python_name, value
+            )
         except ValidationError as e:
             # Compact the Pydantic error message — full validators
             # include the schema URL which is noisy in the audit row.
             reason = "; ".join(
-                f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+                f"{'.'.join(str(p) for p in err['loc'][1:]) or '<root>'}: {err['msg']}"
                 for err in e.errors()
             )
             drops.append(FieldDrop(field=key, value=value, reason=reason))
         except Exception as e:  # noqa: BLE001
-            # Some types (e.g. exotic forward refs) can raise non-
-            # ValidationError at adapter construction. Treat the same.
             drops.append(FieldDrop(field=key, value=value, reason=str(e)))
 
     return validated, drops
