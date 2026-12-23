@@ -305,14 +305,14 @@ async def visualize_memory_structure(
     With a ``query``, the view narrows to the passages that matched: the
     retrieved parent chunks, their documents and only the child chunks that
     matched (not every child of the parent), ranked by
-    relevance (the ``Documents`` slider shows every match by default). With NO
+    relevance (the ``Documents`` slider shows every match by default). With no
     query (the default), it draws the 250 most-recent documents; the slider
     shows 100 of them and reveals the rest. A query that matches nothing, or an empty
     memory, answers a plain sentence instead of a picture.
 
     The view is rendered as a self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -422,7 +422,7 @@ async def visualize_memory_embeddings(
     how the memory is organised. ``hulls=true`` outlines each cluster. The
     clustering runs nightly and on demand; chunks it has not placed yet are
     left off and the answer starts with an "x/y chunks don’t have a 2D
-    embedding" warning — with no clustering run at all, that warning IS the
+    embedding" warning — with no clustering run at all, that warning is the
     answer (there is nothing to draw).
 
     With a ``query``, only the child chunks a hybrid (vector + text)
@@ -435,7 +435,7 @@ async def visualize_memory_embeddings(
 
     The view is rendered as a self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -592,13 +592,13 @@ async def ingest_url(url: str, ctx: Context) -> str:
 
     Answers an **Ingest receipt** — ``{"source_uri", "duplicate",
     "document_id", "flow_run_id", "status"}``. ``source_uri`` is the memory's
-    natural key for the source. ``duplicate: true`` means it was ALREADY in
+    natural key for the source. ``duplicate: true`` means it was already in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
     re-ingested — tell the user it is already known. ``duplicate: false`` means
-    ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
+    one ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
-    extraction run out-of-band, so the source is NOT searchable yet when this
+    extraction run out-of-band, so the source is not searchable yet when this
     returns. The answer also echoes the ``url`` you passed;
     ``source_uri`` may differ from it (a YouTube link canonicalises to
     ``https://www.youtube.com/watch?v=<id>``).
@@ -638,17 +638,17 @@ async def ingest_file(
     """Ingest a file's text content into memory.
 
     The server never opens ``file_path`` — it may not share a filesystem with
-    you. Read the file YOURSELF and pass its text as ``content``.
+    you. Read the file yourself and pass its text as ``content``.
 
     Answers an **Ingest receipt** — ``{"source_uri", "duplicate",
     "document_id", "flow_run_id", "status"}``. ``source_uri`` is the memory's
-    natural key for the source. ``duplicate: true`` means it was ALREADY in
+    natural key for the source. ``duplicate: true`` means it was already in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
     re-ingested — tell the user it is already known. ``duplicate: false`` means
-    ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
+    one ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
-    extraction run out-of-band, so the source is NOT searchable yet when this
+    extraction run out-of-band, so the source is not searchable yet when this
     returns. The answer also echoes the ``file_path`` you passed
     (``source_uri`` is ``file://<path>``).
 
@@ -656,7 +656,7 @@ async def ingest_file(
     ``retryable`` is true.
 
     Args:
-        file_path: Absolute path of the file on YOUR machine. Identity only:
+        file_path: Absolute path of the file on your machine. Identity only:
             it becomes the dedup key (source_uri) and default title, so always
             pass the same absolute form for the same file.
         content: The file's text, read by you (convert non-text formats to
@@ -695,16 +695,15 @@ async def search_web(
     """Run an on-demand web search.
 
     Bing organic results via Bright Data's SERP API — Google is not offered:
-    its organic links are opaque `/goto` tokens the SERP zone cannot resolve
-    (2026-10).
+    its organic links are opaque `/goto` tokens the SERP zone cannot resolve.
 
     Returns SERP results (rank, title, URL, snippet) directly to the caller.
-    By default, does NOT ingest anything into memory — call
+    By default, does not ingest anything into memory — call
     `ingest_url` afterwards on URLs you want to keep, or call `search_web`
     with `ingest=true` for ingestion.
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
-    ``retryable`` is true. (The nested ``ingest`` block of a SUCCESSFUL answer
+    ``retryable`` is true. (The nested ``ingest`` block of a successful answer
     is a sub-result, not an envelope: it reports ``triggered`` plus, on a
     failed trigger, its own ``error`` text.)
 
@@ -714,8 +713,8 @@ async def search_web(
         country: Optional 2-letter ISO country code for geo-targeting (e.g. "us").
         language: Optional language, mapped to Bing's `setLang` (e.g. "en" or
             "en-US").
-        ingest: If true, submit ONE `offline-pipeline` run that stores the
-            selected pages. They are NOT searchable until the memory pipeline
+        ingest: If true, submit one `offline-pipeline` run that stores the
+            selected pages. They are not searchable until the memory pipeline
             processes them. Default false.
         ingest_top_k: When `ingest=true`, ingest only the first K URLs from
             the SERP results. Ignored if `ingest_urls` is provided.
@@ -850,13 +849,13 @@ async def scrape_web(
 ) -> str:
     """Fetch the rendered content of one or more URLs without ingesting.
 
-    Returns markdown (or HTML) for each URL directly to the caller. Does NOT
-    write to MongoDB and does NOT trigger memory extraction. Pair with
+    Returns markdown (or HTML) for each URL directly to the caller. Does not
+    write to MongoDB and does not trigger memory extraction. Pair with
     ``search_web`` to read SERP results inline; call ``ingest_url``
     afterwards on whichever URLs are worth keeping.
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
-    ``retryable`` is true. Per-URL failures are NOT errors: they come back
+    ``retryable`` is true. Per-URL failures are not errors: they come back
     inside ``results`` with ``success: false``.
 
     Args:
@@ -932,13 +931,13 @@ async def ingest_conversation(
 
     Answers an **Ingest receipt** — ``{"source_uri", "duplicate",
     "document_id", "flow_run_id", "status"}``. ``source_uri`` is the memory's
-    natural key for the source. ``duplicate: true`` means it was ALREADY in
+    natural key for the source. ``duplicate: true`` means it was already in
     memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
     re-ingested — tell the user it is already known. ``duplicate: false`` means
-    ONE ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
+    one ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
     ``status`` its Prefect state, normally ``"scheduled"``): ingestion +
-    extraction run out-of-band, so the source is NOT searchable yet when this
+    extraction run out-of-band, so the source is not searchable yet when this
     returns. The chunk rows (and, in ``graphrag``, the people /
     tasks / preferences and their relationships) are written out-of-band by a
     worker.
@@ -955,7 +954,7 @@ async def ingest_conversation(
             verbatim — so two callers passing the same ``session_uri``
             dedupe to a single Document even if the text changes between
             calls. When omitted, falls back to a content-hash
-            ``conversation://`` URI (Phase-1 behavior).
+            ``conversation://`` URI.
         session_started_at: Optional ISO-8601 UTC timestamp marking when
             the session began (e.g. ``"2026-05-17T14:30:00Z"``). Stored
             on ``Document.metadata["session_started_at"]``. Must be

@@ -120,7 +120,7 @@ async def visualize_memory_structure(
     With a ``query``, runs semantic + text search with graph expansion (same
     engine as ``search_memory``) and visualizes that subgraph; its
     ``Documents`` slider ranks the result's documents by search relevance and
-    shows every one by default (slide left to keep the best matches). With NO query
+    shows every one by default (slide left to keep the best matches). With no query
     (the default), visualizes the user's memory graph built from its most-recent
     documents (the Full graph). Renders read-only
     in an interactive Sigma.js force-directed view — use this when the user wants
@@ -128,7 +128,7 @@ async def visualize_memory_structure(
 
     The view is rendered as a self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -226,7 +226,7 @@ async def query_memory(
     same graph view as ``visualize_memory_structure`` comes along as a
     self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -293,7 +293,7 @@ async def search_memory(
     same graph view as ``visualize_memory_structure`` comes along as a
     self-contained HTML file: the result carries a
     ``graphs://<name>.html.gz`` resource link that expires after a few
-    minutes (and, on a local stdio server, the file path too) — do NOT
+    minutes (and, on a local stdio server, the file path too) — do not
     re-author the HTML yourself. If a local path is given just share it.
     Read the linked
     `graphs://…html.gz` resource — an `application/gzip` blob: write its
@@ -311,7 +311,7 @@ async def search_memory(
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
     ``retryable`` is true. A blank query is ``invalid_input`` (not retryable) —
-    the SAME guard, message and code as the rag ``search_memory``, so a model
+    the same guard, message and code as the rag ``search_memory``, so a model
     sees one behaviour across both **Memory mode**s.
     """
 
@@ -374,8 +374,8 @@ async def deep_search_memory(
         session_id: Optional session identifier for the output directory.
 
     Errors answer ``{error_type, retryable, message}`` — retry only when
-    ``retryable`` is true. An empty memory is NOT an error: it answers the
-    plain string "No results found."; a BLANK query is ``invalid_input``.
+    ``retryable`` is true. An empty memory is not an error: it answers the
+    plain string "No results found."; a blank query is ``invalid_input``.
     """
 
     if not query.strip():

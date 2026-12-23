@@ -107,7 +107,7 @@ Use this decision tree for any proposition of the form
    "target": "dark mode", "context": "in editors",
    "strength": "strong"}}`.
 
-   STRICT-MODE POLICY (per `plan.md:461-465`):
+   STRICT-MODE POLICY:
      * Preferences are first-person only. If the speaker attributes
        a preference to a third party ("Alice prefers vegetarian
        food"), DO NOT emit a `preference` node - emit a `fact`
