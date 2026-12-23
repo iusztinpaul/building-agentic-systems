@@ -192,9 +192,13 @@ class YouTubeConfig(BaseModel):
 
 
 class XConfig(BaseModel):
-    """Timing of one Bright Data collection of an X post, which takes about 10 seconds."""
+    """Timing of one Bright Data collection of an X post.
 
-    brightdata_timeout_seconds: float = 120.0
+    A collection took 10 seconds in one run and more than 120 in another, so the
+    timeout matches the one of YouTube.
+    """
+
+    brightdata_timeout_seconds: float = 600.0
     brightdata_poll_interval_seconds: float = 3.0
 
 
