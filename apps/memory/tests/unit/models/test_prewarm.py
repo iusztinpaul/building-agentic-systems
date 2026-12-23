@@ -38,10 +38,17 @@ class _Model:
         self.warms += 1
 
 
-def _running_tasks() -> set[asyncio.Task[Any]]:
-    """Subtract a reading taken before the call: the event loop is shared."""
+def _unfinished_warms() -> set[asyncio.Task[Any]]:
+    """Only the tasks of a ``_Model`` count, because the idle PyMongo client shares
+    the event loop and starts tasks of its own at any moment.
+    """
 
-    return {task for task in asyncio.all_tasks() if not task.done()}
+    return {
+        task
+        for task in asyncio.all_tasks()
+        if not task.done()
+        and getattr(task.get_coro(), "cr_code", None) is _Model.ensure_warm.__code__
+    }
 
 
 async def test_distinct_servers_warm_concurrently() -> None:
@@ -80,25 +87,23 @@ async def test_the_first_failure_cancels_and_reaps_the_sibling() -> None:
     sibling = _Model("app-a", release=asyncio.Event())
     failure = ModelError("HTTP 403")
     dead = _Model("app-b", release=sibling.entered, error=failure)
-    before = _running_tasks()
 
     with pytest.raises(ModelError) as exc_info:
         await asyncio.wait_for(prewarm_models(dead, sibling), timeout=1)
 
     assert exc_info.value is failure
     assert sibling.cancelled
-    assert _running_tasks() - before == set()
+    assert _unfinished_warms() == set()
 
 
 async def test_a_model_that_cannot_be_scheduled_leaves_no_task_behind() -> None:
     blocked = _Model("app-a", release=asyncio.Event())
     not_async = SimpleNamespace(warm_key="app-b", ensure_warm=lambda: None)
-    before = _running_tasks()
 
     with pytest.raises(TypeError):
         await prewarm_models(blocked, not_async)
 
-    assert _running_tasks() - before == set()
+    assert _unfinished_warms() == set()
 
 
 class TestModalBackedModels:
