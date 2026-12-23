@@ -1,6 +1,7 @@
 ---
 name: implement-issues
 description: "Implement GitHub issues labeled `ready-for-agent` with pstack, one pull request per issue. Use when asked to implement an issue or to work through the issue queue."
+disable-model-invocation: true
 ---
 
 # Implement issues

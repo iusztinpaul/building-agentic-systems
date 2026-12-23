@@ -1,6 +1,7 @@
 ---
 name: to-issues
 description: "Turn a plan, a bug report or the current conversation into GitHub issues that an agent can implement. Use when asked to file, write, split or triage issues."
+disable-model-invocation: true
 ---
 
 # To issues
