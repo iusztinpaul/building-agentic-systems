@@ -1,15 +1,21 @@
-# Tree — your rooted personal assistant
+# Tree: Your rooted personal assistant
 
-A personal assistant rooted in a knowledge-graph memory, powered by ontologies, LLMs, and agents.
+Your personal assistant rooted in your memory.
 
 Code used to support the "Agent Engineering" book written by Paul Iusztin and Maxime Labonne published by Manning.
 
 # Key principles you will respect all over your work
 
 - Always prioritize removing instructions over adding more.
-- Whenever you add a new rule within the memory (such as AGENTS.md), resources or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Good examples: "a 200-token chunk size", "sub-100ms latency". Bad examples: "a powerful architecture", "a robust pipeline".
+- Whenever you add a new harness rule within AGENTS.md or skills, support it with a clear, concise explanation, plus a set of good and bad examples. Good examples: "a 200-token chunk size", "sub-100ms latency". Bad examples: "a powerful architecture", "a robust pipeline".
 
-# Memory
+# Application 
+
+The application is a mono repo split into two core modules: 
+- apps/harness (custom harness; replacement for Claude Code/Pi)
+- apps/memory (the assistant's memory)
+
+## Memory
 
 - **Configuration:**
   1. The root `.env` file holds the credentials and the config needed to boot the harness and memory (see `.env.example`). `apps/memory/src/tree/config/settings.py` loads it.
@@ -17,9 +23,9 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
   3. Operators may override any YAML key with a `TREE_<SECTION>__<KEY>` env var, such as `TREE_EXTRACTION__DEDUP__AUTO_MERGE_THRESHOLD=0.99`. The override is for one-off operations, so never document a knob in `.env.example`.
 - **Entry-point scripts** (`apps/memory/scripts/`, `apps/memory/deploy/`) hold only glue code that calls the logic in `apps/memory/src/tree/`. Each one calls `init_logger()` from `tree.logging` at module level.
 
-# Key software design choices
+# Key software design choices when writing Python
 
-- All dates are timezone aware (UTC by default). We don't accept naive datetime objects.
+- All dates are timezone-aware (UTC by default). We don't accept naive datetime objects.
 - Always add types to function/method parameters and return types — even when they return `None`.
 - Pipelines must be idempotent, retried, and checkpointed.
 - Logging: the native Python logger — never `print`.
@@ -32,9 +38,11 @@ Code used to support the "Agent Engineering" book written by Paul Iusztin and Ma
 
 # Finding documentation
 
-Before writing code against any dependency or external service, use the `tech-docs` skill.
+Before writing code against any dependency or external service, use the `tech-docs` skill to ground your answer in real docs.
 
 # Writing documentation
+
+Written around the book for a top-notch reader experience. Prioritize clarity and use the minimum number of words that convey an idea.
 
 The code is the only source of truth, so the docs never explain what it does. They add what the code cannot hold:
 - the scope of the code and book
@@ -45,27 +53,27 @@ The code is the only source of truth, so the docs never explain what it does. Th
 
 State each idea once and link to it from everywhere else.
 
-## In code
+## Code documentation
 
 Write no comments, only function and class docstrings. A docstring holds what the code cannot show, such as a reason, a constraint or a unit. Good example: "The ids are sorted so that the shard order is the same on every run." Bad examples: a comment that names the next step, an `Args:` entry that repeats the name and the type, a reference to an issue or to a deleted ADR.
 
 The docstring of an MCP tool or of an ontology `*Properties` class is sent to the model, so edit it as a prompt.
 
-## User-facing
+## Repository documentation
+
+### User-facing
 
 - `README.md`: repository landing page + pointers.
 - `apps/memory/README.md` and `apps/harness/README.md`: one paragraph on what the app does and a pointer to the root README's table of contents. Good example: a 5-line README. Bad example: a configuration table or a command reference in the app README (it belongs in a chapter guide).
 - `setup/` and `chapters/chNN/` (one folder per book chapter): all setup and usage docs, so readers run each step as the book reaches it.
   - Every guide reflects a step from the book. Every chapter has a folder, even with no code.
   - Each `chapters/chNN/README.md` holds only the chapter's scope image, quick start, guides, code, commands and resources.
-  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever the chapter's `parts` in `assets/journey/chapters.js` change. Good example: adding `memory_store` to Chapter 11's parts and recapturing `ch11.png`. Bad example: an image that still shows the old highlights.
-  - Agent prompts don't go in any README, as the `teach-me` skill guides readers. The root README alone tells readers how to start it.
-  - Guides that go beyond the book's main path carry a `bonus_` prefix, and the cloud deployment ones an `optional_` prefix, as everything also runs locally.
+  - The scope image (`assets/chapters/chNN.png`) is the chapter's "This chapter" view of `assets/journey/map.html`, so readers see the chapter's place in the system at a glance. Recapture it whenever the chapter's `parts` in `assets/journey/chapters.js` change.
   - File names have at most 4 words, number and prefix included, so they stay easy to scan. Good examples: `chapters/ch03/02_optional_deploying_mongodb.md`, `chapters/ch05/03_bonus_modal_embeddings.md`. Bad examples: `guides/3_2_3_deploying_mongodb.md` (no chapter folder, section number in the name), `04_deploy_memory_pipeline_to_prefect_cloud.md` (8 words).
 
-## Agent-facing
+### Agent-facing
 
-- `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters. When a chapter's scope changes, update its entry in `assets/journey/chapters.js`, which also drives the map in `assets/journey/map.html`.
+- `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
 - `docs/agents/`: core agent documentation.
 - `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps.
 
