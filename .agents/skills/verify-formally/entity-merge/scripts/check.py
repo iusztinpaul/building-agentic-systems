@@ -145,12 +145,10 @@ def review(a: str, b: str, decision: ReviewDecision) -> tuple[str, Operation]:
 
 
 def confirm(a: str, b: str) -> tuple[str, Operation]:
-    """Confirm that two people are the same."""
     return review(a, b, ReviewDecision.CONFIRM)
 
 
 def reject(a: str, b: str) -> tuple[str, Operation]:
-    """Reject that two people are the same."""
     return review(a, b, ReviewDecision.REJECT)
 
 
@@ -241,7 +239,6 @@ class _SameNameResolver:
     async def resolve(
         self, name: str, entity_type: NodeType, *candidates: Any
     ) -> ResolvedEntity:
-        """Return the name unchanged."""
         return ResolvedEntity(
             original_name=name,
             canonical_name=name,

@@ -1,9 +1,4 @@
-"""Base protocol and abstract class for resolvers.
-
-A resolver maps an input name + entity type to a :class:`ResolvedEntity`.
-The chain composition (alias → exact → fuzzy → semantic) is wired in #009;
-this module exposes only the interface every concrete resolver implements.
-"""
+"""Interface and base class of the resolvers."""
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
@@ -16,8 +11,6 @@ from tree.memory.graph.resolution.types import ResolvedEntity, _normalize
 
 @runtime_checkable
 class BaseResolver(Protocol):
-    """Structural type for the resolver chain. Useful for typing."""
-
     def resolve(
         self,
         name: str,
@@ -35,13 +28,6 @@ class BaseResolver(Protocol):
 
 
 class AbstractResolver(ABC):
-    """Concrete ABC every resolver in this package inherits from.
-
-    Concrete classes implement :meth:`resolve`. The default
-    :meth:`resolve_batch` loops over inputs sequentially — subclasses can
-    override for vectorized backends (e.g. embedding-based search).
-    """
-
     @staticmethod
     def _normalize(text: str) -> str:
         return _normalize(text)
@@ -54,11 +40,9 @@ class AbstractResolver(ABC):
         candidate_names: Iterable[str],
         existing_aliases: Mapping[str, list[str]] | None = None,
     ) -> ResolvedEntity:
-        """Return a :class:`ResolvedEntity` for ``name``.
+        """Resolve ``name`` against the candidates.
 
-        Implementations MUST return a fully-populated :class:`ResolvedEntity`
-        even when no match is found (``match_type="none"``,
-        ``confidence=0.0``, ``canonical_name=name``).
+        Without a match, return the result of ``_no_match`` instead of raising.
         """
 
     def resolve_batch(
@@ -67,10 +51,9 @@ class AbstractResolver(ABC):
         candidate_names: Iterable[str],
         existing_aliases: Mapping[str, list[str]] | None = None,
     ) -> list[ResolvedEntity]:
-        """Resolve each ``(name, entity_type)`` tuple in order.
+        """Resolve each entity in order.
 
-        Materializes ``candidate_names`` once because it may be a generator
-        that callers expect to reuse across every input.
+        ``candidate_names`` may be a generator, so it is read into a list once.
         """
 
         candidates = list(candidate_names)
@@ -80,8 +63,6 @@ class AbstractResolver(ABC):
         ]
 
     def _no_match(self, name: str, entity_type: NodeType) -> ResolvedEntity:
-        """Construct the standard "no match" :class:`ResolvedEntity`."""
-
         return ResolvedEntity(
             original_name=name,
             canonical_name=name,

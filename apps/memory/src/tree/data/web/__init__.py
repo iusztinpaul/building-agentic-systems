@@ -1,4 +1,4 @@
-"""Web data sources backed by Bright Data Web Unlocker."""
+"""Web data sources backed by Bright Data."""
 
 from tree.data.web.web_serp import SearchResult, search
 from tree.data.web.web_unlocker import (

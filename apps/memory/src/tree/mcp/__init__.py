@@ -1,8 +1,6 @@
-"""MCP layer — the ONLY harness↔memory boundary (ADR-008 §5).
+"""MCP layer, the only interface between the harness and the memory.
 
-Deliberately EMPTY: re-exporting ``mcp`` here would import ``tree.mcp.server``
-(and Mongo, Prefect and Opik with it) for every importer of any submodule —
-including the pure-client **Session-end hook** (``tree.mcp.hooks``), which must
-stay stdlib + ``fastmcp`` + ``pydantic`` at runtime, not just in its own source.
-Import the server explicitly: ``from tree.mcp.server import mcp``.
+This module re-exports nothing. An import here would load MongoDB, Prefect and
+Opik for every submodule, including the **Session-end hook**, which depends
+only on ``fastmcp`` and ``pydantic``.
 """

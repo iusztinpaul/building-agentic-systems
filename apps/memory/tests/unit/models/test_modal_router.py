@@ -1,9 +1,4 @@
-"""Unit tests for the text readers of :mod:`tree.models.modal_router`.
-
-The routing decision itself is tested through the driver, in
-``tests/unit/scripts/test_modal_model_script.py``. ``fixtures/real_*.txt`` are
-captured outputs of the live ``modal`` CLI.
-"""
+"""``fixtures/real_*.txt`` are captured outputs of the live ``modal`` CLI."""
 
 import logging
 from pathlib import Path
@@ -109,8 +104,6 @@ def _card(base_model: Any = None, relation: str | None = None) -> dict[str, Any]
 
 
 class TestHfBaseModels:
-    """``hub`` answers the Hugging Face API in process."""
-
     @pytest.mark.parametrize(
         ("card", "bases"),
         [

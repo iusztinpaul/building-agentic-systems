@@ -1,4 +1,4 @@
-"""Data pipeline: coordinator + worker deployments (#068, ADR-002 §3 amended #066)"""
+"""The data **Coordinator** and **Worker** flows."""
 
 import asyncio
 import logging
@@ -32,7 +32,6 @@ from tree.data.huggingface.arxiv_dataset_pipeline import (
     ingest_arxiv_dataset,
 )
 
-# The per-platform unified batch flows, referenced directly in ``_PLATFORM_PIPELINES``.
 from tree.data.substack.substack_pipeline_batch import ingest_substack_batch
 from tree.data.web.web_pipeline import ingest_web_batch
 from tree.data.youtube.youtube_pipeline_batch import ingest_youtube_batch
@@ -51,23 +50,14 @@ from tree.observability import (
 )
 from tree.sharding import _shard_failure_reason
 
-# Pipeline-identity tags, shared 1:1 with this pipeline's Prefect deployment /
-# flow-run tags (``prefect.tags(*_DATA_TAGS)`` below).
 _DATA_TAGS = TAGS_DATA_OFFLINE
 _DATA_METADATA = pipeline_metadata("data")
 
 logger = logging.getLogger(__name__)
 
-# Round-trips a serialized shard (``list[dict]``) back to the typed discriminated
-# union. The ``type`` discriminator survives the JSON round-trip Prefect performs on
-# flow-run parameters, so the worker reconstructs the exact ``SourceEntry`` objects
-# the coordinator partitioned.
 _SOURCES_ADAPTER: TypeAdapter[list[SourceEntry]] = TypeAdapter(list[SourceEntry])
 
 
-# Registry: HuggingFace dataset id → ETL handler. Handlers take the dispatched
-# entry itself, so a new knob on the source model reaches the flow without a
-# wrapper to unpack it.
 _HUGGINGFACE_DATASET_HANDLERS: dict[
     str,
     Callable[[HuggingFaceDatasetSource, PydanticObjectId], Awaitable[list[Document]]],
@@ -81,21 +71,11 @@ _BatchFn = Callable[[list[SourceEntry], PydanticObjectId], Awaitable[list[Docume
 
 @dataclass(frozen=True)
 class PlatformPipeline:
-    """One platform's unified pipeline, fed the shard's entries for that platform.
-
-    ``source_types`` selects the entries via ``isinstance`` (a tuple, since a platform
-    spans both its RSS and single-source kinds — e.g. Substack RSS + article).
-    ``batch_fn`` is the unified per-platform flow; ``label`` names it in log lines.
-    """
-
     source_types: tuple[type[SourceEntry], ...]
     batch_fn: _BatchFn
     label: str
 
 
-# One unified pipeline per platform. Order is load-bearing — it fixes the ingestion
-# order Substack → YouTube → Web (last/catch-all) and the order their log lines are
-# emitted. Each pipeline flattens its platform's single + RSS sources into one batch.
 _PLATFORM_PIPELINES: list[PlatformPipeline] = [
     PlatformPipeline(
         (SubstackRssSource, SubstackArticleSource),
@@ -116,12 +96,11 @@ _PLATFORM_PIPELINES: list[PlatformPipeline] = [
 
 
 def _coerce_sources(sources: list[Any]) -> list[SourceEntry]:
-    """Coerce a worker ``sources`` argument to typed ``SourceEntry`` objects.
+    """Return the sources as typed entries.
 
-    The worker is dispatched by the coordinator with the shard serialized as a
-    ``list[dict]`` (Prefect JSON-serializes flow-run parameters). Already-typed
-    ``SourceEntry`` instances (e.g. a direct in-process call in a test) pass through
-    unchanged; dicts are re-parsed via the discriminated-union ``TypeAdapter``.
+    Prefect serializes flow-run parameters to JSON, so the entries that the
+    **Coordinator** sends arrive as dicts. An in-process caller can pass typed
+    entries.
     """
 
     if all(not isinstance(s, dict) for s in sources):
@@ -135,29 +114,20 @@ async def offline_ingest_batch(
     user_id: PydanticObjectId,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> list[Document]:
-    """Ingest a list of typed source entries by grouping them by platform.
+    """Ingest the sources, one **Platform** after the other.
 
-    Hands each platform's entries (its RSS + single sources together) to one unified
-    per-platform pipeline, scoped to the entries handed in (a shard, or the full
-    configured list). A platform absent from ``sources`` is skipped with a scoped
-    "skipped: no entries" log line.
-
-    ``opik_trace_headers`` attaches this task's span to the worker flow's trace.
+    ``tracked_span`` consumes ``opik_trace_headers``. In-process subflows do not
+    inherit the tags of the worker deployment, so each call sets them.
     """
 
     all_ingested: list[Document] = []
 
-    # --- Per-platform unified pipelines (Substack → YouTube → Web) ---
-    # Each platform flattens its single + RSS sources into a single batch; order is
-    # load-bearing (Web last/catch-all).
     for platform in _PLATFORM_PIPELINES:
         entries = [s for s in sources if isinstance(s, platform.source_types)]
         if entries:
             logger.info(
                 "Starting %s pipeline with %d source(s)", platform.label, len(entries)
             )
-            # Tag the leaf flow run — the in-process sub-flows don't inherit the
-            # worker deployment's tags, so we apply them at the call site.
             with tags(*_DATA_TAGS):
                 docs = await platform.batch_fn(entries, user_id)
             all_ingested.extend(docs)
@@ -165,7 +135,6 @@ async def offline_ingest_batch(
         else:
             logger.info("%s pipeline skipped: no entries configured", platform.label)
 
-    # --- HuggingFace datasets (one call per entry, dispatched by dataset id) ---
     hf_entries = [s for s in sources if isinstance(s, HuggingFaceDatasetSource)]
     if hf_entries:
         for entry in hf_entries:
@@ -194,42 +163,19 @@ async def offline_ingest_batch(
     return all_ingested
 
 
-# ---------------------------------------------------------------------------
-# Worker flow — data-etl-worker (#068)
-# ---------------------------------------------------------------------------
-
-
 @flow(name="data-etl-worker", log_prints=True)
 async def data_etl_worker(
     user_id: PydanticObjectId,
     sources: list[Any],
     opik_trace_headers: dict[str, str] | None = None,
 ) -> list[Document]:
-    """Ingest a SUBSET (shard) of the configured sources under ``user_id``.
+    """Ingest one shard of the configured sources.
 
-    Reuses the existing per-source-type batch logic: groups ``sources`` by
-    discriminated-union variant and runs the existing batch sub-flow for each variant
-    present in the shard (Substack RSS/article, YouTube RSS/video, HuggingFace dataset
-    with unknown-id ``ValueError``, web via ``ingest_web_url_batch`` (last)). A variant
-    absent from the shard is skipped. This is PURE ingestion: NO partitioning, NO
-    ``run_deployment``,
-    NO coordination, NO indexing (the data pipeline never indexes).
-
-    ``sources`` arrives serialized (``list[dict]``) when dispatched by the
-    coordinator (Prefect JSON-serializes flow-run parameters); already-typed
-    ``SourceEntry`` objects pass through unchanged. The shard is re-parsed to the
-    typed discriminated union before grouping.
-
-    Observability: configures Opik at entry (subprocess-safe) and owns ONE trace.
-    ``opik_trace_headers`` is forwarded by the data coordinator so the worker
-    nests under the coordinator's trace; ``None`` (standalone trigger) starts a
-    fresh trace.
+    Without ``opik_trace_headers`` the run starts its own trace.
 
     Raises:
-        PartialIngestError: the WHOLE shard ran, but one or more items (an
-            article, video, feed or dataset row) failed inside it — so the run
-            ends Failed, with an ``items_failed=<n>; first: …`` message the data
-            coordinator reads back (:func:`tree.data.batch.parse_items_failed`).
+        PartialIngestError: Items failed. It is raised after all sources ran,
+            and the **Coordinator** reads the count from its message.
     """
 
     configure_opik()
@@ -255,16 +201,9 @@ async def data_etl_worker(
                 raise PartialIngestError(item_failures_message(tally))
             return ingested
     finally:
-        # Flush batched Opik telemetry (fail-open; no-op without OPIK_API_KEY).
         flush_opik()
 
 
-# ---------------------------------------------------------------------------
-# Source-shard fan-out (coordinator path)
-# ---------------------------------------------------------------------------
-
-
-# Platform buckets for the data coordinator's GROUP-BY-PLATFORM partition
 _NON_HF_PLATFORMS: list[tuple[str, tuple[type[SourceEntry], ...]]] = [
     ("substack", (SubstackRssSource, SubstackArticleSource)),
     ("youtube", (YouTubeRssSource, YouTubeVideoSource)),
@@ -275,40 +214,19 @@ _NON_HF_PLATFORMS: list[tuple[str, tuple[type[SourceEntry], ...]]] = [
 def _partition_sources_by_platform(
     sources: list[SourceEntry],
 ) -> list[list[SourceEntry]]:
-    """Partition the configured sources into the shards the coordinator dispatches.
+    """Split the sources into shards, one per **Worker** run.
 
-    The data coordinator's shard map (#072, ADR-002 §3 amendment #070–#074), replacing
-    the old count-based ``_partition_into_shards``. Pure decision logic (no DB, no
-    Prefect, order-stable) so it is unit-testable directly. Returns the FULL list of
-    shards — each a ``list[SourceEntry]`` — that the coordinator ``model_dump()``s and
-    hands to the unchanged :func:`_fan_out_data` (one ``data-etl-worker`` run per shard):
-
-    * **Non-HuggingFace → one HOMOGENEOUS shard per Platform bucket present.** Variants
-      sharing a Platform are grouped (``substack_rss`` + ``substack_article`` → one
-      ``substack`` shard; ``youtube_rss`` + ``youtube_video`` → one ``youtube`` shard;
-      ``web`` → one ``custom`` shard), preserving each Platform's internal configured
-      order. The worker's existing ``offline_ingest_batch`` ``isinstance`` routing then
-      batches per VARIANT inside the homogeneous shard, so the worker is unchanged. A
-      Platform absent from config emits no shard.
-    * **HuggingFace → ``num_workers`` single-entry offset-Window shards per entry.** Each
-      ``HuggingFaceDatasetSource`` is expanded via :func:`arxiv_window_entries` into its
-      disjoint windows (the configured entry is never mutated); each window is its OWN
-      single-entry shard ``[windowed_entry]``. Multiple HF entries fan out independently.
-      ``max_samples == 0`` emits no shard for that entry.
-
-    Shard order: the non-HF Platform buckets first (in ``_NON_HF_PLATFORMS`` order), then
-    the HF window shards in configured-entry order. Empty sources ⇒ ``[]`` (a no-op).
+    Each **Platform** gets one shard, except Hugging Face. A Hugging Face entry
+    gets one shard per **Window**.
     """
 
     shards: list[list[SourceEntry]] = []
 
-    # --- Non-HuggingFace: one homogeneous shard per Platform bucket present ---
     for _platform, variant_types in _NON_HF_PLATFORMS:
         bucket = [s for s in sources if isinstance(s, variant_types)]
         if bucket:
             shards.append(bucket)
 
-    # --- HuggingFace: num_workers disjoint offset-window shards per entry ---
     for entry in sources:
         if isinstance(entry, HuggingFaceDatasetSource):
             shards.extend([window] for window in arxiv_window_entries(entry))
@@ -317,34 +235,26 @@ def _partition_sources_by_platform(
 
 
 def _get_run_logger() -> logging.Logger:
-    """Prefect run logger inside a flow/task; the module logger otherwise.
+    """Return the Prefect run logger, or the module logger outside a flow run.
 
-    Lets the pure helpers log through ``caplog`` when invoked outside a flow
-    run (unit tests call them directly).
+    Unit tests call the helpers outside a flow run and read the logs from
+    ``caplog``.
     """
 
     try:
         return get_run_logger()  # type: ignore[return-value]
-    except Exception:  # noqa: BLE001 — Prefect raises a typed context error
+    except Exception:  # noqa: BLE001
         return logger
 
 
 @dataclass
 class DataFanOutStats:
-    """Per-run accounting for the source-shard fan-out (coordinator path).
+    """Shard counts of one data run.
 
-    Mirrors the memory ``FanOutStats`` shape (``shards_total`` / ``succeeded`` /
-    ``failed`` / ``failures``) so the two splits report identically. The data
-    coordinator does NOT collect per-shard ``Document`` lists back — the worker
-    persists documents directly, so the coordinator only needs the fan-out
-    accounting. ``failures`` maps the failing shard index (string) to the
-    exception message so one shard's blow-up is logged and isolated, never
-    aborting the others.
-
-    ``items_failed`` / ``item_failures`` count the OTHER partial-ingest shape: a
-    shard that ran to the end but dropped items inside it (#174). Such a shard is
-    ``succeeded``, not ``failed``; ``item_failures`` maps it to its worker's
-    failure message (which carries the per-shard count and first error).
+    A shard that ran to the end but dropped items counts as ``succeeded``.
+    ``items_failed`` counts those items. ``failures`` and ``item_failures`` map
+    the shard index to the failure message. The **Coordinator** prefixes the
+    index with the user id.
     """
 
     shards_total: int = 0
@@ -362,38 +272,10 @@ async def _fan_out_data(
     run_deployment: Any,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> DataFanOutStats:
-    """Fan one worker dispatch out per shard, isolate failures, NO trailing step.
+    """Dispatch one worker run per shard and isolate the failure of each shard.
 
-    Pure coordination core (no DB, no partitioning) so the gather /
-    failure-isolation contract is unit-testable directly. ``run_deployment`` is
-    injected (the Prefect entrypoint in the flow; a fake in tests).
-
-    * One ``data-etl-worker`` run per shard under
-      ``asyncio.gather(return_exceptions=True)``, each carrying
-      ``{user_id, sources}`` — the coordinator dispatches a DISTINCT worker
-      deployment, so there is NO recursion and NO ``num_shards`` child key (the
-      worker has no such param). A single shard's exception is caught, logged,
-      recorded in ``stats.failures``, and the gather still completes for the
-      others (ADR-002 §3).
-    * A shard counts as succeeded only when its flow run comes back COMPLETED
-      (``_shard_failure_reason``, #095) — or failed solely on items (next
-      bullet). ``run_deployment`` RETURNS a Failed /
-      Crashed / Cancelled run instead of raising, so counting "it returned" as
-      success let this summary — the operator's main signal that an offline run
-      worked — read ``succeeded=1 failed=0`` while two workers had hard-failed
-      and their documents were missing.
-    * A worker that failed ONLY because items inside its shard failed (its
-      state message carries ``items_failed=<n>``, see :func:`data_etl_worker`)
-      ran the whole shard, so it counts as succeeded and its ``n`` goes to
-      ``stats.items_failed`` / ``stats.item_failures`` instead (#174).
-    * NO trailing/index run — the data pipeline only produces ``documents``;
-      there is no index. This function fires EXACTLY ``len(shards)`` worker runs
-      and nothing else.
-
-    ``opik_trace_headers`` (the coordinator's distributed-trace headers) is
-    forwarded to every worker as a flow parameter so the coordinated data run
-    renders as ONE Opik trace across ``run_deployment``'s process hop. ``None``
-    is simply not forwarded — each worker then starts its own trace.
+    Every worker gets ``opik_trace_headers`` so that the whole run shows as one
+    Opik trace.
     """
 
     log = _get_run_logger()
@@ -460,23 +342,9 @@ async def _fan_out_data(
     return stats
 
 
-# ---------------------------------------------------------------------------
-# Coordinator flow — data-etl-coordinator (#068)
-# ---------------------------------------------------------------------------
-
-
 async def resolve_target_user_ids(
     user_id: PydanticObjectId | None,
 ) -> list[PydanticObjectId]:
-    """Resolve which tenants a data run targets.
-
-    * An explicit ``user_id`` → just that tenant (the manual
-      ``make run-data-pipeline`` path).
-    * ``None`` → every ACTIVE user (the nightly scheduled run fans the SAME
-      global sources out per tenant, mirroring dream consolidation). This branch
-      reads the DB to enumerate active users, so we connect only when needed.
-    """
-
     if user_id is not None:
         return [user_id]
 
@@ -492,16 +360,9 @@ def _resolve_source_set(
     source_files: list[str] | None,
     sources: list[dict[str, Any]] | None,
 ) -> list[SourceEntry]:
-    """Resolve the coordinator's source set: file(s) ++ inline, else the default.
+    """Return the sources of the files and the inline ones, or the default set.
 
-    CONCATENATES (NOT either/or): :func:`load_sources` over ``source_files`` (when
-    given) is followed by the coerced inline ``sources`` (when given), in that
-    order. When BOTH are absent, the set is :func:`default_configured_sources`
-    (backfill + listen). Inline dicts are coerced through the discriminated-union
-    ``_SOURCES_ADAPTER`` — the same ``TypeAdapter`` the worker re-parses shards with.
-
-    ``default_configured_sources`` returns a CACHED list; this never mutates it (it
-    is partitioned into fresh per-platform shards downstream).
+    The default set is a cached list that other modules share. Do not mutate it.
     """
 
     if source_files is None and sources is None:
@@ -521,46 +382,17 @@ async def data_etl_coordinator(
     source_files: list[str] | None = None,
     sources: list[dict[str, Any]] | None = None,
 ) -> DataFanOutStats:
-    """Resolve sources → group by Platform → dispatch ``data-etl-worker`` runs.
+    """Split the sources into shards and dispatch one **Worker** run per shard.
 
-    The operator entrypoint for data ingestion (ADR-002 §3, amended #070–#074;
-    source selection per ADR-003). Resolves its source set via
-    :func:`_resolve_source_set` — ``load_sources(source_files)`` ++ the coerced
-    inline ``sources``, or :func:`default_configured_sources` (backfill+listen) when
-    BOTH are absent — then partitions it via :func:`_partition_sources_by_platform`
-    into:
+    ``source_files`` and ``sources`` add up. Without either, the run ingests the
+    default configured sources. Without ``user_id``, it ingests them for every
+    active user, as the nightly schedule does. Users run one after the other to
+    limit the load to the worker runs of one user.
 
-    * ONE homogeneous ``data-etl-worker`` run per non-HuggingFace **Platform** bucket
-      present (``substack`` / ``youtube`` / ``custom``), AND
-    * ``num_workers`` worker runs per ``HuggingFaceDatasetSource``, one per disjoint
-      offset-**Window** of the dataset.
-
-    Run modes share this one deployment:
-
-    * **Manual** (``user_id`` set) — ``make run-data-pipeline``: ingest the
-      resolved source set for that one tenant (default = backfill+listen, or the
-      operator's ``--source-file`` / ``--uri`` selection).
-    * **Scheduled** (``user_id=None``, ``source_files=["sources/listen.yaml"]``) —
-      the deployment's nightly cron: ingest the polled listen feeds, fanned out
-      across ALL active users.
-
-    Each shard is dispatched via ``run_deployment`` under
-    ``asyncio.gather(return_exceptions=True)`` carrying ``{user_id, sources}`` (the
-    shard's serialized source entries). There is NO recursion (a DISTINCT worker
-    deployment; the worker never calls ``run_deployment``) and NO trailing step — the
-    data pipeline only produces ``documents``; there is no index.
-
-    An empty resolved set ⇒ clean no-op: zero worker dispatch,
-    ``DataFanOutStats(shards_total=0)``. One shard's failure is isolated and recorded
-    in :class:`DataFanOutStats.failures` (keyed ``user_id:shard_index``) while the
-    others proceed; failed items inside a shard land in ``items_failed`` /
-    ``item_failures`` (same keys). The coordinator only records them —
-    ``offline_pipeline`` turns any of them into a Failed run.
+    The stats only record failures. ``offline_pipeline`` turns them into a failed
+    run.
     """
 
-    # Configure Opik in this flow-run process and own ONE trace whose
-    # distributed headers are forwarded to every worker run, so the coordinated
-    # data run renders as a single trace across ``run_deployment``'s process hop.
     configure_opik()
     try:
         with span("data-etl-coordinator", tags=_DATA_TAGS, metadata=_DATA_METADATA):
@@ -595,11 +427,6 @@ async def data_etl_coordinator(
             )
 
             headers = get_distributed_trace_headers()
-            # Fan out per tenant SEQUENTIALLY — each user's shards already gather
-            # in parallel inside _fan_out_data, so a per-user loop bounds the load
-            # at one user's worth of worker runs at a time.
-            # ponytail: sequential across users; parallelize if the nightly window
-            # gets tight with many tenants.
             aggregate = DataFanOutStats()
             for uid in user_ids:
                 stats = await _fan_out_data(

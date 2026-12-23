@@ -29,8 +29,6 @@ _RUN = {"flow_run_id": "fr-1", "tracking_url": "http://prefect/runs/flow-run/fr-
 
 @pytest.fixture
 def request_user_id() -> PydanticObjectId:
-    """The patched **Request user** seam resolves to this module's tenant."""
-
     return _USER_ID
 
 

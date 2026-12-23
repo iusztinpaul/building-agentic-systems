@@ -1,37 +1,11 @@
-"""The ONE place that knows how to wait out a Modal cold start (ADR-009 §11).
+"""Wait out a Modal cold start.
 
-Measured live on 2026-09-20 (`ep-qwen3-embedding-4b`): a scaled-to-zero Modal
-server answers ``GET /health`` with **HTTP 503 in about a second** — it never
-holds the request — and the polling itself is what boots the container. So a
-single GET with a long timeout cannot work: it fails in ~1 s and the timeout
-never helps. This module polls instead, on a bounded schedule, until the server
-answers 200 or the deadline is spent. The `pulse` codebase, whose design this
-ports, measured 503 -> 200 at t = 113 s and a slowest boot of 199 s (a 35B LLM).
+A Modal server that scaled to zero answers ``/health`` with 503 in about a
+second, and the requests make it boot. One request with a long timeout
+therefore never works, and this module polls.
 
-**Warm at use, not at t0.** Modal scales a container back to zero after its idle
-window, so a successful poll is a fact with an expiry date: `pulse` measured an
-endpoint warmed at 09:34 answering 503 to the first ten real calls at 09:40 —
-ten failed documents. :class:`WarmGate` therefore owns ``warmed`` as a HINT: a
-call-time 5xx or connection error (:data:`COLD_CALL_ERRORS`) flips it back,
-re-warms ONCE behind the same single-flight lock and retries the call ONCE.
-
-**A timeout is not cold.** A request that ran into ``modal.request_timeout_s``
-reached a server that is ALIVE and slow — the cold one would have answered 503
-in a second — so it propagates unchanged, with no re-warm and no retry, and
-the client turns it into an ``ExtractionError`` naming the knob.
-
-Two deliberate boundaries:
-
-* **No new exception type.** :class:`~tree.models.exceptions.ModelError` means
-  configuration — waiting will not help; :class:`ExtractionError` means
-  transient. That is the split the Modal client already had, and no caller
-  would branch on a third type.
-* **No ``tree.config`` import.** The deadline is a PARAMETER
-  (``modal.warmup_deadline_s`` is read by the callers), and no ``modal`` SDK
-  import either — so the MCP boot path never pays for this module.
-
-``sleep``, ``clock`` and ``fetch`` are injected, which is what lets the unit
-suite exercise a 600 s budget in milliseconds with zero network.
+This module imports neither ``tree.config`` nor the ``modal`` SDK, which keeps
+MCP boot fast.
 """
 
 import asyncio
@@ -46,56 +20,23 @@ from tree.models.exceptions import ExtractionError, ModelError
 
 logger = logging.getLogger(__name__)
 
-# Per-GET timeout. A cold server answers in ~1 s, so 10 s covers proxy jitter,
-# and a hung GET burns at most 10 s of the budget as a retryable transport
-# error. The DEADLINE is enforced by the loop clock, never by this timeout.
 POLL_TIMEOUT_S = 10.0
 
-# Sleep between polls: 5, 7.5, 11.25, then 15 flat. The first GET fires
-# immediately, so polls land at t ~ 0, 5, 12.5, 23.75, 38.75, … — ten polls
-# inside the measured 113 s boot — and the 15 s cap bounds how long a ready
-# container waits to be noticed.
 INITIAL_INTERVAL_S = 5.0
 BACKOFF_FACTOR = 1.5
 MAX_INTERVAL_S = 15.0
 
-# What a cold container looks like AT CALL TIME — the twin of the poll's
-# classification below. The OpenAI SDK raises ``InternalServerError`` for EVERY
-# status >= 500 and ``APIConnectionError`` for a refused or reset connection.
-# Nothing else: a 4xx — 429 included — never becomes 200 by waiting, so
-# spending the deadline on it only wastes the operator's time.
-#
-# ``APITimeoutError`` IS an ``APIConnectionError``, so this tuple catches it by
-# inheritance — and it must NOT: a cold Modal server answers 503 in about a
-# second (measured twice), so a call that ran into the timeout reached a server
-# that is ALIVE and slow. The tuple stays as it is and :class:`WarmGate` carves
-# the subclass out with an earlier ``except`` (ADR-009 §11, "a timeout is not
-# cold"); narrowing the tuple instead would need a second, equally implicit
-# rule to keep a future ``APIConnectionError`` sibling cold.
-#
-# The POLLER classifies its own timeout the other way (still booting) and that
-# is not a contradiction: a 10 s GET of /health that never answered means the
-# edge never answered, while a 300 s completion means the server took the
-# request and is grinding on it.
 COLD_CALL_ERRORS: tuple[type[Exception], ...] = (
     openai.InternalServerError,
     openai.APIConnectionError,
 )
 
-# (url, headers, per-GET timeout) -> HTTP status. The test seam: the default
-# does one `aiohttp` GET, and every unit test injects its own.
 Fetch = Callable[[str, dict[str, str], float], Awaitable[int]]
 
-# What the deadline message reports when the budget was already spent before
-# the first GET (``deadline_s <= 0``). Every loop iteration overwrites it, so
-# this is the ONLY path that reaches it — `modal.warmup_deadline_s` is `ge=1`,
-# but `poll_health` takes any float and must not name an unset last result.
 _NO_RESPONSE = "no response"
 
 
 async def _get_status(url: str, headers: dict[str, str], timeout_s: float) -> int:
-    """One authenticated GET; the status, or an ``aiohttp`` / timeout error."""
-
     async with aiohttp.ClientSession(headers=headers, trust_env=True) as session:
         async with session.get(
             url, timeout=aiohttp.ClientTimeout(total=timeout_s)
@@ -112,31 +53,22 @@ async def poll_health(
     clock: Callable[[], float] = time.monotonic,
     fetch: Fetch = _get_status,
 ) -> float:
-    """Seconds until ``url`` answered 200, polling until the deadline is spent.
+    """Poll ``url`` until it answers 200, and return the elapsed seconds.
 
-    The first GET fires IMMEDIATELY (a warm server costs no wait), then the
-    backoff of :data:`INITIAL_INTERVAL_S` x :data:`BACKOFF_FACTOR` capped at
-    :data:`MAX_INTERVAL_S`, with the last sleep clipped to the time left.
-
-    **Closed three-way classification** — a 4xx never becomes 200 by waiting:
-
-    1. ``200`` -> warm, return the elapsed seconds.
-    2. ``5xx``, a refused connection, a timeout -> still booting, keep polling.
-    3. anything else — 401/403 (a bad **Proxy token**), 404 (a wrong URL), any
-       other status, any other ``aiohttp`` error (redirect loop, payload
-       decoding) -> give up after ONE attempt.
+    A 5xx, a refused connection or a timeout means that the server is still
+    booting. Any other result ends the poll after one attempt, because waiting
+    does not fix it.
 
     Args:
-        url: The full ``/health`` URL to poll (it is the only thing logged —
-            never the headers, which carry the Proxy token).
-        headers: Sent with every GET; ``Authorization: Bearer <proxy token>``.
-        deadline_s: Total budget, enforced by ``clock``.
+        headers: Sent with every request. They hold the **Proxy token**, so
+            never log them.
+        deadline_s: Total budget in seconds.
 
     Raises:
-        ModelError: class 3 — configuration, so no retry can help.
-        ExtractionError: the deadline was spent while the server was still
-            cold; ``status_code`` is the last HTTP status, or ``None`` when the
-            last result was a transport error.
+        ModelError: The server gave an answer that waiting cannot fix.
+        ExtractionError: The server was still cold at the deadline.
+            ``status_code`` is ``None`` when the last result was a transport
+            error.
     """
 
     start = clock()
@@ -148,13 +80,8 @@ async def poll_health(
         try:
             status = await fetch(url, headers, POLL_TIMEOUT_S)
         except (TimeoutError, aiohttp.ClientConnectionError) as exc:
-            # A refused connection or a read timeout is what booting looks
-            # like. ``asyncio.TimeoutError`` IS ``TimeoutError`` on 3.11+.
             last_label, last_status = _describe(exc), None
         except aiohttp.ClientError as exc:
-            # A redirect loop or a decoding error is a BROKEN endpoint, the
-            # same fail-fast class as a 403 — and catching it here keeps a raw
-            # aiohttp error from escaping this module's two exception types.
             raise ModelError(
                 f"Health poll of {url} raised {_describe(exc)} — not a cold "
                 "start, giving up after 1 attempt."
@@ -168,7 +95,6 @@ async def poll_health(
                 raise ModelError(_fail_fast_message(url, status))
             last_label, last_status = f"HTTP {status}", status
 
-        # One line per poll: a 2-10 minute boot must never look hung.
         logger.info(
             "Still cold (%s) at %s — %.0fs/%.0fs",
             last_label,
@@ -188,37 +114,26 @@ async def poll_health(
 
 
 class WarmGate:
-    """One server's warm state: the single flight, the hint, and the re-warm.
+    """The warm state of one server.
 
-    COMPOSED by the Modal clients rather than inherited (ADR-009 §11), so there
-    is no implicit attribute contract on them and the recovery is testable with
-    a fake ``warm`` and fake call factories, with no SDK in the picture.
+    ``warmed`` is a hint. Modal scales an idle server back to zero, so a call can
+    find it cold again.
 
-    ``warm`` is the caller's ALL-OR-NOTHING body — for
-    :class:`~tree.models.modal_embedding.ModalEmbeddingModel` it is the URL
-    lookup, the health poll, the served-model discovery and the client
-    construction — because here the URL itself is discovered at first use. It
-    runs again, whole, on a cold-again re-warm and on an event-loop change.
+    ``warm`` must be all-or-nothing. It runs again after a cold answer and after
+    a change of event loop.
     """
 
     def __init__(self, warm: Callable[[], Awaitable[None]], label: str) -> None:
         self._warm = warm
         self._label = label
-        #: A HINT, not a guarantee: true since the last successful warm, until
-        #: a call proves otherwise. Skipping the poll is what keeps a
-        #: 200-document run from paying for 200 polls.
         self.warmed = False
         self._lock = asyncio.Lock()
         self._lock_loop: asyncio.AbstractEventLoop | None = None
 
     async def ensure_warm(self) -> None:
-        """Run ``warm`` — at most once per warm period, however many callers.
+        """Run ``warm`` once per warm period, however many callers wait.
 
-        One instance serves a whole window of concurrent callers, so the flag
-        is re-checked UNDER the lock: the first caller warms and the rest of
-        the burst wait for its answer. The flag is set only AFTER ``warm``
-        returned, so a failure leaves the gate cold and the next call retries
-        the whole body.
+        A failure leaves the gate cold, and the next call tries again.
         """
 
         lock = self._loop_lock()
@@ -231,36 +146,30 @@ class WarmGate:
             self.warmed = True
 
     async def call[T](self, fn: Callable[[], Awaitable[T]]) -> T:
-        """Run ``fn`` warm; on a cold answer re-warm ONCE and retry it ONCE.
+        """Run ``fn`` on a warm server, with one re-warm and one retry if it is cold.
 
-        Every other exception propagates UNCHANGED — the caller's ``except``
-        already turns it into its own error, and this gate must not widen what
-        a 4xx means. A TIMEOUT is one of those: it is an ``APIConnectionError``
-        by inheritance, so its handler must come FIRST or the gate re-warms a
-        living server and sends the same slow call again, doubling the wait.
+        ``APITimeoutError`` is a subclass of ``APIConnectionError``, so its handler
+        must come first. A cold server answers 503 in about a second, so a timeout
+        means that the server is alive and slow. A re-warm would only double the
+        wait.
+
+        Concurrent callers share one re-warm and one warning. Do not await between
+        the read of ``warmed`` and its reset.
 
         Raises:
-            openai.APITimeoutError: the server is alive and slow — unchanged,
-                so the client can name ``modal.request_timeout_s``.
-            ExtractionError: the second answer was cold too, or the re-warm
-                itself failed on a spent deadline (prefixed, retryable).
-            ModelError: the re-warm failed fast (a bad token, a wrong URL).
+            openai.APITimeoutError: The server is slow.
+            ExtractionError: The retry was cold too, or the re-warm hit its
+                deadline.
+            ModelError: The re-warm failed on something that waiting cannot fix.
         """
 
         await self.ensure_warm()
         try:
             return await fn()
         except openai.APITimeoutError:
-            # Not cold, so: no `Cold again` warning, no re-warm, no retry, and
-            # `warmed` stays true — the request that timed out reached this
-            # server, which is the strongest evidence of warmth there is.
             raise
         except COLD_CALL_ERRORS as exc:
             label = _cold_label(exc)
-            # ONE line per cold period, not one per caller: eight concurrent
-            # callers all see the same 503 and share ONE re-warm, so the flag
-            # that gates the re-warm gates the WARNING too. Nothing may be
-            # awaited between reading the flag and clearing it.
             if self.warmed:
                 logger.warning(
                     "Cold again: %s answered %s — re-warming once", self._label, label
@@ -270,8 +179,6 @@ class WarmGate:
             return await self._retry(fn)
 
     async def _rewarm(self, label: str) -> None:
-        """The one re-warm, behind the same lock; its failure names the cause."""
-
         try:
             await self.ensure_warm()
         except ExtractionError as exc:
@@ -285,14 +192,6 @@ class WarmGate:
             ) from exc
 
     async def _retry[T](self, fn: Callable[[], Awaitable[T]]) -> T:
-        """The one retry after a successful re-warm; a second cold answer ends it.
-
-        The timeout is carved out here too, in the same order: the re-warm just
-        proved this server answers, so a retry that times out is slow, not
-        cold, and reporting it as "still answered … after one re-warm" would
-        send the operator to the warm-up budget instead of the request timeout.
-        """
-
         try:
             result = await fn()
         except openai.APITimeoutError:
@@ -306,14 +205,11 @@ class WarmGate:
         return result
 
     def _loop_lock(self) -> asyncio.Lock:
-        """The lock of the RUNNING loop, re-made — cold — when that loop changes.
+        """Return a lock for the running event loop.
 
-        One instance outlives an ``asyncio.run``: scripts call it more than
-        once, Prefect may run a task on another loop, and the MCP server keeps
-        one instance for the process lifetime. An ``asyncio.Lock`` binds to the
-        loop of its first contended acquire and raises "bound to a different
-        event loop" on the next one. The hint is reset with the lock because
-        whatever the warm built (an HTTP pool) belongs to the old loop.
+        An ``asyncio.Lock`` works on one loop only, and one gate can outlive an
+        ``asyncio.run``. ``warmed`` is reset too, because the HTTP pool that ``warm``
+        built belongs to the old loop.
         """
 
         loop = asyncio.get_running_loop()
@@ -331,8 +227,6 @@ def _schedule() -> Iterator[float]:
 
 
 def _fail_fast_message(url: str, status: int) -> str:
-    """Why waiting cannot help — with the operator's next step for a 401/403."""
-
     message = (
         f"Health poll of {url} returned HTTP {status} — not a cold start, "
         "giving up after 1 attempt."
@@ -347,8 +241,6 @@ def _describe(exc: Exception) -> str:
 
 
 def _cold_label(exc: Exception) -> str:
-    """``HTTP 503`` when the SDK carries a status, else the exception's class."""
-
     status = _cold_status(exc)
     return f"HTTP {status}" if status is not None else type(exc).__name__
 

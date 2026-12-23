@@ -1,5 +1,3 @@
-"""Unit tests for the pre-warm helpers of :mod:`tree.models.get_model`."""
-
 import asyncio
 from types import SimpleNamespace
 from typing import Any
@@ -104,8 +102,6 @@ async def test_a_model_that_cannot_be_scheduled_leaves_no_task_behind() -> None:
 
 
 class TestModalBackedModels:
-    """``modal_seam`` replaces the providers and both factories."""
-
     _BLOCKS = ("llm", "resolution_embedding", "search_embedding")
 
     def test_builds_only_the_blocks_modal_serves(self, modal_seam: Any) -> None:

@@ -1,29 +1,4 @@
-"""Bright Data SERP API HTTP client — Bing only.
-
-Thin async wrapper around the Bright Data SERP REST endpoint
-(``POST https://api.brightdata.com/request``). Mirrors the pattern in
-``tree.data.web.web_unlocker``: pure HTTP — no MongoDB, no Prefect, no
-``Document``. Persistence and orchestration live elsewhere.
-
-The SERP zone configured for this project (``cli_serp``) does NOT support
-the ``brd_json=1`` parsed-JSON shortcut — when set, the response collapses
-to a 226-byte metadata stub with no organic results (see tracker #010
-diagnosis). We therefore request the rendered HTML SERP via
-``data_format: "html"`` and extract organic results with BeautifulSoup.
-
-Why Bing (2026-10, ADR-013 §1): Google now wraps every organic link in an
-encrypted ``/goto?url=<token>`` redirect in ALL Bright Data formats (raw
-HTML, ``data_format: markdown``, ``format: json``), and neither the SERP nor
-the Unlocker zone resolves ``/goto`` — so a Google SERP yields zero usable
-URLs. Bing's organic results (``li.b_algo h2 a``) carry either the direct URL
-or a ``bing.com/ck/a?…&u=a1<base64url>`` redirect that decodes locally to the
-real URL. One engine, one parser.
-
-Bright Data sometimes answers HTTP 200 with a plain-text cooldown sentence
-("This query recently failed and cannot be attempted at this time…"). The
-page is waited out ONCE (``_COOLDOWN_RETRY_SECONDS``) and re-requested; a
-second cooldown raises :class:`BrightDataCooldownError`.
-"""
+"""HTTP client for Bing searches through the Bright Data SERP API."""
 
 from __future__ import annotations
 
@@ -48,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 class SearchResult(BaseModel):
-    """A single organic SERP entry returned by Bright Data's SERP API."""
+    """One organic search result."""
 
     rank: int = Field(
         ..., description="Position within the organic results, 1-indexed."
@@ -65,58 +40,38 @@ _PAGE_SIZE = 10
 _QUERY_LOG_MAX_CHARS = 100
 _SNIPPET_MAX_CHARS = 300
 _BODY_PREVIEW_MAX_CHARS = 200
-# Bing serves a variable number of ``li.b_algo`` per page (5–10 observed on
-# the same query), so pagination cannot stop on a short page. It stops on the
-# SECOND consecutive page that adds no NEW url (Bing occasionally ignores
-# ``first`` and re-serves page 1 once), and never fetches more than
-# ``ceil(num_results / _PAGE_SIZE) + _EXTRA_PAGES`` pages.
 _EXTRA_PAGES = 2
 _MAX_CONSECUTIVE_NO_NEW_PAGES = 2
-# Per-request httpx timeout. Bright Data SERP answers took 30–48 s on 6 of 23
-# live calls (2026-10-03), so 30 s timed out too often.
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 
-# Substrings that indicate a well-formed SERP page that legitimately has no
-# organic results (vs. a malformed / regression-shaped response). Matched
-# case-insensitively. The list is intentionally small — we only need a single
-# anchor to confirm "this is a real SERP, just empty". Bing renders "There are
-# no results for <query>"; the other two are generic fallbacks.
 _NO_RESULTS_INDICATORS = (
     "there are no results for",
     "no results found",
     "did not match any",
 )
 
-# Hosts whose DIRECT links are Bing's own chrome (images / videos / maps
-# verticals, ads) rather than organic results. ``microsoft.com`` is the apex
-# only: ``learn.microsoft.com`` docs are legitimate organic results.
 _BING_HOST = "bing.com"
 _CHROME_EXACT_HOSTS = ("microsoft.com",)
 
-# Bing's click-tracking redirect: ``/ck/a?…&u=a1<base64url of the real URL>``.
 _BING_REDIRECT_PATH = "/ck/a"
 _BING_REDIRECT_TOKEN_PREFIX = "a1"
 
-# Bing appends ``msockid=<session id>`` to direct result hrefs — tracking
-# noise that would defeat url dedup and pollute ingested source urls.
 _TRACKING_QUERY_PARAMS = frozenset({"msockid"})
 
-# Bright Data's 2xx "cooling down" answer — a plain-text sentence, not a SERP.
 _COOLDOWN_MARKER = "This query recently failed and cannot be attempted at this time"
 _COOLDOWN_RETRY_SECONDS = 15.0
 _COOLDOWN_SCAN_CHARS = 300
 
 
 class BrightDataCooldownError(BrightDataRequestError):
-    """Bright Data answered its cooldown sentence twice for the same page.
+    """Raised when Bright Data answers with its cooldown sentence twice for one page.
 
-    The message is Bright Data's own sentence. Retryable — after 15 s or more.
+    The message is Bright Data's own sentence. The search can be retried after 15 s
+    or more.
     """
 
 
 def _resolve_credentials() -> tuple[str, str]:
-    """Read SERP credentials from settings, raising a clear error if missing."""
-
     api_key = settings.brightdata_api_key.get_secret_value()
     if not api_key:
         raise BrightDataConfigurationError("BRIGHTDATA_API_KEY is not set")
@@ -135,10 +90,9 @@ def _build_serp_url(
     language: str | None,
     offset: int,
 ) -> str:
-    """Build the Bing SERP URL Bright Data should fetch on our behalf.
+    """Return the Bing search URL for one page of results.
 
-    The URL is the public engine URL — no Bright Data-specific flags. The
-    rendered HTML is what we parse downstream.
+    ``offset`` is 0-indexed. Bing's ``first`` parameter is 1-indexed.
     """
 
     params: list[tuple[str, str]] = [("q", query)]
@@ -146,13 +100,16 @@ def _build_serp_url(
         params.append(("cc", country))
     if language:
         params.append(("setLang", language))
-    # Bing's `first` is 1-indexed.
     params.append(("first", str(offset + 1)))
     return f"https://www.bing.com/search?{urlencode(params)}"
 
 
 def _is_chrome_host(host: str) -> bool:
-    """Return True if ``host`` is Bing / Microsoft chrome rather than a result."""
+    """Return whether ``host`` serves Bing's own links, such as ads and verticals.
+
+    Only the apex ``microsoft.com`` counts. Pages on ``learn.microsoft.com`` are
+    legitimate results.
+    """
 
     return (
         host == _BING_HOST
@@ -162,14 +119,16 @@ def _is_chrome_host(host: str) -> bool:
 
 
 def _decode_bing_redirect(href: str) -> str | None:
-    """Decode a ``bing.com/ck/a?…&u=a1<base64url>`` redirect to its target URL."""
+    """Return the target of a ``bing.com/ck/a?...&u=a1<base64url>`` redirect.
+
+    Bing strips the base64 padding, so it is restored before decoding.
+    """
 
     tokens = parse_qs(urlparse(href).query).get("u")
     if not tokens or not tokens[0].startswith(_BING_REDIRECT_TOKEN_PREFIX):
         return None
 
     token = tokens[0][len(_BING_REDIRECT_TOKEN_PREFIX) :]
-    # Bing strips the base64 ``=`` padding; restore it before decoding.
     token += "=" * (-len(token) % 4)
     try:
         decoded = base64.urlsafe_b64decode(token).decode("utf-8")
@@ -180,7 +139,10 @@ def _decode_bing_redirect(href: str) -> str | None:
 
 
 def _strip_tracking_params(url: str) -> str:
-    """Drop Bing's tracking query parameters (``msockid``), keeping all others."""
+    """Drop the ``msockid`` session id that Bing appends to direct links.
+
+    It would defeat URL deduplication and end up in the ingested source URLs.
+    """
 
     parsed = urlparse(url)
     if not parsed.query:
@@ -195,15 +157,10 @@ def _strip_tracking_params(url: str) -> str:
 
 
 def _resolve_bing_href(href: str) -> str | None:
-    """Return the real destination of a Bing result link, or ``None`` to skip it.
+    """Return the real destination of a Bing result link.
 
-    - A direct ``http(s)://`` href whose host is not ``bing.com`` /
-      ``*.bing.com`` / ``microsoft.com`` → itself.
-    - A ``bing.com/ck/a?…&u=a1<token>`` redirect → the base64url-decoded
-      token, kept only if it is an ``http(s)://`` URL.
-    - Anything else (relative vertical links, ads, ``javascript:``) → ``None``.
-
-    The tracking parameter ``msockid`` is stripped from the resolved url.
+    Returns ``None`` for a link that is not an organic result, such as an ad or a
+    relative link to a Bing vertical.
     """
 
     if not href.startswith(("http://", "https://")):
@@ -223,8 +180,6 @@ def _resolve_bing_href(href: str) -> str | None:
 
 
 def _clean_snippet(text: str) -> str:
-    """Collapse whitespace and cap at ``_SNIPPET_MAX_CHARS``."""
-
     text = " ".join(text.split())
     if len(text) > _SNIPPET_MAX_CHARS:
         text = text[:_SNIPPET_MAX_CHARS].rstrip() + "..."
@@ -232,13 +187,11 @@ def _clean_snippet(text: str) -> str:
 
 
 def _extract_snippet(result: Tag, title: str) -> str:
-    """Best-effort snippet for one ``li.b_algo``.
+    """Return the best available snippet for one ``li.b_algo`` element.
 
-    ``.b_caption p`` is the classic layout; the image-caption layout puts the
-    snippet ``p`` beside the title with an empty ``.b_caption``, so any ``p``
-    in the result is the second choice. Last resort: the result's own text
-    minus the title — bounded to the ``li`` so it never bleeds into the next
-    result.
+    The classic layout puts the snippet in ``.b_caption p``. The image-caption
+    layout leaves ``.b_caption`` empty and puts the ``p`` beside the title. The last
+    resort is the element's own text without the title.
     """
 
     paragraph = result.select_one(".b_caption p") or result.select_one("p")
@@ -259,18 +212,10 @@ def _parse_serp_html(
     starting_rank: int,
     seen_urls: set[str],
 ) -> tuple[list[SearchResult], int]:
-    """Extract organic results from a rendered Bing SERP HTML body.
+    """Return the new organic results of one page and the number of duplicates dropped.
 
-    One result per ``li.b_algo`` whose ``h2 > a`` href resolves (see
-    :func:`_resolve_bing_href`). ``h2 a`` links outside ``li.b_algo`` (top
-    answers, ads) are never considered. Duplicates are dropped on the
-    RESOLVED url, keeping the first occurrence; ranks are positional from
-    ``starting_rank``.
-
-    ``seen_urls`` is shared across the pages of one search and updated in
-    place, so a url already returned by an earlier page is dropped too.
-
-    Returns the new results and the number of results dropped as duplicates.
+    Links outside ``li.b_algo`` are top answers and ads. ``seen_urls`` is shared by
+    the pages of one search and is updated in place.
     """
 
     soup = BeautifulSoup(html, "html.parser")
@@ -310,10 +255,11 @@ def _parse_serp_html(
 
 
 def _is_cooldown_body(text: str) -> bool:
-    """Return True if ``text`` is Bright Data's 2xx "query cooling down" answer.
+    """Return whether ``text`` is the cooldown sentence that Bright Data sends with a
+    2xx status.
 
-    Only the head of the body is inspected: the cooldown answer is the
-    sentence alone, while a real SERP that happens to quote it is long HTML.
+    Only the start of the body is checked, because a real results page can quote the
+    sentence.
     """
 
     head = text[:_COOLDOWN_SCAN_CHARS].lower()
@@ -321,11 +267,9 @@ def _is_cooldown_body(text: str) -> bool:
 
 
 def _looks_like_legitimate_empty_serp(body: str) -> bool:
-    """Return True if ``body`` is a real SERP page carrying "no results" copy.
+    """Return whether ``body`` is a real results page that reports no results.
 
-    Bing renders an explicit "There are no results for …" line on a
-    successful empty SERP; that indicator is what separates "really empty"
-    from "unexpected shape".
+    Bing writes "There are no results for ...". The other indicators are generic.
     """
 
     if not body:
@@ -344,24 +288,10 @@ def _parse_organic_or_warn(
     seen_urls: set[str],
     query_for_log: str,
 ) -> list[SearchResult]:
-    """Parse organic results, classifying empty-result responses.
+    """Return the new organic results of one page, and log why when there are none.
 
-    Four branches:
-
-    1. Parser returned ≥ 1 result → return them; no extra log line on the
-       hot path (the function-level INFO at the start of ``search`` is
-       enough on the success path).
-    2. Parser returned 0 NEW results because every result was already seen
-       on an earlier page → INFO log, return ``[]``.
-    3. Parser returned 0 results AND the body carries a known "no results"
-       indicator → INFO log, return ``[]``.
-    4. Parser returned 0 results AND the body does NOT look like a SERP →
-       WARNING log with diagnostic fields (status, content type, 200-char
-       body preview), return ``[]``.
-
-    Never raises. The public contract of ``search`` (return ``[]`` on
-    empty, raise only on credential / input / non-2xx / repeated cooldown)
-    is preserved.
+    A page that is neither a repeat nor a real empty results page logs a warning,
+    because its shape is unexpected.
     """
 
     parsed, duplicates = _parse_serp_html(
@@ -402,8 +332,6 @@ async def _post_serp_page(
     payload: dict[str, str],
     headers: dict[str, str],
 ) -> httpx.Response:
-    """POST one SERP page request, raising on any non-2xx status."""
-
     response = await client.post(
         _BRIGHTDATA_REQUEST_URL,
         json=payload,
@@ -427,12 +355,7 @@ async def _fetch_serp_page(
     query_for_log: str,
     offset: int,
 ) -> httpx.Response:
-    """Fetch one SERP page, waiting out ONE Bright Data cooldown answer.
-
-    A 2xx cooldown body is logged, slept on for ``_COOLDOWN_RETRY_SECONDS``
-    and re-requested once; a second cooldown raises
-    :class:`BrightDataCooldownError` carrying Bright Data's sentence.
-    """
+    """Fetch one results page, and wait out one cooldown answer."""
 
     response = await _post_serp_page(client, payload=payload, headers=headers)
     if not _is_cooldown_body(response.text):
@@ -461,48 +384,33 @@ async def search(
     language: str | None = None,
     timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
 ) -> list[SearchResult]:
-    """Run a Bing query via Bright Data's SERP API and return organic results.
+    """Run a Bing query and return up to ``num_results`` organic results, unique by URL.
 
-    POSTs to ``https://api.brightdata.com/request`` with::
+    Google is not used because it wraps every organic link in an encrypted ``/goto``
+    redirect that Bright Data does not resolve. The page is requested as HTML because
+    the project's SERP zone returns no organic results with ``brd_json=1``.
 
-        Authorization: Bearer <BRIGHTDATA_API_KEY>
-        json={
-            "zone": <BRIGHTDATA_SERP_ZONE>,
-            "url": "https://www.bing.com/search?q=…&first=<offset+1>",
-            "format": "raw",
-            "data_format": "html",
-        }
+    Bing serves 5 to 10 organic results per page, so a short page does not end the
+    search. Bing sometimes serves page 1 again, so only a second page in a row
+    without a new URL ends it. The offset grows by 10 per page because Bing counts
+    result slots, and rich blocks also fill slots.
 
-    Returns up to ``num_results`` organic entries, unique by url. Pagination
-    is handled internally via Bing's ``first`` parameter, advanced by 10 per
-    page: it continues until ``num_results`` is reached, a legitimate
-    "no results" page, two consecutive pages that add no new url, or
-    ``ceil(num_results / 10) + 2`` pages were fetched. Empty result sets are
-    returned as an empty list — never raised. If a later page stays in
-    cooldown after its retry, times out or cannot connect, the results
-    already collected are returned (WARNING logged); on the first page those
-    errors raise.
+    When a later page times out, cannot connect, or stays in cooldown, the results
+    collected so far are returned.
 
     Args:
-        query: Non-empty search query.
-        num_results: Maximum number of organic results to return; must be ``>= 1``.
-        country: Optional 2-letter ISO country code (Bing's ``cc``).
-        language: Optional language, mapped to Bing's ``setLang`` (e.g.
-            ``en`` or ``en-US``).
-        timeout_seconds: Per-request timeout passed to ``httpx``
-            (default ``_DEFAULT_TIMEOUT_SECONDS``, 60 s).
+        country: 2-letter ISO country code.
+        language: Language code, such as ``en`` or ``en-US``.
+        timeout_seconds: Timeout per request. Live answers took up to 48 s, so 30 s
+            is too short.
 
     Raises:
-        BrightDataConfigurationError: If ``BRIGHTDATA_API_KEY`` or
-            ``BRIGHTDATA_SERP_ZONE`` is empty.
-        BrightDataCooldownError: If Bright Data answers its cooldown sentence
-            for the first page twice, ``_COOLDOWN_RETRY_SECONDS`` apart.
-        BrightDataRequestError: On any non-2xx response (message includes the
-            status code and the response body).
-        httpx.TimeoutException, httpx.ConnectError: If the first page times
-            out or cannot connect.
-        ValueError: If ``query`` is empty / whitespace-only, or ``num_results``
-            is ``< 1``.
+        BrightDataConfigurationError: If the API key or the SERP zone is empty.
+        BrightDataCooldownError: If the first page stays in cooldown.
+        BrightDataRequestError: On any non-2xx response.
+        httpx.TimeoutException, httpx.ConnectError: If the first page times out or
+            cannot connect.
+        ValueError: If ``query`` is blank or ``num_results`` is below 1.
     """
 
     if not isinstance(query, str) or not query.strip():
@@ -535,10 +443,6 @@ async def search(
             if len(aggregated) >= num_results:
                 break
 
-            # Bing's `first` indexes its slot grid (10 per page), not our
-            # parsed list: rich blocks occupy slots, so a page often yields
-            # fewer than 10 `b_algo`. Advancing by what was served instead
-            # re-requests slots already seen (measured live, 2026-10-03).
             offset = page_index * _PAGE_SIZE
             serp_url = _build_serp_url(
                 query=query,
@@ -591,9 +495,6 @@ async def search(
                 aggregated.extend(page_results)
                 continue
 
-            # No NEW url. Bing's "no results" page is the end of the SERP;
-            # any other no-new page may be Bing re-serving an earlier page
-            # once, so only a second one in a row stops pagination.
             consecutive_no_new_pages += 1
             if (
                 _looks_like_legitimate_empty_serp(response.text)

@@ -1,9 +1,6 @@
-"""Alias-based resolver.
+"""Resolver that matches a name against known aliases.
 
-Walks an ``existing_aliases`` mapping ``{canonical_name: [alias, ...]}`` and
-returns the first canonical whose alias list (normalized) contains the input.
-Used first in the chain — alias matches win over exact and fuzzy because they
-encode previously-confirmed identity.
+It runs first in the chain because an alias records a confirmed identity.
 """
 
 from collections.abc import Iterable, Mapping

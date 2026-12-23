@@ -1,27 +1,3 @@
-"""Fictive sign-up + current-user CLI.
-
-Tree has no auth wiring yet, so this script is how users get created and how we
-record which one is "current". It is the operator-facing front door to the
-``users`` and ``sessions`` collections:
-
-* ``signup``      — create a :class:`~tree.entities.users.User` (idempotent on
-                    ``identifier``) and, by default, set it as the current user.
-                    New identifiers are stored stripped + lowercased; one that
-                    collides case-insensitively with an existing row is refused.
-* ``set-current`` — point the current-user session at an existing user.
-* ``whoami``      — print the current user.
-
-Every command resolves Mongo from ``settings`` (so it follows the ``.env`` /
-``.env.prod`` target switch) and prints the user's ObjectId — the value the
-pipeline ``run-*`` targets need as ``USER_ID``.
-
-Usage::
-
-    make memory-signup USER_IDENTIFIER=your-email@example.com NAME="Your Name"
-    make memory-set-current-user USER_IDENTIFIER=your-email@example.com
-    make memory-whoami
-"""
-
 import asyncio
 import logging
 
@@ -39,8 +15,6 @@ logger = logging.getLogger(__name__)
 
 
 async def _connect() -> None:
-    """Initialise Beanie against the configured (target-switched) Mongo."""
-
     await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(),
         settings.mongo.mongo_initdb_database,
@@ -48,13 +22,19 @@ async def _connect() -> None:
 
 
 async def _signup(identifier: str, name: str | None, make_current: bool) -> None:
+    """Create the user, or reuse the stored one.
+
+    MCP requests match identifiers without regard to case, so two rows that
+    differ only in case would be ambiguous. New identifiers are stored in lower
+    case, and a case variant of a stored one is refused. The comparison keeps the
+    case of the input, so that a stored identifier with capitals can be reused.
+
+    ``ensure_self_person`` restores ``person:self`` after a switch to
+    ``graphrag``.
+    """
+
     await _connect()
 
-    # The MCP **Request user** lookup is case-insensitive (ADR-014 §1), so two
-    # rows differing only in case would make it ambiguous: store new rows in
-    # ONE case, and refuse a case-only variant of an existing row. Comparing
-    # the STRIPPED (not lowercased) input keeps re-running the exact stored
-    # identifier idempotent — including a legacy row stored with uppercase.
     requested = identifier.strip()
     user = await find_user_by_identifier(requested)
     if user is not None and user.identifier != requested:
@@ -68,7 +48,6 @@ async def _signup(identifier: str, name: str | None, make_current: bool) -> None
         logger.info("Created user identifier=%s id=%s", user.identifier, user.id)
     else:
         logger.info("User already exists identifier=%s id=%s", user.identifier, user.id)
-        # Re-creates ``person:self`` after a switch to graphrag (no-op otherwise).
         await user.ensure_self_person()
 
     if make_current:
@@ -111,7 +90,11 @@ async def _whoami() -> None:
 
 @click.group()
 def cli() -> None:
-    """User sign-up and current-user session management."""
+    """Create users and choose the current one.
+
+    Every command works on the active environment and prints the ObjectId that the
+    pipeline commands accept as USER_ID.
+    """
 
 
 @cli.command()

@@ -1,23 +1,5 @@
-"""A tiny in-memory stand-in for the ``memory`` collection.
-
-The retrieval tests need two things a plain ``MagicMock`` can't give at once:
-the EXACT aggregate pipelines that hit Mongo (so filter shapes are pinned) and
-rows that are actually filtered by those pipelines (so "a parent row is never a
-seed" is a behavioural claim, not a spelling claim). ``FakeMemoryCollection``
-evaluates the handful of operators our pipelines use — equality, ``$or``, ``$in``
-(against a scalar, or ANY element of a list field, as Mongo does for
-``sources``), ``$type: "binData"`` (a stored vector), ``$nor``, the Atlas
-``$search`` compound of the text leg (``filter`` / ``mustNot`` ``equals``,
-``should`` ``text`` clauses counted against ``minimumShouldMatch`` — whole
-``TOKEN_PATTERN`` tokens, case-insensitive, NO stemming), ``$limit``, ``$graphLookup``
-(breadth-first, ``restrictSearchWithMatch`` applied) and a ``$setUnion``
-``$project`` — plus exclusion
-projections (``{"embedding": 0}``), stamps the ``_search_score`` both legs read
-off ``$meta``, and records every call.
-
-It is deliberately NOT a Mongo emulator: anything beyond those operators raises,
-so a future pipeline that grows a new stage fails loudly here instead of being
-silently ignored by the double.
+"""An in-memory ``memory`` collection that filters its rows with the pipelines it
+receives, and builders for its rows.
 """
 
 from __future__ import annotations
@@ -35,23 +17,23 @@ from tree.memory.rag.search import TOKEN_PATTERN
 
 
 class FakeCursor:
-    """Async-iterable cursor over a fixed list of rows."""
-
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self._rows = list(rows)
 
-    async def __aiter__(self):  # pragma: no cover - trivial
+    async def __aiter__(self):  # pragma: no cover
         for row in self._rows:
             yield row
 
     async def to_list(self, length: int | None = None) -> list[dict[str, Any]]:
-        """What ``listSearchIndexes`` callers use instead of iterating."""
-
         return list(self._rows) if length is None else list(self._rows[:length])
 
 
 def matches(row: dict[str, Any], query: dict[str, Any]) -> bool:
-    """Evaluate the query-operator subset our retrieval pipelines emit."""
+    """Evaluate the query operators that the retrieval pipelines use.
+
+    As in MongoDB, ``$in`` on a list field matches when any element is in the list, and
+    an ObjectId never equals its hex string.
+    """
 
     for key, expected in query.items():
         if key == "$nor":
@@ -61,16 +43,12 @@ def matches(row: dict[str, Any], query: dict[str, Any]) -> bool:
             if not any(matches(row, sub) for sub in expected):
                 return False
         elif expected == {"$type": "binData"}:
-            # A stored vector is float32 ``binData`` (task 175).
             if not isinstance(row.get(key), Binary):
                 return False
         elif isinstance(expected, dict):
             if set(expected) != {"$in"}:
                 raise NotImplementedError(f"unsupported operator: {expected}")
             value = row.get(key)
-            # Mongo array semantics: ``$in`` on a list field matches when ANY
-            # element is in the list. Python equality keeps an ObjectId and
-            # its hex string apart, exactly like Mongo's BSON comparison.
             candidates = value if isinstance(value, list) else [value]
             if not any(candidate in expected["$in"] for candidate in candidates):
                 return False
@@ -80,14 +58,10 @@ def matches(row: dict[str, Any], query: dict[str, Any]) -> bool:
 
 
 def _search_compound_matches(row: dict[str, Any], compound: dict[str, Any]) -> bool:
-    """The Atlas ``$search`` ``compound`` the text leg sends, on ONE row.
+    """Evaluate the ``$search`` ``compound`` of the text leg on one row.
 
-    ``filter`` — every ``equals`` holds; ``mustNot`` — no nested
-    ``compound.must`` of ``equals`` holds in full; ``should`` — at least
-    ``minimumShouldMatch`` ``text`` clauses match. A ``text`` clause matches when
-    ANY of its paths (array values included) holds the term as a whole token of
-    :data:`tree.memory.rag.search.TOKEN_PATTERN` — the pattern the query side
-    splits on — case-insensitive; no stemming, unlike ``lucene.english``.
+    A ``text`` clause matches a whole, case-insensitive ``TOKEN_PATTERN`` token in any
+    of its paths.
     """
 
     def equals(clause: dict[str, Any]) -> bool:
@@ -117,11 +91,6 @@ def _text_clause_matches(row: dict[str, Any], text: dict[str, Any]) -> bool:
     return False
 
 
-# The ``listSearchIndexes`` entries a collection has AFTER the indexing pipeline
-# ran: mongot serves queries from both. The default, because every
-# pipeline-shape test stands for a properly indexed collection — with only
-# ``vector_index`` here, every empty text leg would probe, find no
-# ``text_search_index`` and silently read as ``vector_only``.
 _QUERYABLE_VECTOR_INDEX: dict[str, Any] = {
     "name": "vector_index",
     "status": "READY",
@@ -134,20 +103,21 @@ _QUERYABLE_TEXT_INDEX: dict[str, Any] = {
 }
 
 
-# What a row scores when it does not say otherwise: a clear match, well above
-# ``query.min_vector_score`` (0.70 today), so only a test that CARES about the
-# gate has to spell a score out.
 _DEFAULT_SEARCH_SCORE = 0.9
 
 
 class FakeMemoryCollection:
-    """Records aggregate pipelines / find filters and applies them to ``rows``.
+    """Records the pipelines and filters it receives and applies them to ``rows``.
 
-    Its ``$search`` emulation splits text on the query side's ``TOKEN_PATTERN``
-    (``4.1`` stays one token, as in Lucene's UAX#29 tokenizer) but models neither
-    UAX#29's colon-joined identifiers (``google_genai:gemini`` is ONE token live,
-    two here) nor ``lucene.english`` stemming (``calling`` ≠ ``call``), so it
-    under-approximates the live candidate set — never rely on a stemmed match.
+    ``search_indexes`` defaults to two queryable indexes. Without a text index, every
+    empty text leg would read as ``vector_only``. ``search_indexes=[]`` stands for a
+    collection that was never indexed.
+
+    The ``$search`` emulation does not stem and splits ``google_genai:gemini`` into two
+    tokens, unlike ``lucene.english``, so it finds fewer rows than Atlas does.
+
+    A row whose ``sources`` are hex strings is refused, as the ObjectId ``$in`` reads
+    would never find it.
     """
 
     def __init__(
@@ -156,8 +126,6 @@ class FakeMemoryCollection:
         search_indexes: list[dict[str, Any]] | None = None,
     ) -> None:
         self.rows = list(rows or [])
-        # Every ``memory`` row's ``sources`` holds Document ObjectIds (task 167):
-        # a hex-string fixture would hide the row from the ObjectId ``$in`` reads.
         for row in self.rows:
             stray = [s for s in row.get("sources") or [] if not isinstance(s, ObjectId)]
             if stray:
@@ -166,8 +134,6 @@ class FakeMemoryCollection:
                 )
         self.pipelines: list[list[dict[str, Any]]] = []
         self.find_filters: list[dict[str, Any]] = []
-        # ``search_indexes=[]`` is the never-indexed / dropped-index state;
-        # ``[{"status": "BUILDING", "queryable": False}]`` the mid-build one.
         self.search_indexes = (
             [_QUERYABLE_VECTOR_INDEX, _QUERYABLE_TEXT_INDEX]
             if search_indexes is None
@@ -179,8 +145,6 @@ class FakeMemoryCollection:
         return FakeCursor(self._apply(pipeline))
 
     async def list_search_indexes(self, name: str | None = None) -> FakeCursor:
-        """The Atlas-Search index catalogue."""
-
         return FakeCursor(
             [
                 index
@@ -204,14 +168,10 @@ class FakeMemoryCollection:
 
     @property
     def vector_pipeline(self) -> list[dict[str, Any]]:
-        """The single ``$vectorSearch`` pipeline that was issued."""
-
         return self._one("$vectorSearch")
 
     @property
     def text_pipeline(self) -> list[dict[str, Any]]:
-        """The single ``$search`` (text leg) pipeline that was issued."""
-
         return self._one("$search")
 
     def _one(self, first_stage_key: str) -> list[dict[str, Any]]:
@@ -223,8 +183,6 @@ class FakeMemoryCollection:
         head = pipeline[0]
         if "$vectorSearch" in head:
             stage = head["$vectorSearch"]
-            # Rows without a vector are absent from the vector index — which is
-            # exactly why parent chunks (no ``embedding``) can't be seeds.
             rows = [
                 row
                 for row in self.rows
@@ -256,13 +214,7 @@ class FakeMemoryCollection:
     def _walk(
         self, start: dict[str, Any], lookup: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        """``$graphLookup``: breadth-first over ``self.rows`` up to ``maxDepth``.
-
-        Depth 0 matches ``connectToField == startWith``; every hop after that
-        matches ``connectToField`` against the ``connectFromField`` values just
-        found. ``restrictSearchWithMatch`` filters every candidate; each row is
-        returned once.
-        """
+        """Emulate ``$graphLookup`` and return each row it reaches once."""
 
         frontier = {start[lookup["startWith"].removeprefix("$")]}
         found: dict[Any, dict[str, Any]] = {}
@@ -282,13 +234,9 @@ class FakeMemoryCollection:
     def _score(row: dict[str, Any]) -> dict[str, Any]:
         """Emulate ``$addFields: {_search_score: {$meta: ...}}``.
 
-        Both legs stamp that field in Mongo, and the vector-leg gate
-        (``query.min_vector_score``) READS it — a double that dropped the stage
-        would make every gated test pass for the wrong reason. A row may declare
-        its own ``_search_score`` to stand for a specific similarity; anything
-        else scores ``_DEFAULT_SEARCH_SCORE`` (a clear match). The copy matters:
-        stamping in place would leak the vector leg's score into ``self.rows``
-        and into the text leg of the SAME query.
+        A row may declare its own ``_search_score``. The default is well above
+        ``query.min_vector_score``, so only a test of that gate has to set one. The row
+        is copied so that the score of one leg does not leak into the other.
         """
 
         return {
@@ -307,7 +255,7 @@ def _is_set_union(projection: dict[str, Any]) -> bool:
 def _project_set_union(
     row: dict[str, Any], projection: dict[str, Any]
 ) -> dict[str, Any]:
-    """``{"$project": {key: {"$setUnion": ["$a", "$b"]}}}``, deduplicated on ``_id``."""
+    """Evaluate a ``$setUnion`` projection, deduplicated on ``_id``."""
 
     projected: dict[str, Any] = {"_id": row["_id"]}
     for key, spec in projection.items():
@@ -321,14 +269,7 @@ def _project_set_union(
 
 @pytest.fixture
 def make_collection():
-    """Factory: ``make_collection([row, ...])`` → :class:`FakeMemoryCollection`."""
-
     return FakeMemoryCollection
-
-
-# ---------------------------------------------------------------------------
-# Row builders — the shapes ``tree.memory.rag.load`` writes
-# ---------------------------------------------------------------------------
 
 
 def _node_row(user_id: Any, node_id: str, node_type: str, **overrides: Any) -> dict:
@@ -348,12 +289,11 @@ def _node_row(user_id: Any, node_id: str, node_type: str, **overrides: Any) -> d
 
 
 def chunk_star_rows(user_id: Any) -> list[dict]:
-    """``doc1`` with parents p1..p3; p1's children c1a/c1b, p3's child c3a.
+    """``doc1`` with parents p1 to p3, p1's children c1a and c1b, and p3's child c3a.
 
-    ``p1 -next-> p2`` and ``c1b -next-> c3a`` make p2 and c3a reachable WITHOUT
-    their ``part_of`` edges on the last hop (seed ``["p1", "c1b"]``, one hop):
-    the hop is 6 nodes + 5 edges, the ``part_of`` closure adds p3 and 3 edges.
-    A plain function so ``tests/unit/mcp`` can run the real ``expand_graph``.
+    From the seeds p1 and c1b, one hop reaches p2 and c3a over ``next`` edges, without
+    their ``part_of`` edges. The hop gives 6 nodes and 5 edges, and the ``part_of``
+    closure adds p3 and 3 edges.
     """
 
     def edge(source: str, target: str, edge_type: str = "part_of") -> dict:
@@ -393,11 +333,9 @@ def chunk_star_rows(user_id: Any) -> list[dict]:
 
 @pytest.fixture
 def make_document_row():
-    """A ``document`` row: metadata root, never embedded.
+    """Factory for ``document`` rows.
 
-    ``sources`` defaults to one fresh ObjectId (the ``documents`` row it was
-    loaded from), so every document carries the provenance the **Full graph**
-    keys on; ``created_at`` is set only when a test passes one.
+    ``sources`` defaults to one fresh ObjectId, because the **Full graph** keys on it.
     """
 
     def _make(
@@ -432,7 +370,7 @@ def make_document_row():
 
 @pytest.fixture
 def make_parent_row():
-    """A **Parent chunk** row: has content and a heading path, no vector."""
+    """Factory for **Parent chunk** rows, which have no vector."""
 
     def _make(
         user_id: Any,
@@ -467,7 +405,7 @@ def make_parent_row():
 
 @pytest.fixture
 def make_child_row():
-    """A **Child chunk** row: the only chunk level carrying an ``embedding``."""
+    """Factory for **Child chunk** rows, the only chunks with an ``embedding``."""
 
     def _make(
         user_id: Any,
@@ -493,7 +431,7 @@ def make_child_row():
 
 @pytest.fixture
 def make_entity_row():
-    """An LLM-extracted entity row — a valid graphrag seed, never a chunk."""
+    """Factory for LLM-extracted entity rows."""
 
     def _make(
         user_id: Any,

@@ -1,4 +1,4 @@
-"""Only the MCP SDK's validation dump for an UNKNOWN request method is dropped."""
+"""Only the MCP SDK's validation dump for an unknown request method is dropped."""
 
 import logging
 from collections.abc import Iterator

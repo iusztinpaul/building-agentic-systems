@@ -1,21 +1,4 @@
-"""In-memory shapes the RAG layer passes between its stages.
-
-Two families live here:
-
-* The SPLITTER's output — :class:`ParentChunk` / :class:`ChildChunk`. Not rows:
-  the persisted shape is :class:`tree.entities.memory.MemoryEntry`
-  (``type="chunk"`` with ``subtype="parent" | "child"``, ``parent_id`` and
-  ``chunk_index``); the loader (#108) maps one :class:`ParentChunk` plus its
-  children onto those rows.
-* The RETRIEVAL side's output — :class:`ScoredHit` (what
-  :func:`tree.memory.rag.search.hybrid_search` returns) and the
-  **Parent-document retrieval** result tree :class:`RetrievalResult` ->
-  :class:`RetrievedParent` -> :class:`MatchedChild` / :class:`DocumentMeta`.
-  These ARE built from rows, but they are the OUTPUT contract of the rag layer
-  (consumed by the CLI, the MCP ``search_memory`` tool and, for the seed half,
-  by :mod:`tree.memory.graph.retrieval`), so a raw Mongo dict never leaks past
-  :func:`tree.memory.rag.retrieval.retrieve_parents`.
-"""
+"""Shapes that the RAG layer passes between its stages and returns to callers."""
 
 from __future__ import annotations
 
@@ -25,12 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class ChildChunk(BaseModel):
-    """A **Child chunk**: the small, embedded search unit (default 256 tokens).
-
-    Carries no ``heading_path`` of its own — a child inherits its parent's
-    (ADR-006 §6), so the **Contextual header** is built from the parent's path
-    at embed time.
-    """
+    """A **Child chunk** before it is stored. Its headings are those of its parent."""
 
     index: int = Field(
         description="0-based position among the siblings of ONE parent chunk."
@@ -41,11 +19,10 @@ class ChildChunk(BaseModel):
 
 
 class ParentChunk(BaseModel):
-    """A **Parent chunk**: the large retrieval / LLM-extraction unit (4096 tokens).
+    """A **Parent chunk** before it is stored.
 
-    Never embedded. ``children`` are produced by re-splitting THIS chunk's
-    ``content`` with the same strategy, so a child never crosses a parent
-    boundary.
+    ``children`` come from splitting this chunk's ``content`` again, so a child
+    never crosses a parent boundary.
     """
 
     index: int = Field(description="0-based position of this parent in the document.")
@@ -64,19 +41,11 @@ class ParentChunk(BaseModel):
     )
 
 
-# ---------------------------------------------------------------------------
-# Retrieval shapes
-# ---------------------------------------------------------------------------
-
-
 class ScoredHit(BaseModel):
     """One fused hit of :func:`tree.memory.rag.search.hybrid_search`.
 
-    ``doc`` is the RAW memory row (the hybrid search is the last place that
-    speaks Mongo dicts) and ``score`` is its reciprocal-rank-fusion score —
-    NOT a similarity: RRF sums ``1 / (k + rank)`` across the vector and text
-    result lists, so values are small (~0.03 for a rank-0 hit at ``k=60``) and
-    only comparable WITHIN one query.
+    ``score`` is a reciprocal rank fusion score, not a similarity. It is small
+    (about 0.03 for a top hit at ``k=60``) and comparable only within one query.
     """
 
     doc: dict[str, Any] = Field(description="The raw ``memory`` row that matched.")
@@ -84,23 +53,10 @@ class ScoredHit(BaseModel):
 
 
 SearchMode = Literal["hybrid", "text_only", "vector_only"]
-"""**Search mode** — which legs of the hybrid search answered (ADR-008 §3).
-
-A leg that RAN and matched nothing is still ``hybrid``: "empty" is a result,
-"raised" is a mode. Both legs raising is
-:class:`tree.memory.rag.search.SearchUnavailableError`, not a mode. NOT the
-**Memory mode** (``rag`` / ``graphrag``): that is what the server IS, this is
-how ONE query went.
-"""
 
 
 class HybridSearchResult(BaseModel):
-    """What :func:`tree.memory.rag.search.hybrid_search` returns.
-
-    The mode travels WITH the hits so a caller cannot read a degraded result as
-    a complete one — pre-ADR-008 a dead leg was swallowed into ``[]`` and
-    "Mongo is down" read exactly like "nothing matches".
-    """
+    """Fused hits plus the **Search mode**, which reveals a degraded result."""
 
     hits: list[ScoredHit] = Field(
         default_factory=list, description="Fused hits, best score first."
@@ -116,11 +72,10 @@ class HybridSearchResult(BaseModel):
 
 
 class DocumentMeta(BaseModel):
-    """The ``document`` row's metadata, attached to every retrieved parent.
+    """Metadata of the document that owns a retrieved parent.
 
-    Read from the document row referenced by the parent's ``parent_id`` — not
-    from the chunk's denormalised copy — so a retrieval result always reports
-    the CURRENT document metadata.
+    It is read from the ``document`` row, because the copy on a chunk row can be
+    stale.
     """
 
     document_id: str = Field(description="``_id`` of the ``document`` row.")
@@ -137,11 +92,7 @@ class DocumentMeta(BaseModel):
 
 
 class MatchedChild(BaseModel):
-    """One **Child chunk** that actually matched the query.
-
-    Kept alongside its parent so a caller can show WHY the parent ranked (and,
-    later, feed only the matching passages to an LLM) without a second query.
-    """
+    """One **Child chunk** that matched the query and shows why its parent ranked."""
 
     child_id: str = Field(description="``_id`` of the child-chunk row.")
     chunk_index: int | None = Field(
@@ -173,24 +124,14 @@ class RetrievedParent(BaseModel):
 
 
 RetrievalOutcome = Literal["found", "nothing_found"]
-"""**Retrieval outcome** — did the search find anything at all (ADR-008 §3)?
-
-``nothing_found`` iff ZERO hits survived the seed search, where the vector leg
-was gated on ``query.min_vector_score`` and the text leg on
-``query.text_min_match_ratio`` (K of M query terms) before fusion. It is
-computed on the hits, BEFORE parent grouping: a hit whose parent row is missing
-is a data problem (logged, dropped), not "nothing found". NOT a **Search
-mode**: that says which legs answered, this says whether the answer is empty.
-"""
 
 
 class MemoryStructure(BaseModel):
-    """The row bag every structural view hands the **Graph renderer**.
+    """Rows that a structural view hands to the **Graph renderer**.
 
-    ``nodes`` / ``edges`` are raw ``memory`` rows (plus a viz-only ``doc_rank``).
-    In ``rag`` the edges are the ``part_of`` dicts SYNTHESISED from each chunk
-    row's ``parent_id`` by :mod:`tree.memory.rag.structure` — never stored; in
-    ``graphrag`` they are the stored edge rows (``QueryResult`` subclasses this).
+    They are raw ``memory`` rows plus a ``doc_rank`` that is never stored. In
+    ``rag`` mode the edges are not stored either.
+    :mod:`tree.memory.rag.structure` builds them at read time.
     """
 
     nodes: list[dict[str, Any]] = Field(default_factory=list)
@@ -198,7 +139,7 @@ class MemoryStructure(BaseModel):
 
 
 class RetrievalResult(BaseModel):
-    """What ``rag`` mode returns instead of a graph: ranked parents, no edges."""
+    """Ranked parents, which are the answer of ``rag`` mode."""
 
     parents: list[RetrievedParent] = Field(
         default_factory=list, description="Best-scoring parent first."

@@ -1,5 +1,3 @@
-"""Unit tests for the **Contextual header** (``tree.memory.rag.embedding``)."""
-
 from __future__ import annotations
 
 import pytest

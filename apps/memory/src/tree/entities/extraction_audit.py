@@ -1,26 +1,6 @@
-"""Audit collections for the extraction validator (#030).
+"""Audit collections for what the extraction validator drops.
 
-Two Beanie Documents that surface schema drift between the LLM and the
-ontology as **structured signal** rather than `logger.warning` lines:
-
-* :class:`ExtractionRejection` — written when the envelope validator
-  drops an entire row (unknown type, disallowed pair, missing name,
-  unknown semantic, fact-endpoint, missing-subtype on a closed-vocab
-  POLE+O parent).
-* :class:`ExtractionDroppedField` — written when the lenient field-level
-  validator drops one or more properties off an otherwise-valid row.
-  Aggregations like
-  ``{$group: {_id: "$dropped_field", count: {$sum: 1}}}`` drive prompt
-  iteration: high drop counts on a given field point at an ambiguous
-  prompt rule.
-
-Both collections are tenant-scoped (``user_id`` is required) and
-indexed on ``(user_id, timestamp)`` so an operator can pull "the last
-24h of rejections for tenant X" in O(log n).
-
-Per `plan.md:431-434`, both collections are dev-only audit signal and
-get wiped by the #033 migration; there is no production-grade
-retention policy attached today.
+A high drop count for one field points at an ambiguous prompt rule.
 """
 
 from __future__ import annotations
@@ -35,50 +15,30 @@ from pymongo import IndexModel
 from tree.entities.memory import ExtractorInfo
 
 
-# Cap on the raw-row / raw-value payloads stored in the audit rows.
-# A pathological LLM emission can balloon the dict to many KB; capping
-# keeps the audit collection small and protects against accidental PII
-# spillage if a downstream operator runs ``find()`` over the table.
 _MAX_RAW_ROW_BYTES = 4_096
 _MAX_RAW_VALUE_BYTES = 1_024
 
 
 def _truncate_for_audit(value: Any, max_bytes: int) -> Any:
-    """Best-effort size cap for audit payloads.
+    """Return ``value``, or a cut string when its ``repr`` exceeds ``max_bytes``.
 
-    Pydantic serializes the value through ``BaseModel.model_dump()``
-    when this Document is inserted; the resulting BSON document is
-    bounded by Mongo's 16MB limit regardless, so this cap is a
-    *defensive* second tier — it stops a single malformed emission
-    from filling the audit table with megabyte-scale rows.
-
-    Returns ``value`` unchanged when it serializes under the cap;
-    returns a ``str`` truncation marker otherwise.
+    The cap keeps one malformed LLM emission from filling the audit
+    collection and limits the personal data that it can hold.
     """
 
     try:
-        # ``repr`` is the cheap path: structured values keep their
-        # shape, scalars stringify, and we get a deterministic length
-        # estimate without an extra json import.
         text = repr(value)
-    except Exception:  # noqa: BLE001 — defensive against pathological reprs
+    except Exception:  # noqa: BLE001
         return "<unrepresentable>"
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) <= max_bytes:
         return value
-    # Truncate the text rather than the raw value so the audit row
-    # remains valid BSON.
     truncated = encoded[:max_bytes].decode("utf-8", errors="ignore")
     return f"{truncated!s}…<truncated:{len(encoded)}B>"
 
 
 class ExtractionRejection(BeanieDocument):
-    """One whole-row rejection from the envelope validator (#030).
-
-    The envelope validator drops the row entirely (no
-    :class:`MemoryEntry` is written); this Document carries
-    enough provenance to investigate why.
-    """
+    """A row from the LLM that the envelope validator dropped."""
 
     user_id: PydanticObjectId = Field(
         description="Tenant whose extraction surfaced the rejection.",
@@ -129,12 +89,9 @@ class ExtractionRejection(BeanieDocument):
 
 
 class ExtractionDroppedField(BeanieDocument):
-    """One per-field drop from the lenient field-level validator (#030).
+    """A property that the field validator dropped from a row it kept.
 
-    The row itself was written to ``memory``; only the named
-    property was dropped (either unknown to the schema or failed type
-    validation). One Document is written per dropped field; an
-    emission with three bad fields produces three rows.
+    There is one document per dropped field.
     """
 
     user_id: PydanticObjectId = Field(
@@ -194,23 +151,14 @@ class ExtractionDroppedField(BeanieDocument):
         ]
 
 
-# ---------------------------------------------------------------------------
-# Public helpers
-# ---------------------------------------------------------------------------
-
-
 def truncate_raw_row(value: dict[str, Any]) -> dict[str, Any]:
-    """Cap the ``raw_row`` payload for :class:`ExtractionRejection`.
+    """Cap each value of a raw row.
 
-    Keys whose individual ``repr`` exceeds :data:`_MAX_RAW_ROW_BYTES`
-    are replaced with a truncation marker; the dict shape is preserved
-    so audit readers can still see which keys were present.
+    The keys stay, so a reader of the audit sees which ones were present.
     """
 
     return {k: _truncate_for_audit(v, _MAX_RAW_ROW_BYTES) for k, v in value.items()}
 
 
 def truncate_raw_value(value: Any) -> Any:
-    """Cap a single ``raw_value`` for :class:`ExtractionDroppedField`."""
-
     return _truncate_for_audit(value, _MAX_RAW_VALUE_BYTES)

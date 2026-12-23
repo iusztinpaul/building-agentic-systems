@@ -1,5 +1,3 @@
-"""Unit tests for the RAG load stage (``tree.memory.rag.load``)."""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
@@ -148,7 +146,7 @@ class TestStoredRows:
     async def test_reloading_replaces_content_and_keeps_provenance(
         self, database: Any
     ) -> None:
-        """No key of an older chunking survives; ``created_at`` and sources do."""
+        """No key of an older chunking survives, but ``created_at`` and the sources do."""
 
         child_id = child_row_id(_USER_ID, _URI, 0, 0)
         created_at = datetime(2020, 1, 1, tzinfo=UTC)

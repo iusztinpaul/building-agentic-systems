@@ -1,10 +1,7 @@
-"""Pure Substack helpers — RSS-feed and single-article acquisition + the shared load.
+"""Fetching, parsing and loading of Substack RSS entries and single articles.
 
-Two acquisition paths, one load: RSS entries carry feed-embedded content (no scrape),
-single articles are scraped and parsed from page HTML. Both normalize to
-``(Document, raw_entry)`` — the article path wraps its scraped body HTML in a
-synthetic feed-entry (:func:`as_feed_entry`) — so :func:`load_document` dedups,
-resolves references, and persists identically for both.
+Both kinds become a ``(Document, raw_entry)`` pair and share
+:func:`load_document`.
 """
 
 import logging
@@ -59,10 +56,10 @@ def extract_references(html: str) -> list[str]:
 
 
 def parse_date(entry: dict) -> datetime:
-    """The entry's publication date, or now when it has no usable one.
+    """Return the publication date, or the current time when there is none.
 
-    ``-0000`` means UTC with an unknown local zone; the standard parser returns
-    it naive.
+    ``-0000`` means UTC with an unknown local zone. The standard parser returns
+    a naive datetime for it.
     """
 
     published = entry.get("published", "")
@@ -77,10 +74,9 @@ def parse_date(entry: dict) -> datetime:
 
 
 def entry_content_html(raw_entry: dict) -> str:
-    """Body HTML of a feed entry (a real feedparser one or a synthetic article one).
+    """Return the body HTML, or ``""`` when the entry has none.
 
-    Returns ``""`` when the entry carries no content — including when ``content``
-    is present but EMPTY, which a bare ``entry["content"][0]`` would IndexError on.
+    ``content`` can be present but empty.
     """
 
     content = raw_entry.get("content") or [{}]
@@ -108,8 +104,6 @@ def extract_document(raw_entry: dict, user_id: PydanticObjectId) -> Document:
 async def resolve_references(
     uris: list[str], user_id: PydanticObjectId
 ) -> list[Document]:
-    """Find or create LATENT Documents for each reference URI under ``user_id``."""
-
     ref_docs: list[Document] = []
     for raw_uri in uris:
         uri = clean_source_uri(raw_uri)
@@ -136,14 +130,6 @@ async def resolve_references(
 
 
 async def load_document(doc: Document, raw_entry: dict) -> Document | None:
-    """Dedup, resolve references, and persist a single document.
-
-    ``doc.user_id`` is the tenant under which dedup runs; reference URIs
-    are scoped to the same user.
-
-    Returns the persisted Document, or None if skipped as duplicate.
-    """
-
     existing = await Document.find_one(
         {"user_id": doc.user_id, "source_uri": doc.source_uri}
     )
@@ -162,9 +148,6 @@ async def load_document(doc: Document, raw_entry: dict) -> Document | None:
         await doc.replace()
         logger.info("Upgraded latent document: %s", doc.source_uri)
     else:
-        # A concurrent LATENT placeholder for this URI (another article in the
-        # same batch linking here) is upgraded in place; a real row that won the
-        # race is a clean skip.
         if await insert_or_upgrade_latent(doc) is None:
             return None
         logger.info("Ingested: %s", doc.source_uri)
@@ -173,8 +156,6 @@ async def load_document(doc: Document, raw_entry: dict) -> Document | None:
 
 
 async def fetch_feed(source_uri: str) -> list[dict]:
-    """Fetch and parse an RSS feed, returning raw entries."""
-
     logger.info("Fetching RSS feed: %s", source_uri)
 
     async with httpx.AsyncClient() as client:
@@ -191,8 +172,6 @@ async def fetch_feed(source_uri: str) -> list[dict]:
 
 
 async def fetch_article(article_url: str) -> str:
-    """Fetch the full HTML of a single Substack article page."""
-
     logger.info("Fetching Substack article: %s", article_url)
 
     async with httpx.AsyncClient() as client:
@@ -203,8 +182,6 @@ async def fetch_article(article_url: str) -> str:
 
 
 def _extract_meta(soup: BeautifulSoup, property_name: str) -> str:
-    """Extract content from an Open Graph or generic meta tag."""
-
     tag = soup.find("meta", attrs={"property": property_name})
     if tag and tag.get("content"):
         return tag["content"]
@@ -217,11 +194,6 @@ def _extract_meta(soup: BeautifulSoup, property_name: str) -> str:
 
 
 def _parse_iso_utc(value: str) -> datetime | None:
-    """Parse an ISO-8601 string to a tz-aware UTC datetime, or ``None`` if it isn't one.
-
-    A naive timestamp is assumed UTC — the project accepts no naive datetimes.
-    """
-
     if not value:
         return None
     try:
@@ -232,8 +204,6 @@ def _parse_iso_utc(value: str) -> datetime | None:
 
 
 def _parse_article_date(soup: BeautifulSoup) -> datetime:
-    """Extract the publication date from meta tags or time elements."""
-
     candidates = [
         _extract_meta(soup, "article:published_time"),
         _extract_meta(soup, "og:article:published_time"),
@@ -255,8 +225,6 @@ def _parse_article_date(soup: BeautifulSoup) -> datetime:
 
 
 def _extract_article_body(soup: BeautifulSoup) -> str:
-    """Extract the main article body HTML from a Substack page."""
-
     body = soup.find("div", class_="body")
     if body:
         return str(body)
@@ -271,11 +239,9 @@ def _extract_article_body(soup: BeautifulSoup) -> str:
 def extract_document_from_html(
     html: str, article_url: str, user_id: PydanticObjectId
 ) -> tuple[Document, str]:
-    """Parse a Substack article HTML page into a Document plus its raw body HTML.
+    """Return the article's document and its body HTML.
 
-    Returns the body HTML alongside the Document because every caller needs both
-    and this is the only place the page is parsed — the body is what
-    :func:`load_article_document` feeds to reference extraction.
+    :func:`load_document` extracts the references from the body HTML.
     """
 
     soup = BeautifulSoup(html, "html.parser")
@@ -291,8 +257,6 @@ def extract_document_from_html(
         or _extract_meta(soup, "description")
     )
 
-    # ``_extract_meta`` already falls back from property= to name=, so a bare
-    # name="author" tag is covered by the first term.
     author = (
         _extract_meta(soup, "author")
         or _extract_meta(soup, "article:author")
@@ -316,23 +280,12 @@ def extract_document_from_html(
 
 
 def as_feed_entry(body_html: str) -> dict:
-    """Wrap scraped body HTML in the synthetic feed-entry shape ``load_document`` reads.
-
-    The article path has no feed entry, so it fakes the one field
-    :func:`load_document` consumes. Lives here so the batch path and
-    :func:`load_article_document` can't drift on the shape.
-    """
+    """Wrap scraped body HTML in the feed-entry shape that :func:`load_document` reads."""
 
     return {"content": [{"value": body_html}]}
 
 
 async def load_article_document(doc: Document, body_html: str) -> Document | None:
-    """Resolve references and persist a single article document.
-
-    Delegates to the shared load_document helper, passing a synthetic
-    raw_entry so reference extraction works identically to the RSS path.
-    """
-
     return await load_document(doc, as_feed_entry(body_html))
 
 

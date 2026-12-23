@@ -1,18 +1,6 @@
-"""Neutral, pipeline-agnostic shard helpers (ADR-002 §3).
+"""Shard helpers shared by the data and memory coordinators.
 
-These PURE functions hold the balanced-contiguous partitioning math, used by
-the memory-extraction coordinator to shard a ``list[str]`` of pending document
-ids, and the shard-OUTCOME rule (#095), shared by BOTH coordinators. The data
-coordinator groups its sources by platform instead (#072), so it imports only
-``_shard_failure_reason``. Living at the ``tree`` top level — not under
-``memory/`` or ``data/`` — lets both import it with no cross-module
-(memory↔data) dependency.
-
-The shard count itself is ``extraction.num_shards`` in ``default.yaml``
-(validated ``>= 1``).
-
-There is NO Prefect ``@flow`` and NO deployment here — these are pure decision
-helpers, unit-tested directly.
+They live outside both packages because neither may import the other.
 """
 
 from __future__ import annotations
@@ -23,21 +11,10 @@ T = TypeVar("T")
 
 
 def _partition_into_shards(items: list[T], num_shards: int) -> list[list[T]]:
-    """Split ``items`` into exactly ``min(num_shards, N)`` shards.
+    """Split ``items`` into ``min(num_shards, len(items))`` contiguous shards.
 
-    Generic over the element type ``T`` (relies only on ``len()`` and slicing),
-    so it shards a ``list[str]`` of document ids (memory) or any other element
-    list (e.g. the data coordinator's source list) with identical math.
-
-    The shards are contiguous (preserve input order), disjoint, and balanced:
-    sizes differ by at most one, with the larger (``ceil(N / shards)``-sized)
-    shards leading. The in-order union reconstructs the input exactly.
-
-    * ``N == 0`` ⇒ ``[]`` (no shards, no-op upstream).
-    * ``N < num_shards`` ⇒ ``N`` singleton shards (we never emit empty shards).
-
-    Example: ``N=6, num_shards=4`` ⇒ sizes ``2, 2, 1, 1`` (4 shards), NOT
-    ``2, 2, 2`` (a fixed ``ceil``-chunk would under-shard).
+    Shard sizes differ by at most one, and the larger shards come first. Six items
+    in four shards give the sizes 2, 2, 1, 1.
     """
 
     n = len(items)
@@ -45,8 +22,6 @@ def _partition_into_shards(items: list[T], num_shards: int) -> list[list[T]]:
         return []
 
     effective = min(num_shards, n)
-    # Balanced contiguous split into exactly ``effective`` shards: the first
-    # ``remainder`` shards get the larger ``ceil`` size, the rest the floor.
     base, remainder = divmod(n, effective)
 
     shards: list[list[T]] = []
@@ -59,23 +34,11 @@ def _partition_into_shards(items: list[T], num_shards: int) -> list[list[T]]:
 
 
 def _shard_failure_reason(result: Any) -> str | None:
-    """Why one settled shard dispatch is NOT a success — ``None`` if it completed.
+    """Return why a settled shard dispatch failed, or ``None`` if it completed.
 
-    ``asyncio.gather(return_exceptions=True)`` hands back either the exception a
-    dispatch raised or the ``FlowRun`` ``run_deployment`` returned, hence ``Any``.
-    Both are failure shapes:
-
-    * an exception (``BaseException``, so a gathered ``CancelledError`` counts
-      too) → its message, or its type name when the message is empty;
-    * a flow run whose terminal state is anything but ``COMPLETED`` — Failed,
-      Crashed, Cancelled. ``run_deployment`` RETURNS such a run instead of
-      raising, which is how a hard-failed worker used to be counted as a success
-      and the fan-out summary read ``succeeded=1 failed=0`` while data was
-      missing (#095). Decided by Prefect's own ``State.is_completed()``, never by
-      matching state-name strings.
-
-    A result carrying no state at all is a failure too: we never report success
-    for a run whose outcome we could not read.
+    ``run_deployment`` returns a failed, crashed or cancelled run instead of
+    raising, so the state of the run is checked too. A run without a state counts
+    as a failure.
     """
 
     if isinstance(result, BaseException):

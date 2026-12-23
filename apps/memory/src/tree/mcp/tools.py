@@ -1,28 +1,12 @@
-"""MCP tool handlers registered in BOTH **Memory modes** — thin delegation.
+"""MCP tools that work in both **Memory mode**s.
 
-The eight tools here (``search_memory``, ``visualize_memory_structure``,
-``ingest_url``, ``ingest_file``, ``ingest_conversation``, ``search_web``,
-``scrape_web``, ``visualize_memory_embeddings``) work with node rows alone, so
-:mod:`tree.mcp.server` imports this module unconditionally. The six tools that
-presuppose edges live in :mod:`tree.mcp.graph_tools`, imported only in
-``graphrag`` (ADR-006 decision 5).
+``search_memory`` and ``visualize_memory_structure`` are registered here only
+in ``rag`` mode. ``tree.mcp.graph_tools`` holds their ``graphrag`` versions,
+which take graph parameters that a ``rag`` server would have to ignore.
 
-The **Embedding map** tool is here rather than with the graph tools because
-clustering is mode-orthogonal (ADR-007 §8): the map draws points and their
-clusters, never edges, so it says exactly as much in ``rag`` as in ``graphrag``.
-It delivers through the SAME **Graph download** as the graph tools, which is
-why this module imports the MODE-NEUTRAL :mod:`tree.mcp.graph_download` (whose
-``graphs://`` resource therefore exists in rag mode too) and never
-:mod:`tree.mcp.graph_tools`.
-
-``search_memory`` and ``visualize_memory_structure`` are the two tools whose
-SIGNATURE depends on the mode — the rag versions below take no graph knob
-(``search_memory`` returns **Parent-document retrieval** results and takes
-``top_k`` only; ``visualize_memory_structure`` draws the document → parent →
-child tree); the graphrag versions in :mod:`tree.mcp.graph_tools` keep their
-graph expansion knobs. Two functions, one registered name, never both: dead
-``max_hops`` / ``visualize`` parameters that a rag server would have to ignore
-are exactly what this split avoids.
+Every tool resolves the **Request user**, even one that does not need it, so a
+misconfigured client fails on its first call. ``search_web`` does all its
+checks first, because each search costs a Bright Data credit.
 """
 
 import asyncio
@@ -67,10 +51,6 @@ from tree.data.web.web_unlocker import (
 from tree.mcp import request_user
 from tree.mcp.server import MEMORY_MODE, mcp
 
-# graph_download: MODE-NEUTRAL — it registers the ``graphs://`` resource as a
-# side effect and owns the one delivery helper. It imports neither this module
-# nor the graph tools, so there is no cycle and rag mode stays free of graph
-# code.
 from tree.mcp.graph_download import _ORDER_ADJECTIVE, _graph_tool_result
 from tree.memory.clustering.store import load_embedding_map, load_query_map
 from tree.memory.rag.retrieval import retrieve_parents
@@ -99,38 +79,14 @@ from tree.observability import (
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# The **Tool error envelope** — ONE failure shape, every tool, both modes
-# ---------------------------------------------------------------------------
-
-#: What "retrieval is DOWN" looks like, as opposed to "retrieval found
-#: nothing": the search legs gave up (:class:`SearchUnavailableError`), Mongo is
-#: unreachable (:class:`PyMongoError`), or the embedding provider failed
-#: OUTSIDE a search leg (:class:`~tree.models.exceptions.ModelError` — the BASE,
-#: covering a Voyage ``ExtractionError`` and a bare ``ModelError`` from an
-#: unresolvable Modal endpoint). ``search_memory``'s query embedding never
-#: reaches it — that failure is the vector leg degrading to ``text_only`` —
-#: but graphrag's ``nl_query`` still embeds outside a leg. All three are
-#: transient infrastructure, so all three answer ``search_unavailable`` with
-#: ``retryable=True``.
 _RETRIEVAL_UNAVAILABLE = (SearchUnavailableError, PyMongoError, ModelError)
 
 
 class ToolErrorEnvelope(BaseModel):
-    """The ONE failure shape every MCP tool answers with (ADR-008 §2).
+    """The **Tool error envelope** that every MCP tool answers a failure with.
 
-    ``retryable`` is the field a model acts on — not the ``error_type`` string:
-
-    * ``true`` — the SAME call may succeed later: transient infrastructure
-      (network, provider, Prefect, Mongo). Codes: ``network_error``,
-      ``fetch_failed``, ``search_unavailable``, ``storage_unavailable``,
-      ``pipeline_unavailable``, ``http_error`` on 429 / 5xx.
-    * ``false`` — change the input or stop: validation, configuration,
-      unsupported input, a bug. Codes: ``invalid_input``, ``unsupported_url``,
-      ``configuration_error``, ``file_error``, ``invalid_state``,
-      ``internal_error``, ``http_error`` on any other 4xx.
-
-    Replaces the pre-ADR-008 ``{"error", "detail"}`` outright — no alias.
+    ``retryable`` is true when the same call can succeed later. It is false when
+    the caller must change the input or stop.
     """
 
     error_type: str = Field(description="Stable machine code, e.g. invalid_input.")
@@ -141,14 +97,8 @@ class ToolErrorEnvelope(BaseModel):
 def tool_error(error_type: str, message: str, *, retryable: bool) -> str:
     """Build the **Tool error envelope** as the JSON string a tool returns.
 
-    The codes and their retryability are enumerated on
-    :class:`ToolErrorEnvelope`; the two that are easy to confuse are
-    ``search_unavailable`` (the RETRIEVAL legs are down — vector / text /
-    embedding provider) and ``storage_unavailable`` (Mongo is unreachable
-    outside retrieval: the ingest pre-flight, the review queue).
-
-    ``retryable`` is keyword-only on purpose: it is the field the model acts on,
-    and a bare positional ``False`` at a call site reads as noise.
+    ``search_unavailable`` means that retrieval is down. ``storage_unavailable``
+    means that MongoDB is unreachable outside retrieval.
     """
 
     return ToolErrorEnvelope(
@@ -156,19 +106,10 @@ def tool_error(error_type: str, message: str, *, retryable: bool) -> str:
     ).model_dump_json()
 
 
-#: The ONE message a Mongo outage answers with, wherever it is caught outside
-#: retrieval. A model reads it and retries the identical call later.
 STORAGE_UNAVAILABLE_MESSAGE = "memory store unreachable — try again"
 
-#: The ONE message a blank free-text query answers with, in BOTH modes. Every
-#: search-shaped tool guards on it BEFORE any tracing or retrieval, so a model
-#: that sends whitespace gets the same ``invalid_input`` everywhere instead of
-#: the embedding provider's raw ``400 Input cannot contain empty strings``.
 BLANK_QUERY_MESSAGE = "query must not be empty"
 
-#: The ONE sentence an unregistered ``online-pipeline`` deployment answers with,
-#: whether Prefect's client raised :class:`ObjectNotFound` or a raw 404
-#: :class:`PrefectHTTPStatusError` — one constant so the two paths cannot drift.
 DEPLOYMENT_MISSING_MESSAGE = (
     "The 'online-pipeline/online-pipeline' deployment is not registered "
     "on the Prefect API — run `make memory-serve-workflows` (local) or "
@@ -177,20 +118,6 @@ DEPLOYMENT_MISSING_MESSAGE = (
 
 
 def storage_error(tool: str, exc: Exception) -> str:
-    """Map an unreachable Mongo to ``storage_unavailable``, logging the traceback.
-
-    The boundaries ADR-008 §2 does not name — the ingest pre-flight
-    ``Document.find_one`` and the three review-queue tools — still talk to
-    Mongo, and a :class:`~pymongo.errors.PyMongoError` escaping to FastMCP is a
-    protocol error the model cannot read. Deliberately NOT
-    ``search_unavailable``: that code means the retrieval legs are down, and a
-    model told "search is unavailable" after an ``ingest_url`` call learns the
-    wrong thing about the memory.
-
-    Called from INSIDE an ``except`` block, so ``logger.exception`` records the
-    traceback.
-    """
-
     logger.exception("%s failed: memory store unreachable: %s", tool, exc)
     return tool_error(
         "storage_unavailable", STORAGE_UNAVAILABLE_MESSAGE, retryable=True
@@ -198,22 +125,15 @@ def storage_error(tool: str, exc: Exception) -> str:
 
 
 def _http_retryable(status_code: int) -> bool:
-    """429 and 5xx come back; every other 4xx needs a different call, not a retry."""
-
     return status_code == 429 or status_code >= 500
 
 
 def internal_error(tool: str, exc: Exception) -> str:
-    """The last-resort catch-all: an unenumerated failure, as an envelope.
+    """Answer an unexpected exception with an envelope.
 
-    ADR-008 §2 is "no tool raises through FastMCP any more", not "no tool raises
-    at the two named boundaries": a protocol error carries no ``retryable`` and
-    no message the model can act on. ``retryable=False`` because an unexpected
-    exception is a bug until someone reads the traceback this logs — the model
-    must stop, not loop.
-
-    Called from INSIDE an ``except`` block, so ``logger.exception`` records the
-    traceback.
+    An exception that reaches FastMCP becomes a protocol error, which gives the
+    model nothing to act on. The envelope is not retryable, because an unexpected
+    exception is a bug and the model must not loop on it.
     """
 
     logger.exception("%s failed: %s", tool, exc)
@@ -221,18 +141,11 @@ def internal_error(tool: str, exc: Exception) -> str:
 
 
 def _prefect_status_error(exc: PrefectHTTPStatusError) -> str:
-    """Map the Prefect API's HTTP status to what the model can act on (ADR-013 §4).
+    """Map an HTTP error of the Prefect API to an envelope.
 
-    * 401 / 403 → ``configuration_error``, NOT retryable: the key is invalid or
-      expired, and only an operator rotating ``PREFECT_API_KEY`` fixes it;
-    * 404 → ``configuration_error``, NOT retryable: the same
-      :data:`DEPLOYMENT_MISSING_MESSAGE` the ``ObjectNotFound`` path answers;
-    * 429 / 5xx → ``pipeline_unavailable``, retryable, the status named;
-    * any other 4xx → ``internal_error``, NOT retryable: the dispatch sent a
-      request Prefect rejects, a bug until the traceback is read.
-
-    Called from INSIDE an ``except`` block, so ``logger.exception`` records the
-    traceback with the status, whichever branch is taken.
+    Only an operator can fix a rejected key or a missing deployment. The
+    ``internal_error`` message names only the status, because ``str(exc)`` holds
+    the ids of the Prefect Cloud account and workspace.
     """
 
     status = exc.response.status_code
@@ -260,25 +173,16 @@ def _prefect_status_error(exc: PrefectHTTPStatusError) -> str:
         )
     return tool_error(
         "internal_error",
-        # The status only: str(exc) embeds the request URL (the Prefect Cloud
-        # account/workspace ids); the logged traceback keeps the full error.
         f"Prefect API answered HTTP {status} while dispatching the ingest",
         retryable=False,
     )
 
 
 def _retrieval_error(tool: str, exc: Exception) -> str:
-    """Map ANY retrieval failure to an envelope, always logging the traceback.
+    """Map a retrieval failure to an envelope.
 
-    The retrieval boundary of ADR-008 §2, shared by the rag ``search_memory``
-    here and the four graphrag readers in :mod:`tree.mcp.graph_tools`: a dead
-    index, an unreachable Mongo or a failing embedding provider must reach the
-    model as a JSON answer it can retry — never as an MCP protocol error — and
-    everything else as a non-retryable ``internal_error``. One mapping, five
-    call sites, so the two codes cannot drift apart per tool.
-
-    Called from INSIDE an ``except`` block, so ``logger.exception`` records the
-    traceback whichever branch is taken.
+    A search leg handles its own embedding failure. ``ModelError`` is still caught
+    here, because ``query_memory`` embeds outside a search leg.
     """
 
     if isinstance(exc, _RETRIEVAL_UNAVAILABLE):
@@ -291,33 +195,14 @@ def _retrieval_error(tool: str, exc: Exception) -> str:
     return internal_error(tool, exc)
 
 
-#: What the per-call **Request user** lookup can raise. Every tool resolves its
-#: user where it first needs it (after its cheap input guards, before tracing or
-#: any read/write) and answers :func:`request_user_error` for these::
-#:
-#:     try:
-#:         user_id = await request_user.resolve_request_user(ctx)
-#:     except REQUEST_USER_ERRORS as exc:
-#:         return request_user_error("search_memory", exc)
-#:
-#: The seam is called through its MODULE so one patch of
-#: ``tree.mcp.request_user.resolve_request_user`` reaches ``tools`` and
-#: ``graph_tools`` alike.
 REQUEST_USER_ERRORS = (request_user.RequestUserError, PyMongoError)
 
 
 def request_user_error(tool: str, exc: Exception) -> str:
-    """Map a failed **Request user** lookup to its envelope.
+    """Map a failed **Request user** lookup to an envelope.
 
-    * :class:`~tree.mcp.request_user.RequestUserError` (no identifier for this
-      transport, or no such user) → ``configuration_error``, NOT retryable:
-      the same call fails until the client config or ``users`` changes;
-    * :class:`PyMongoError` from the ``users`` read → ``storage_unavailable``,
-      retryable — the per-request lookup must not turn a Mongo outage into a
-      protocol error (ADR-008 §2).
-
-    Called from INSIDE an ``except`` block (the storage branch logs the
-    traceback).
+    A ``RequestUserError`` is not retryable, because the call fails until the
+    client config or the ``users`` collection changes.
     """
 
     if isinstance(exc, request_user.RequestUserError):
@@ -328,12 +213,9 @@ def request_user_error(tool: str, exc: Exception) -> str:
 def _set_retrieval_thread(
     ctx: Context, tool: str, *, user_id: PydanticObjectId
 ) -> None:
-    """Group this tool's trace under the server-instance thread, fail-open.
+    """Group the tool's Opik trace under the server's ``thread_id``.
 
-    Reads the lifespan ``thread_id`` (a server-instance UUID minted at boot —
-    one harness session = one thread) and tags the current Opik trace with it
-    plus the resolved **Request user**'s ``user_id`` metadata. No-ops when Opik
-    is unconfigured or the context lacks a thread_id.
+    Errors are swallowed, because telemetry must never break a tool.
     """
 
     try:
@@ -342,14 +224,10 @@ def _set_retrieval_thread(
             thread_id=lc.get("thread_id"),
             metadata={"user_id": str(user_id), "tool": tool},
         )
-    except Exception as exc:  # noqa: BLE001 — telemetry must never break the tool
+    except Exception as exc:  # noqa: BLE001
         logger.debug("Opik retrieval-thread tagging no-op: %s", exc)
 
 
-# ADR-006 decision 5: rag mode's ``search_memory``. Defined unconditionally (so
-# it stays importable and unit-testable in either mode) and REGISTERED just
-# below only when the server booted in rag mode — in graphrag the name is taken
-# by the five-parameter graph version in :mod:`tree.mcp.graph_tools`.
 @track(tags=TAGS_RETRIEVAL_MCP, name="search_memory", create_duplicate_root_span=False)
 async def search_memory(query: str, ctx: Context, top_k: int = 10) -> str:
     """Hybrid (vector + text) search over child chunks, returning the distinct
@@ -398,7 +276,7 @@ async def search_memory(query: str, ctx: Context, top_k: int = 10) -> str:
             user_id=user_id,
             top_k=top_k,
         )
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("search_memory", exc)
     return result.model_dump_json(indent=2)
 
@@ -407,14 +285,6 @@ if MEMORY_MODE == "rag":
     mcp.tool(search_memory)
 
 
-# ---------------------------------------------------------------------------
-# Memory structure — rag's form of ``visualize_memory_structure``
-# ---------------------------------------------------------------------------
-
-
-# Same pattern as ``search_memory``: defined unconditionally, REGISTERED below
-# only in rag — in graphrag the name is taken by the knowledge-graph version in
-# :mod:`tree.mcp.graph_tools`, which adds ``max_hops``.
 @track(
     tags=TAGS_RETRIEVAL_MCP,
     name="visualize_memory_structure",
@@ -487,20 +357,17 @@ async def visualize_memory_structure(
                 top_k=top_k,
             )
             if retrieval.outcome == "nothing_found" or not retrieval.parents:
-                # A plain ``str``: there is no payload to deliver.
                 return NO_RESULTS_MESSAGE.format(query=query)
             result = await fetch_retrieval_structure(
                 lc["client"], lc["database"], user_id, retrieval
             )
             label = repr(query)
         else:
-            # The structure read hits the SAME Mongo, so it is inside the same
-            # guard: "the database is down" must not differ by argument.
             result = await fetch_rag_structure(
                 lc["client"], lc["database"], user_id, max_docs=max_docs
             )
             label = "your full memory"
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("visualize_memory_structure", exc)
 
     if not result.nodes:
@@ -532,11 +399,6 @@ async def visualize_memory_structure(
 
 if MEMORY_MODE == "rag":
     mcp.tool(visualize_memory_structure)
-
-
-# ---------------------------------------------------------------------------
-# Embedding map — READS the latest **Clustering run**, never computes it
-# ---------------------------------------------------------------------------
 
 
 @mcp.tool
@@ -612,9 +474,6 @@ async def visualize_memory_embeddings(
         embedding_map = await load_embedding_map(lc["client"], lc["database"], user_id)
     except Exception as exc:  # noqa: BLE001
         return _retrieval_error("visualize_memory_embeddings", exc)
-    # Never an empty canvas (ADR-007 §8): no embedded chunk → say so; nothing
-    # placed yet (no clustering run) → the missing-2D warning IS the answer. A
-    # plain ``str`` either way — there is no payload to deliver.
     if embedding_map is None:
         return NO_EMBEDDINGS_MESSAGE
     if not embedding_map.points:
@@ -624,8 +483,6 @@ async def visualize_memory_embeddings(
     summary = payload["summary"]
     warning = payload["warning"]
     if warning:
-        # The warning goes FIRST so a model relaying only the opening line
-        # still tells the user the map under-reports the corpus.
         summary = f"{warning}\n{summary}"
 
     return await _graph_tool_result(
@@ -644,20 +501,16 @@ async def _visualize_query_embeddings(
     *,
     user_id: PydanticObjectId,
 ) -> str | ToolResult:
-    """The query view: the matched child chunks alone, no clusters.
+    """Draw only the child chunks that match the query.
 
-    No grey reference cloud — the view stays on the hits; the grey context view
-    is ``make memory-visualize-embeddings QUERY=…``.
+    Both modes have child chunks, so the ``rag`` search serves both. ``top_k`` is
+    capped at the document limit of the map without a query.
 
-    Child chunks are mode-orthogonal, so the rag child search serves BOTH modes
-    — no graph import here (ADR-006 decision 5). Drawn at the clustering run's
-    UMAP coordinates, so matches it has not placed raise the missing-2D warning
-    (first line), or ARE the answer when none is placed.
+    A match without 2D coordinates raises a warning. The warning comes first, so a
+    model that relays only the opening line still reports the missing chunks.
     """
 
     lc = ctx.lifespan_context
-    # Capped like the no-query map: at most ``full_graph_max_docs`` parents, so
-    # the matches span at most that many documents.
     top_k = min(top_k, app_config.query.full_graph_max_docs)
     try:
         retrieval = await retrieve_parents(
@@ -674,17 +527,15 @@ async def _visualize_query_embeddings(
             for child in parent.matched_children
         }
         if not hit_ids:
-            # A plain ``str``, and no read of the reference cloud: nothing matched.
             return NO_RESULTS_MESSAGE.format(query=query)
         query_map = await load_query_map(
             lc["client"], lc["database"], user_id, hit_ids, with_reference=False
         )
-    except Exception as exc:  # noqa: BLE001 — every failure becomes an envelope
+    except Exception as exc:  # noqa: BLE001
         return _retrieval_error("visualize_memory_embeddings", exc)
     payload = to_query_map_payload(query_map, query)
     warning = payload["warning"]
     if not query_map.matched:
-        # A plain ``str``: matches exist, but none has 2D coordinates yet.
         return warning or NO_RESULTS_MESSAGE.format(query=query)
     summary = payload["summary"]
     if warning:
@@ -698,56 +549,22 @@ async def _visualize_query_embeddings(
     )
 
 
-# ---------------------------------------------------------------------------
-# Ingestion tools
-# ---------------------------------------------------------------------------
-
-
 async def _ingest(
     source: UrlSource | FileSource | ConversationSource,
     *,
     user_id: PydanticObjectId,
     dup_extra: dict[str, Any],
 ) -> str:
-    """Shared MCP ingest tail: dispatch to the online pipeline, serialize the receipt.
+    """Submit an ingest and answer its **Ingest receipt** plus ``dup_extra``.
 
-    ``dispatch_online_pipeline`` owns the whole contract — edge validation, the
-    pre-flight duplicate lookup and the fire-and-forget ``online-pipeline``
-    deployment submit (ONE worker-side run ingests AND extracts) — and answers
-    an :class:`~tree.online.IngestReceipt`. Its five fields plus the tool's own
-    ``dup_extra`` echo (``url`` / ``file_path``) ARE the tool's answer.
-
-    The dispatch boundary of ADR-008 §2 (amended by ADR-013 §4) lives here —
-    there is NO in-process fallback (ADR-002), so the model must be able to
-    tell "come back later" from "an operator has to act":
-
-    * the API rejected the key (HTTP 401 / 403) → ``configuration_error``, NOT
-      retryable — the message names ``PREFECT_API_KEY`` and says rotate +
-      redeploy;
-    * the deployment was never registered (``ObjectNotFound`` or a raw 404) →
-      ``configuration_error``, NOT retryable — the same call fails identically
-      until someone serves the workflows;
-    * Prefect had a bad minute (HTTP 429 / 5xx) → ``pipeline_unavailable``,
-      retryable, the status named; the API is unreachable (``ConnectError`` /
-      a timeout) → ``pipeline_unavailable``, retryable;
-    * any other 4xx → ``internal_error``, NOT retryable — a bug.
-
-    A ``PyMongoError`` from the dispatcher's pre-flight ``Document.find_one`` is
-    caught FIRST as ``storage_unavailable`` (retryable): that lookup happens
-    before any Prefect call, so an unreachable memory store is neither a
-    pipeline nor a validation failure.
-
-    Everything else propagates to the calling tool, which owns its own codes —
-    notably the ``ValueError`` that ``validate_online_source`` raises for a bad
-    URL (``unsupported_url``) or an oversized payload (``file_error``).
+    There is no in-process fallback when Prefect is down. A ``ValueError`` for a
+    bad URL or an oversized payload goes to the calling tool, which owns its error
+    code.
     """
 
     try:
         receipt = await dispatch_online_pipeline(source, user_id)
     except PyMongoError as exc:
-        # FIRST clause: the dispatcher's pre-flight ``Document.find_one`` runs
-        # BEFORE any Prefect call, so an unreachable Mongo must not be read as
-        # a pipeline problem.
         return storage_error("ingest", exc)
     except ObjectNotFound:
         logger.exception("online-pipeline deployment is not registered")
@@ -804,13 +621,9 @@ async def ingest_url(url: str, ctx: Context) -> str:
         return await _ingest(
             UrlSource(uri=url), user_id=user_id, dup_extra={"url": url}
         )
-    # No fetch happens here — `_ingest` only DISPATCHES the flow run (the page
-    # is fetched worker-side), and it already maps every Prefect API failure
-    # (transport or HTTP status) to its envelope. So the only local failure
-    # left is a link this server cannot accept.
     except ValueError as exc:
         return tool_error("unsupported_url", str(exc), retryable=False)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("ingest_url", exc)
 
 
@@ -863,7 +676,7 @@ async def ingest_file(
         )
     except ValueError as exc:
         return tool_error("file_error", str(exc), retryable=False)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("ingest_file", exc)
 
 
@@ -910,8 +723,6 @@ async def search_web(
             `ingest_top_k` and the SERP results).
     """
 
-    # Validate ingestion flags BEFORE the SERP call. Misuse is a user error;
-    # don't burn a SERP credit just to reject the request.
     if not ingest and (ingest_top_k is not None or ingest_urls is not None):
         return tool_error(
             "invalid_input",
@@ -930,8 +741,6 @@ async def search_web(
             retryable=False,
         )
 
-    # EVERY call resolves the user, with or without ``ingest``: a misconfigured
-    # client fails on its first call, and before a SERP credit is spent.
     try:
         user_id = await request_user.resolve_request_user(ctx)
     except REQUEST_USER_ERRORS as exc:
@@ -949,8 +758,6 @@ async def search_web(
     except BrightDataConfigurationError as exc:
         return tool_error("configuration_error", str(exc), retryable=False)
     except BrightDataCooldownError as exc:
-        # Before its parent class: same code, but the message tells the model
-        # WHEN a retry can succeed.
         return tool_error(
             "fetch_failed",
             "Bright Data SERP is cooling down this query — retry in 15 s or "
@@ -972,7 +779,7 @@ async def search_web(
             f"Could not reach Bright Data SERP API: {str(exc) or type(exc).__name__}",
             retryable=True,
         )
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("search_web", exc)
 
     payload: dict[str, Any] = {
@@ -995,7 +802,10 @@ async def _build_ingest_block(
     *,
     user_id: PydanticObjectId,
 ) -> dict[str, Any]:
-    """Select URLs and submit the batch ingest run. Always returns a dict."""
+    """Submit the batch ingest and describe it in the search answer.
+
+    A failed submit is reported in the block, because the search itself succeeded.
+    """
 
     if ingest_urls is not None:
         selected: list[str] = list(ingest_urls)
@@ -1005,8 +815,6 @@ async def _build_ingest_block(
         selected = [r.url for r in results]
 
     if not selected:
-        # No URLs to ingest (e.g. empty SERP, or top-k slice of an empty list).
-        # The search itself still succeeded.
         return {
             "triggered": False,
             "urls": [],
@@ -1015,7 +823,7 @@ async def _build_ingest_block(
 
     try:
         trigger = await _trigger_url_batch_ingest(selected, user_id)
-    except Exception as exc:  # noqa: BLE001 — best-effort: never propagate.
+    except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to submit the web ingest run: %r", exc)
         return {
             "triggered": False,
@@ -1075,8 +883,6 @@ async def scrape_web(
             "invalid_input", "max_chars must be >= 1 or None", retryable=False
         )
 
-    # Nothing here is per-user, but "every tool" resolves the user: a
-    # misconfigured client fails on its first call, whichever tool it is.
     try:
         await request_user.resolve_request_user(ctx)
     except REQUEST_USER_ERRORS as exc:
@@ -1094,9 +900,7 @@ async def scrape_web(
                 for u in urls
             ]
         )
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
-        # ``_scrape_one`` answers per-URL failures in its own result dict, so
-        # reaching here means the fan-out itself broke, not one bad URL.
+    except Exception as exc:  # noqa: BLE001
         return internal_error("scrape_web", exc)
 
     succeeded = sum(1 for r in results if r["success"])
@@ -1196,5 +1000,5 @@ async def ingest_conversation(
         )
     except ValueError as exc:
         return tool_error("invalid_input", str(exc), retryable=False)
-    except Exception as exc:  # noqa: BLE001 — no tool raises through FastMCP
+    except Exception as exc:  # noqa: BLE001
         return internal_error("ingest_conversation", exc)

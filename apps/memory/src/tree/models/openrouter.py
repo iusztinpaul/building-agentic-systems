@@ -1,14 +1,6 @@
-"""OpenRouter clients: one embedding model and one LLM behind one API key.
+"""OpenRouter clients for embeddings and chat completions.
 
-OpenRouter exposes an OpenAI-compatible API at ``https://openrouter.ai/api/v1``
-that routes to many upstream providers, addressed by ``<vendor>/<model>`` ids
-such as ``qwen/qwen3-embedding-8b`` or ``google/gemini-helium``.
-
-The embedding client keeps the Voyage text client's contract so the batching
-layer (:mod:`tree.memory.rag.embedding_text`) and the Prefect caches treat both
-the same: one ``embedding-requests`` slot per request attempt, the shared HTTP
-429 backoff schedule, ``ExtractionError.status_code`` on every HTTP failure,
-and vectors returned in input order and checked against ``dimensions``.
+Model ids have the form ``<vendor>/<model>``.
 
 API docs: https://openrouter.ai/docs/api-reference/embeddings
 """
@@ -39,8 +31,6 @@ _EMBEDDINGS_URL = f"{OPENROUTER_BASE_URL}/embeddings"
 
 
 def _require_api_key(api_key: str) -> None:
-    """Raise ``ModelError`` when no OpenRouter key is configured."""
-
     if not api_key:
         raise ModelError(
             "OpenRouter API key is required. "
@@ -49,10 +39,9 @@ def _require_api_key(api_key: str) -> None:
 
 
 def _usage_span(provider_model: str, usage: dict[str, Any]) -> dict[str, Any]:
-    """Opik span fields for an OpenRouter ``usage`` object.
+    """Return the Opik span fields for an OpenRouter ``usage`` object.
 
-    OpenRouter reports the billed USD amount as ``usage.cost``, so no price map
-    is needed; a response without it records ``total_cost=0``.
+    ``usage.cost`` is the billed amount in USD, so no price map is needed.
     """
 
     return {
@@ -63,7 +52,7 @@ def _usage_span(provider_model: str, usage: dict[str, Any]) -> dict[str, Any]:
 
 
 def _record_embedding_cost(model: str, body: dict[str, Any]) -> None:
-    """Record embedding usage and cost on the current Opik span, fail-open."""
+    """Record usage and cost in Opik. Errors are logged and never raised."""
 
     try:
         usage = body.get("usage") or {}
@@ -78,20 +67,15 @@ def _record_embedding_cost(model: str, body: dict[str, Any]) -> None:
 
 
 def _error_detail(body: Any) -> Any:
-    """The ``error`` object of an OpenRouter failure body, else the body."""
-
     if isinstance(body, dict):
         return body.get("error", body)
     return body
 
 
 class OpenRouterEmbeddingModel(BaseEmbeddingModel):
-    """Embedding model served through OpenRouter's ``/embeddings`` endpoint.
+    """Embedding model served through OpenRouter.
 
-    ``dimensions`` is sent on every request, so models with Matryoshka support
-    (e.g. ``openai/text-embedding-3-*``) return vectors of the configured size.
-    The **Embedding role** travels as ``input_type``; upstream models without a
-    role ignore it.
+    Upstream models without an **Embedding role** ignore ``input_type``.
     """
 
     def __init__(
@@ -111,21 +95,15 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
 
     @property
     def dimensions(self) -> int:
-        """The configured output size, requested from the API per call."""
-
         return self._dimensions
 
     @track(type="llm", name="openrouter-embed")
     async def embed(
         self, texts: list[str], input_type: EmbeddingRole | None = None
     ) -> list[list[float]]:
-        """Embed texts, retrying HTTP 429 per the backoff schedule.
+        """Embed ``texts`` and retry HTTP 429 on the backoff schedule.
 
-        Raises:
-            ExtractionError: the backoff schedule ran out (message contains
-                ``"rate-limit retries exhausted"``), any other non-200 status
-                (``status_code`` set), a malformed response, vectors of the
-                wrong width, or a transport failure.
+        Every other HTTP failure raises at once with its ``status_code``.
         """
 
         if not texts:
@@ -210,14 +188,10 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
                 ) from exc
 
     def _checked_vectors(self, vectors: list[list[float]]) -> list[list[float]]:
-        """Return ``vectors`` when every one is ``dimensions`` wide.
+        """Raise when a vector is not ``dimensions`` wide.
 
-        An upstream model that ignores ``dimensions`` would otherwise write
-        vectors of another width into the vector index.
-
-        Raises:
-            ExtractionError: a vector is not ``dimensions`` wide (no
-                ``status_code``, so the batching layer re-raises it).
+        Some upstream models ignore ``dimensions``, and their vectors would not
+        fit the vector index.
         """
 
         for vector in vectors:
@@ -231,13 +205,6 @@ class OpenRouterEmbeddingModel(BaseEmbeddingModel):
 
 
 class OpenRouterLLM(BaseLLM):
-    """LLM served through OpenRouter's OpenAI-compatible chat completions.
-
-    Requests JSON mode (``response_format={"type": "json_object"}``), the
-    counterpart of Gemini's ``response_mime_type="application/json"``, at
-    ``temperature=0``.
-    """
-
     def __init__(self, api_key: str, model: str, timeout: float = 120.0) -> None:
         _require_api_key(api_key)
         self._model = model
@@ -249,12 +216,10 @@ class OpenRouterLLM(BaseLLM):
     async def generate_json(
         self, prompt: str, *, system: str | None = None
     ) -> dict[str, Any]:
-        """One chat completion, parsed as a JSON object.
+        """Return one JSON-mode completion.
 
-        Raises:
-            ExtractionError: the call failed (``status_code`` set when the API
-                answered), or the completion was empty, not JSON, or not a
-                JSON object.
+        The ``ExtractionError`` has a ``status_code`` only when the API answered
+        with an HTTP error.
         """
 
         messages: list[dict[str, str]] = []
@@ -298,7 +263,7 @@ class OpenRouterLLM(BaseLLM):
         return parsed
 
     def _record_usage(self, response: Any) -> None:
-        """Record token usage and cost on the current Opik span, fail-open."""
+        """Record usage and cost in Opik. Errors are logged and never raised."""
 
         try:
             usage = getattr(response, "usage", None)

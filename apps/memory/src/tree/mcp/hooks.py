@@ -1,28 +1,7 @@
-"""**Session-end hook** logic — persist a finished Claude Code session over MCP.
+"""**Session-end hook** logic that stores a finished Claude Code session over MCP.
 
-MCP is the ONLY harness↔memory interface (ADR-008 §5), so this module is a PURE
-client: stdlib + ``fastmcp`` + ``pydantic``, nothing else. It reads Claude
-Code's ``SessionEnd`` JSON on stdin, turns the transcript into ONE
-``ingest_conversation`` call against the repo-root ``.mcp.json`` entry for one
-server, and ALWAYS returns 0 — a memory hiccup must never block leaving a
-session.
-
-Verified against the primary docs (2026-09-12):
-
-* Claude Code hooks — https://docs.claude.com/en/docs/claude-code/hooks
-  ``SessionEnd`` stdin carries ``session_id``, ``transcript_path``, ``cwd``,
-  ``hook_event_name`` and ``reason``; ``SessionEnd`` hooks share a 1.5 s budget
-  raised to the highest configured per-hook ``timeout``, up to 60 s. The
-  transcript is JSONL; ``user`` / ``assistant`` entries carry ``timestamp`` and
-  ``message.content`` as a string or a list of ``text`` / ``thinking`` /
-  ``tool_use`` / ``tool_result`` blocks (shape cross-checked against a live
-  ``~/.claude/projects/**/*.jsonl``).
-* FastMCP client from a config dict (MCPConfig transport; a SINGLE server means
-  tool names are NOT prefixed) — https://gofastmcp.com/clients/client
-* ``call_tool(..., raise_on_error=False)`` and ``CallToolResult.is_error`` /
-  ``.content`` — https://gofastmcp.com/clients/tools
-
-Pinned to ``fastmcp`` 3.2.0 / ``pydantic`` 2.12.5.
+This module imports only the standard library, ``fastmcp`` and ``pydantic``,
+because the harness reaches the memory only through MCP.
 """
 
 from __future__ import annotations
@@ -38,21 +17,17 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-#: The one tool the hook calls (ADR-008 §5).
 INGEST_TOOL = "ingest_conversation"
 
-#: Ceiling on the tool call itself. Claude Code kills the hook at its 60 s
-#: ``SessionEnd`` budget, so a hung server would be SIGKILLed and never log why;
-#: 30 s leaves room for the stdio server to boot AND for the skip line to land.
 _CALL_TIMEOUT_SECONDS = 30.0
 
 
 class HookInput(BaseModel):
-    """The fields of Claude Code's ``SessionEnd`` stdin JSON the hook uses.
+    """The fields of Claude Code's ``SessionEnd`` input that the hook uses.
 
-    Every field is optional: malformed or partial input must end in a logged
-    skip, never in a non-zero exit. Unknown keys (``hook_event_name``,
-    ``reason``, ``permission_mode``, …) are ignored.
+    Every field is optional, so partial input ends in a logged skip and not in an
+    error. The input is specified at
+    https://docs.claude.com/en/docs/claude-code/hooks.
     """
 
     session_id: str = ""
@@ -61,34 +36,28 @@ class HookInput(BaseModel):
 
 
 class TranscriptTurn(BaseModel):
-    """One ``user`` / ``assistant`` turn, reduced to its plain text."""
-
     role: str
     text: str
     timestamp: datetime
 
 
 def read_hook_input(stream: TextIO) -> HookInput:
-    """Parse the ``SessionEnd`` JSON on ``stream`` — ONE read of stdin.
+    """Parse the ``SessionEnd`` JSON and read bad input as empty fields.
 
-    Empty or unreadable input answers empty fields rather than raising: stdin is
-    untrusted and the hook must never stand between the developer and their
-    exit, so :func:`run` turns the empty ``session_id`` into a logged skip.
+    ``ValueError`` also covers Pydantic's ``ValidationError``.
     """
 
     try:
         return HookInput.model_validate_json(stream.read().strip() or "{}")
-    # ValidationError subclasses ValueError; OSError covers a broken stdin pipe.
     except (ValueError, OSError) as exc:
         logger.warning("Unreadable SessionEnd input (%s) — read as empty.", exc)
         return HookInput()
 
 
 def _block_text(content: Any) -> str:
-    """Return the conversation text of one ``message.content``.
+    """Return the text of one ``message.content``, a string or a list of blocks.
 
-    A string is the whole text. A list keeps ``type == "text"`` blocks only, so
-    ``thinking``, ``tool_use`` and ``tool_result`` blocks never reach memory.
+    Thinking and tool blocks are dropped, so they never reach memory.
     """
 
     if isinstance(content, str):
@@ -106,11 +75,10 @@ def _block_text(content: Any) -> str:
 
 
 def _parse_timestamp(raw: object, *, naive_warned: bool) -> tuple[datetime, bool]:
-    """Parse an ISO-8601 transcript timestamp as tz-aware UTC.
+    """Parse an ISO-8601 timestamp as UTC and treat a naive one as UTC.
 
-    Returns the timestamp and the updated "already warned about a naive
-    timestamp" flag — naive input is assumed UTC and warned about ONCE per
-    transcript (one line per turn would drown the hook's log).
+    The returned flag says that the naive warning was logged, so each transcript
+    logs it once.
     """
 
     if not isinstance(raw, str):
@@ -127,13 +95,10 @@ def _parse_timestamp(raw: object, *, naive_warned: bool) -> tuple[datetime, bool
 
 
 def parse_transcript(path: Path) -> list[TranscriptTurn]:
-    """Read a transcript JSONL into the ``user`` / ``assistant`` text turns.
+    """Read the user and assistant text turns of a transcript.
 
-    Non-conversation entries (``summary``, ``system``, file snapshots) and turns
-    whose text is empty once the tool blocks are dropped are skipped silently;
-    a line that is not parsable JSON (a truncated tail is normal — the file is
-    written asynchronously) is skipped with a WARNING rather than losing the
-    whole session.
+    Claude Code writes the file asynchronously, so a truncated last line is
+    normal. A line that does not parse is skipped with a warning.
     """
 
     turns: list[TranscriptTurn] = []
@@ -171,8 +136,8 @@ def parse_transcript(path: Path) -> list[TranscriptTurn]:
 def build_ingest_args(turns: list[TranscriptTurn], session_id: str) -> dict[str, Any]:
     """Build the ``ingest_conversation`` arguments for a non-empty ``turns``.
 
-    ``session_uri`` is the natural key memory dedupes on (first write wins), so
-    a resumed-then-ended session answers ``duplicate: true``.
+    Memory deduplicates on ``session_uri`` and keeps the first write. A session
+    that is resumed and ended again answers ``duplicate: true``.
     """
 
     first = turns[0]
@@ -189,25 +154,15 @@ def build_ingest_args(turns: list[TranscriptTurn], session_id: str) -> dict[str,
 def load_server_config(
     mcp_json: Path, server_name: str, *, cwd: Path
 ) -> dict[str, Any]:
-    """Read ``.mcp.json`` and return an MCPConfig holding ONE server.
+    """Return an MCP config that holds one server from ``.mcp.json``.
 
-    One server means FastMCP does not prefix the tool names, so the hook calls
-    ``ingest_conversation``, not ``<server>_ingest_conversation``.
+    FastMCP prefixes the tool names when a config holds several servers. A stdio
+    entry gets ``cwd`` because its ``args`` are relative to the repository root.
+    It also skips the index bootstrap, which would use up the session-end budget.
 
-    A stdio entry gets ``cwd`` pinned (its ``args`` are repo-root relative) and
-    ``MCP_SKIP_INDEX_BOOTSTRAP=1`` merged into its own ``env`` — the spawned
-    local server must query indexes, never build them, or the session-end budget
-    is gone.
-
-    Remote entries pass through UNCHANGED, deliberately: ``fastmcp`` 3.2.0's
-    ``RemoteMCPServer.auth`` defaults to ``None``, so an OAuth-protected cloud
-    server answers 401 and the hook logs one skip. Merging ``auth: "oauth"``
-    would be worse, not better — fastmcp 3.2.0 defaults OAuth token storage to
-    ``MemoryStore`` (``fastmcp/client/auth/oauth.py``: ``self._token_storage or
-    MemoryStore()``), so no token survives the process and EVERY session end
-    would open a browser and then time out. Persistent token storage is the
-    prerequisite for the cloud route; until it lands the hook targets the local
-    server.
+    A remote entry passes through unchanged. A server that needs OAuth answers 401
+    and the hook logs a skip. ``auth: "oauth"`` would not help, because FastMCP
+    keeps tokens in memory and every session end would open a browser.
     """
 
     servers = json.loads(mcp_json.read_text(encoding="utf-8")).get("mcpServers", {})
@@ -224,11 +179,9 @@ def load_server_config(
 
 
 def _answer_text(result: Any) -> str:
-    """The first text content block of a ``CallToolResult`` (tools answer JSON).
+    """Return the first text block of a ``CallToolResult``.
 
-    ``result.content`` is documented and always there; ``block.text`` is NOT —
-    only a ``TextContent`` block carries it (the union also holds image, audio,
-    resource-link and embedded-resource blocks), so that read stays a ``getattr``.
+    The other block types, such as images, have no ``text`` attribute.
     """
 
     for block in result.content:
@@ -241,23 +194,22 @@ def _answer_text(result: Any) -> str:
 async def run(
     hook_input: HookInput, mcp_json: Path, server_name: str, *, min_words: int = 200
 ) -> int:
-    """Ingest the finished session through MCP. ALWAYS returns 0.
+    """Ingest the finished session and always return 0.
 
-    Takes the ALREADY-parsed stdin (:func:`read_hook_input`), so the one
-    ``SessionEnd`` payload is read once and the glue script reads ``cwd`` off
-    the same model.
+    A memory failure must never block the end of a session, so every problem logs
+    one line and returns. A transcript below ``min_words`` is skipped as noise.
 
-    Every guard logs exactly one line and returns: no session id or transcript,
-    a transcript below ``min_words`` (a two-line session is noise, not memory),
-    an unreachable server, or a **Tool error envelope** in the answer.
+    Claude Code kills the hook after 60 seconds. The tool call times out after 30
+    seconds, which leaves time for the server to start and for the log line.
+
+    A relative ``transcript_path`` belongs to the working directory of the process
+    and not to ``hook_input.cwd``.
     """
 
     if not hook_input.session_id or not hook_input.transcript_path:
         logger.info("SessionEnd input has no session_id / transcript_path — skipped.")
         return 0
 
-    # NOT resolved against `hook_input.cwd`: Claude Code sends an absolute path,
-    # and a relative one (the README's smoke test) belongs to the process CWD.
     transcript = Path(hook_input.transcript_path).expanduser()
     if not transcript.is_file():
         logger.info("Transcript %s does not exist — skipped.", transcript)
@@ -291,7 +243,7 @@ async def run(
                 raise_on_error=False,
                 timeout=_CALL_TIMEOUT_SECONDS,
             )
-    except Exception as exc:  # noqa: BLE001 — a dead server must not fail exit.
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
             "%s unreachable on %r (%s: %s) — session not persisted.",
             INGEST_TOOL,

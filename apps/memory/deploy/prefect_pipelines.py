@@ -1,34 +1,16 @@
-"""Push code/spec updates to the Prefect Cloud deployments — the CD entrypoint.
+"""Apply the deployment definitions to Prefect Cloud, for CD and for manual use.
 
-Unlike ``deploy/prefect_pipelines_setup.py`` (which provisions the Managed work
-pool + config blocks), this only re-applies the deployment definitions via
-:func:`tree.orchestrator.deploy_cloud_pipelines` and exits. It is what
-``.github/workflows/cd.yml`` runs on every push to ``main`` so the Cloud
-deployments track the code, while Prefect's managed workers execute the runs.
+Run ``prefect_pipelines_setup.py up`` once before this script. The deployments
+only reference the Prefect blocks and variables, so this script needs
+``PREFECT_API_URL`` and ``PREFECT_API_KEY`` but none of the app's secrets.
 
-It assumes ``prefect_pipelines_setup.py up`` has already created the
-``tree-managed`` work pool and the ``tree-*`` Secret blocks / Variables. The
-managed run env is a static ``{{ prefect.blocks/variables.* }}`` mapping (no raw
-values), and the git clone authenticates via the ``tree-github-pat`` Secret block
-(a run-time reference), so CD needs only ``PREFECT_API_URL`` / ``PREFECT_API_KEY``
-— NOT the app's secrets.
+Optional environment variables:
 
-``GIT_REF`` (optional) pins the deployments to a branch or commit; defaults to
-``main`` (branch-tracking: every run clones main as it is at run time). The CD
-workflow passes the commit SHA that passed CI, so managed runs execute exactly the
-tested code and a red push to ``main`` never runs there. A hand-run with the
-default tracks ``main`` again until the next green push re-pins it.
-
-``GROUPS`` (optional, comma-separated) narrows the deploy to whole pipelines —
-``data`` (the data ETL worker) and/or ``memory`` (extraction, indexing, dream).
-The end-to-end ``online-pipeline`` / ``offline-pipeline`` carry BOTH identity tags,
-so EITHER group includes them. Unset deploys all of them.
-
-Usage::
-
-    make memory-deploy-prefect
-    make memory-deploy-prefect GROUPS=data
-    GROUPS=data,memory uv run python deploy/prefect_pipelines.py
+* ``GIT_REF``: the branch or commit that the runs clone. Defaults to ``main``. CD
+  passes the commit that passed CI. After a manual run with the default, the
+  runs clone ``main`` until the next CD run pins a commit again.
+* ``GROUPS``: ``data``, ``memory`` or both, separated by a comma. Defaults to all.
+  The online and offline pipelines belong to both groups.
 """
 
 import logging

@@ -1,53 +1,7 @@
-"""Bi-temporal supersession resolver branch (#032).
+"""Bi-temporal supersession of preferences and facts.
 
-Plugs in between the LLM-extraction step and the standard dedup
-branch. For every incoming ``preference`` or ``fact`` row, it asks:
-
-  1. Are there candidate prior rows in the same partition?
-     - preference partition: ``(user_id, type, properties.category)``.
-     - fact partition: ``(user_id, type, properties.subject,
-       properties.predicate)``.
-  2. (Post-QA #032 fix-1) The resolver no longer pre-filters
-     candidates on embedding cosine - under the project's local-dev
-     embedder (``sentence-transformers/all-MiniLM-L6-v2``) the cosine
-     between e.g. "prefers dark mode" and "prefers light mode" is
-     ~0.64, well below ``app_config.extraction.dedup.flag_threshold = 0.85``, so the
-     judge was never invoked end-to-end. Instead we pull the K
-     most-recent **active** candidates in the same partition (sorted
-     by ``valid_from`` desc, then ``created_at`` desc) and call
-     :func:`tree.memory.graph.judge.judge_contradiction` on each
-     in turn. K is bounded by
-     ``app_config.extraction.dedup.supersession_candidate_cap`` (default 8) so LLM
-     cost stays bounded per extraction batch. **First contradiction
-     wins** - we stop judging once a contradiction is found.
-
-When the judge fires:
-  * The NEW row's ``valid_from`` is stamped to ``now``.
-  * The OLD row's ``valid_until`` is set to the same ``now``.
-  * A ``superseded_by`` edge is upserted: ``new -[superseded_by]-> old``.
-  * The NEW row is upserted with the full ``properties`` payload and
-    the typed-slot statement embedding so a queryable
-    ``find_current_preferences`` result lands even before
-    ``apply_writes`` runs (#032 QA fix - the original resolver only
-    set bi-temporal columns and relied on a later step to populate
-    ``properties``).
-  * The new row is marked as "supersedes" so the downstream dedup
-    branch skips this row entirely (supersession trumps dedup -
-    matches ``plan.md:534``).
-
-When the judge does NOT fire (all K candidates returned "no
-contradiction"), the resolver simply falls through to the regular
-same_as dedup branch (#010 / #029).
-
-A helper :func:`write_self_has_preference_edges` is also exported -
-it writes the deterministic ``has: person:self -> preference`` edges
-post-LLM. The LLM never emits ``has`` (the spec keeps that edge
-``llm_extractable=False``); the pipeline owns it.
-
-A helper :func:`canonicalize_preference_names` rewrites LLM-emitted
-preference ``name`` fields to a deterministic slug of
-``properties.statement`` so the same statement under two runs always
-produces the same ``_id``.
+A new row that contradicts a current row closes the old row and links to
+it. This runs before dedup.
 """
 
 from __future__ import annotations
@@ -80,41 +34,23 @@ from tree.models.base import BaseEmbeddingModel, BaseLLM
 logger = logging.getLogger(__name__)
 
 
-# Maximum slug length. Mirrors PreferenceProperties.statement's
-# max_length=80 with a bit of headroom; ``_id`` strings live forever so
-# we want them short and stable.
 _SLUG_MAX_LEN = 80
-
-
-# ---------------------------------------------------------------------------
-# Slugify util (#032 fix-3)
-# ---------------------------------------------------------------------------
 
 
 def slugify(text: str, *, max_len: int = _SLUG_MAX_LEN) -> str:
     """Return a deterministic kebab-case slug for ``text``.
 
-    Lowercases, strips diacritics from Latin letters, collapses ASCII
-    non-alphanumeric runs to a single ``-``, and trims to ``max_len``
-    characters (cutting on a word boundary when possible).
-
-    Non-ASCII letters, marks, digits and symbols (emoji) are KEPT: the slug
-    is the row's ``_id``, so dropping them would let "любит dark mode" and
-    "ненавидит dark mode" overwrite each other. Non-ASCII punctuation,
-    spaces and unencodable characters are dropped.
-
-    Empty / whitespace-only input returns ``""``. Callers should treat
-    an empty result as "no slug available".
+    The slug becomes part of the row's ``_id``. Non-ASCII letters, digits and
+    symbols are kept, because dropping them would let "любит dark mode" and
+    "ненавидит dark mode" overwrite each other. The result is empty when no
+    usable character is left. The default ``max_len`` equals the maximum
+    length of ``PreferenceProperties.statement``.
 
     Examples:
-        >>> slugify("Prefers DARK Mode for editors")
-        'prefers-dark-mode-for-editors'
         >>> slugify("I really love café !!")
         'i-really-love-cafe'
         >>> slugify("Любит dark mode")
         'любит-dark-mode'
-        >>> slugify("   ")
-        ''
     """
 
     if not text:
@@ -139,18 +75,12 @@ def slugify(text: str, *, max_len: int = _SLUG_MAX_LEN) -> str:
 
 
 def canonicalize_preference_names(raws: Iterable[RawExtraction]) -> None:
-    """Rewrite every preference node's ``name`` to ``slugify(statement)``.
+    """Set the name of every preference to the slug of its statement, in place.
 
-    Mutates each :class:`RawExtraction` in place. Runs BEFORE the
-    supersession resolver so candidate / new-row IDs agree across
-    runs even when the LLM drifts between e.g. ``"prefers dark mode
-    for editors"`` (full sentence with spaces) and
-    ``"prefers-light-mode"`` (kebab-case slug).
-
-    If a preference's ``properties.statement`` is missing or empty,
-    the node's existing ``name`` is left untouched (we fall back to
-    the LLM-emitted value rather than dropping the node, since the
-    envelope validator already passed it).
+    The LLM words the name differently between runs, and the ``_id`` is built
+    from the name. Call this before ``resolve_supersessions`` so that the same
+    statement always gets the same ``_id``. A preference without a statement
+    keeps its name.
     """
 
     for raw in raws:
@@ -166,30 +96,12 @@ def canonicalize_preference_names(raws: Iterable[RawExtraction]) -> None:
             node.name = slug
 
 
-# ---------------------------------------------------------------------------
-# Public result types
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class SupersessionDecision:
-    """Outcome of the supersession-judge branch for one incoming row.
+    """Outcome of the contradiction judge for one incoming row.
 
-    Attributes:
-        node: The originating :class:`ExtractedNode` (preference or fact).
-        old_node_id: The ``_id`` of the row being superseded. ``None``
-            when no supersession fired.
-        old_statement: The OLD row's canonical statement (or fact
-            object). Stored on the decision for audit / logging.
-        new_node_id: The deterministic ``_id`` of the incoming row.
-            Set when supersession fires so the dedup branch can be
-            skipped (same key) downstream.
-        valid_from: Timestamp stamped on the incoming row.
-        valid_until: Timestamp stamped on the OLD row.
-        judge_confidence: The judge's self-reported confidence.
-        candidates_judged: How many candidates the judge was actually
-            asked about before we either fired or fell through. Bounded
-            above by ``app_config.extraction.dedup.supersession_candidate_cap``.
+    The optional fields are ``None`` when nothing was superseded. For a fact,
+    ``old_statement`` is the object of the old fact.
     """
 
     node: ExtractedNode
@@ -203,19 +115,10 @@ class SupersessionDecision:
 
     @property
     def superseded(self) -> bool:
-        """True iff a supersession fired for this row."""
-
         return self.old_node_id is not None
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
-
 def _preference_statement(node: ExtractedNode) -> str | None:
-    """Return the preference's ``properties.statement``, or None when blank."""
-
     if not node.properties:
         return None
     statement = node.properties.get("statement")
@@ -225,8 +128,6 @@ def _preference_statement(node: ExtractedNode) -> str | None:
 
 
 def _preference_category(node: ExtractedNode) -> str | None:
-    """Return the preference's category slug, or ``None`` when absent."""
-
     if not node.properties:
         return None
     category = node.properties.get("category")
@@ -236,11 +137,10 @@ def _preference_category(node: ExtractedNode) -> str | None:
 
 
 def _fact_object(node: ExtractedNode) -> str | None:
-    """Return the fact's ``properties.object`` (the wire key of
-    ``FactProperties.object_``), or None when blank.
+    """Return the ``object`` property of a fact, or ``None`` when blank.
 
-    Field validation stores the alias, so a validated row never carries
-    ``object_``. A row with no usable ``object`` is skipped by the resolver.
+    ``object`` is the alias of ``FactProperties.object_``. Validation stores
+    the alias, so a row never carries ``object_``.
     """
 
     if not node.properties:
@@ -252,8 +152,6 @@ def _fact_object(node: ExtractedNode) -> str | None:
 
 
 def _fact_subject_predicate(node: ExtractedNode) -> tuple[str, str] | None:
-    """Return ``(subject, predicate)`` when both are populated."""
-
     if not node.properties:
         return None
     subject = node.properties.get("subject")
@@ -269,17 +167,12 @@ def _fact_subject_predicate(node: ExtractedNode) -> tuple[str, str] | None:
 
 
 def _candidate_sort_key(doc: dict[str, Any]) -> tuple[int, datetime]:
-    """Sort candidates so the most-recent active row is judged first.
+    """Sort key that puts the most recent row first when reversed.
 
-    Returns ``(has_timestamp, timestamp)``. ``has_timestamp == 1`` so
-    rows with a non-null timestamp sort AFTER rows without one when
-    reversed (we reverse later to make the most recent first); rows
-    without any timestamp fall to the bottom of the bounded window.
+    Only a row that superseded another one has ``valid_from``. Rows without
+    any timestamp come last.
     """
 
-    # Prefer ``valid_from`` (set on the contested winner of a prior
-    # supersession); fall back to ``created_at`` (set on every initial
-    # insert).
     ts = doc.get("valid_from") or doc.get("created_at")
     if isinstance(ts, datetime):
         return (1, ts)
@@ -294,18 +187,10 @@ async def _find_preference_candidates(
     exclude_id: str | None,
     cap: int,
 ) -> list[dict[str, Any]]:
-    """Fetch up to ``cap`` CURRENT preference rows in the same category.
+    """Fetch up to ``cap`` current preferences of a category, most recent first.
 
-    "Current" means ``valid_until is None``. Superseded rows are
-    intentionally invisible to the judge.
-
-    ``exclude_id`` lets the caller skip the row that *is* the incoming
-    preference (when its deterministic slug already collides with an
-    existing row) so we don't ask the judge "does X contradict X".
-
-    Returned rows are sorted **most-recent first** (by ``valid_from``,
-    falling back to ``created_at``). ``cap`` bounds the candidate set
-    so judge calls stay bounded per extraction batch.
+    ``exclude_id`` is the ``_id`` of the incoming row, which may already be
+    stored. ``cap`` bounds the number of judge calls.
     """
 
     cursor = database[MEMORY_COLLECTION].find(
@@ -336,7 +221,7 @@ async def _find_fact_candidates(
     exclude_id: str | None,
     cap: int,
 ) -> list[dict[str, Any]]:
-    """Fetch up to ``cap`` CURRENT fact rows on the same ``(subject, predicate)``."""
+    """Fetch up to ``cap`` current facts, most recent first."""
 
     cursor = database[MEMORY_COLLECTION].find(
         {
@@ -359,11 +244,9 @@ async def _find_fact_candidates(
 
 
 def _candidate_statement(cand: dict[str, Any]) -> str | None:
-    """Return the candidate row's canonical statement string.
+    """Return the text of a stored row that the judge compares.
 
-    First non-blank of ``properties.statement`` (preferences) →
-    ``properties.object`` (facts). Only ever becomes the OLD statement in the
-    judge PROMPT, never an embed input.
+    Preferences keep it in ``statement`` and facts in ``object``.
     """
 
     cand_props = cand.get("properties") or {}
@@ -385,57 +268,23 @@ async def _maybe_supersede(
     candidates: list[dict[str, Any]],
     now: datetime,
 ) -> SupersessionDecision:
-    """Run the bound-candidate-set + always-judge pipeline.
+    """Judge the candidates in order and supersede the first contradicted one.
 
-    Iterates through ``candidates`` (already capped and sorted
-    most-recent-first by the caller). For each, asks
-    :func:`judge_contradiction` whether the new statement contradicts
-    the candidate's statement. The **first contradiction wins**: we
-    stop judging immediately, write the supersession, and return.
+    The vector is stored on the new row, so it uses the ``document``
+    **Embedding role**. Its input is cleaned like
+    ``embedding_text.entity_embedding_text`` cleans it. Voyage answers 400 on
+    control characters and lone surrogates, and an **Embedding reset** must
+    rebuild the same vector. The judge and the stored statement keep the raw
+    text.
 
-    When no candidate is judged a contradiction, returns a
-    no-supersession :class:`SupersessionDecision`. The caller's
-    downstream dedup branch is unaffected.
-
-    Returns a :class:`SupersessionDecision`. When the judge fires,
-    this function ALSO writes the supersession to MongoDB:
-
-      * upserts the NEW row at its deterministic ``_id`` with
-        ``valid_from=now, valid_until=None``, the FULL property
-        payload, and the new statement's embedding;
-      * sets ``valid_until=now`` on the OLD row;
-      * upserts the ``superseded_by`` edge.
-
-    The "full property payload + embedding" upsert is intentionally
-    redundant with the later ``apply_writes`` upsert (the standard
-    extraction path runs ``add_entity`` -> ``_upsert_node`` post
-    supersession). It makes the resolver self-sufficient so callers
-    that wire the supersession resolver without the full pipeline
-    still see a queryable preference row.
+    When the statement is blank after cleaning or the embedding call fails,
+    the row is written without a vector and the indexing backfill adds it
+    later.
     """
 
-    # Embed the new statement once (used both for the candidate-row
-    # write and for the OLD comparison-vector debug log). The **Embedding
-    # role** is ``document`` (ADR-009 §5): this vector is WRITTEN on the
-    # superseding row and compared against the old row's persisted statement
-    # vector — statement-vs-statement inside document space.
-    #
-    # The embed INPUT is sanitized exactly as
-    # ``embedding_text.entity_embedding_text`` sanitizes it — sanitize, THEN
-    # strip, with the one shared ``strip_invalid_chars``. Two reasons: Voyage
-    # answers 400 on control characters and lone surrogates, and this vector
-    # must be embedded on the SAME bytes the indexing backfill uses, or an
-    # **Embedding reset** (ADR-009 §7) silently moves it and supersession's
-    # comparisons drift. ``new_statement`` itself stays RAW — the judge prompt,
-    # the node slug and the persisted ``properties.statement`` read the user's
-    # text unchanged; only what we send to the embedding API is cleaned.
     new_vector: list[float] = []
     embeddable_statement = strip_invalid_chars(new_statement).strip()
     if not embeddable_statement:
-        # All-invalid-character (or whitespace-only) statement: a blank string
-        # is never embedded. Fall through to the same "write the supersession
-        # without an embedding column" outcome the failure branch takes — the
-        # indexing backfill picks the row up later.
         logger.warning(
             "preference_supersession: statement %r sanitizes to blank; "
             "writing supersession without embedding column",
@@ -478,13 +327,9 @@ async def _maybe_supersede(
         if not is_contradiction:
             continue
 
-        # ------- Write the supersession (idempotent upserts) -------
         new_node_id = build_node_id(user_id, new_node.type, _normalize(new_node.name))
         old_node_id = str(cand["_id"])
 
-        # Defensive: if the slug collapsed onto the existing row's id
-        # (same statement, second emission), there is no supersession
-        # to write - it's just a re-emit of the same preference.
         if new_node_id == old_node_id:
             logger.info(
                 "preference_supersession: incoming row id %s == candidate id; "
@@ -529,18 +374,11 @@ async def _write_supersession(
     now: datetime,
     judge_confidence: float,
 ) -> None:
-    """Atomic-from-the-reader's-perspective supersession write.
+    """Upsert the new row, close the old row and upsert the edge between them.
 
-    Three upserts (each ``upsert=True``, so idempotent re-runs of the
-    resolver are safe):
-
-      1. Upsert the NEW row at ``new_node_id`` with the typed-slot
-         ``properties`` payload, the new statement's embedding, and
-         ``valid_from=now``. The full property write means a follower
-         that only calls the resolver (not ``apply_writes``) still
-         sees a queryable preference row.
-      2. Stamp ``valid_until=now`` on the OLD row at ``old_node_id``.
-      3. Upsert the ``superseded_by`` edge ``new -> old``.
+    The new row gets its full properties and embedding here, so it can be
+    queried before the extraction write runs. That later write leaves
+    ``valid_from`` and ``valid_until`` untouched.
     """
 
     collection = database[MEMORY_COLLECTION]
@@ -610,37 +448,19 @@ async def resolve_supersessions(
     raws: Iterable[RawExtraction],
     now: datetime | None = None,
 ) -> list[SupersessionDecision]:
-    """Walk every preference / fact row across ``raws`` and apply the
-    supersession resolver branch (#032 fix-1).
+    """Judge every incoming preference and fact against its current rows.
 
-    For preferences, candidate-partition is
-    ``(user_id, properties.category)``. For facts it is
-    ``(user_id, properties.subject, properties.predicate)``.
+    A preference is compared within its category, and a fact within its
+    subject and predicate. Candidates are not filtered by embedding
+    similarity, because contradictions can score low. "Prefers dark mode" and
+    "prefers light mode" have a cosine similarity of about 0.64 with
+    ``all-MiniLM-L6-v2``.
 
-    The cap on per-partition candidates fed to the judge is
-    ``app_config.extraction.dedup.supersession_candidate_cap`` (default 8). No
-    cosine pre-filter is applied - the judge is asked to decide on
-    every candidate in turn, most-recent first, and the **first
-    contradiction wins**.
-
-    Mutates each :class:`RawExtraction` in place: any node whose
-    decision fired a supersession is **stamped** with ``valid_from``
-    on its ``properties`` so the apply-writes step writes the same
-    timestamp. The node is NOT removed - the apply-writes step still
-    needs to upsert the new row's full property payload. The
-    duplicate ``$set valid_from`` in the apply path is a no-op (same
-    value).
-
-    Returns the per-row :class:`SupersessionDecision` list (mainly
-    used by tests; the pipeline can ignore it).
+    The config is read on every call, so an override applies without a
+    restart.
     """
 
     now = now or datetime.now(tz=UTC)
-    # Re-load the YAML config every call so test-level
-    # ``TREE_EXTRACTION__DEDUP__SUPERSESSION_CANDIDATE_CAP`` overrides and
-    # YAML edits are picked up without restarting the process. Per-call
-    # cost is a single small ``yaml.safe_load`` of ``default.yaml``,
-    # comparable to a dict-attribute read; this is not on a hot path.
     cap = load_app_config().extraction.dedup.supersession_candidate_cap
     decisions: list[SupersessionDecision] = []
 
@@ -703,22 +523,9 @@ async def resolve_supersessions(
             if decision is None or not decision.superseded:
                 continue
 
-            # The supersession-write path already stamped
-            # ``valid_from`` / ``valid_until`` on the new and old rows
-            # via direct ``update_one`` upserts; the downstream
-            # apply-writes step uses ``$set`` on top-level columns
-            # ``user_id`` / ``kind`` / ``type`` / ``name`` /
-            # ``properties`` / ``updated_at`` etc. but does NOT touch
-            # ``valid_from`` / ``valid_until``, so the bi-temporal
-            # values written here survive the rest of the pipeline.
             decisions.append(decision)
 
     return decisions
-
-
-# ---------------------------------------------------------------------------
-# Deterministic ``has: person:self -> preference`` writer
-# ---------------------------------------------------------------------------
 
 
 async def write_self_has_preference_edges(
@@ -728,16 +535,10 @@ async def write_self_has_preference_edges(
     raws: Iterable[RawExtraction],
     now: datetime | None = None,
 ) -> int:
-    """Write one ``has`` edge per LLM-emitted ``preference`` row.
+    """Upsert a ``has`` edge from ``person:self`` to each preference.
 
-    The LLM is told (in the extraction prompt) NOT to emit ``has``
-    edges. The pipeline owns them: every preference attaches to
-    ``person:self`` via a deterministic structural ``has`` edge.
-
+    The LLM is not allowed to emit ``has`` edges, so the pipeline writes them.
     Returns the number of edges upserted.
-
-    Idempotent (``upsert=True``): re-running the pipeline on the same
-    extraction does not duplicate the edge.
     """
 
     now = now or datetime.now(tz=UTC)

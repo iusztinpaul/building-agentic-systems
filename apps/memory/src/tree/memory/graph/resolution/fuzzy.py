@@ -1,15 +1,4 @@
-"""Fuzzy-match resolver backed by ``rapidfuzz``.
-
-The dependency is loaded lazily so the resolver constructs in environments
-where ``rapidfuzz`` is absent (e.g. a slim CI image). ``is_available``
-reports whether scoring is possible; when ``False``, :meth:`resolve` returns
-``match_type="none"`` so the upstream composite chain can skip fuzzy
-gracefully.
-
-Scoring uses ``token_sort_ratio`` by default (configurable via
-``scorer_name``). Scores are divided by 100 to live in ``[0, 1]``; the
-highest score above ``threshold`` wins (not the first).
-"""
+"""Resolver that scores string similarity with ``rapidfuzz``."""
 
 from collections.abc import Iterable, Mapping
 
@@ -20,7 +9,11 @@ from tree.memory.graph.resolution.types import ResolvedEntity
 
 
 class FuzzyMatchResolver(AbstractResolver):
-    """Approximate-match resolver. Highest score above ``threshold`` wins."""
+    """Return the best-scoring candidate at or above ``threshold``.
+
+    ``threshold`` is between 0 and 1. Without ``rapidfuzz`` the resolver still
+    constructs and never matches.
+    """
 
     def __init__(
         self,
@@ -44,8 +37,6 @@ class FuzzyMatchResolver(AbstractResolver):
 
     @property
     def is_available(self) -> bool:
-        """Whether ``rapidfuzz`` was importable at construction time."""
-
         return self._is_available
 
     def resolve(

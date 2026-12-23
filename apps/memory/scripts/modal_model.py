@@ -1,31 +1,8 @@
-"""Deploy, smoke-test and stop ONE **Modal catalog** model — of either kind.
+"""CLI that deploys, tests and stops one **Modal catalog** model.
 
-Make cannot read YAML, so this driver turns ``MODEL=<repo_id>`` into the
-``modal`` commands the model needs. It never decides HOW the model is served:
-the router asks Modal and logs ONE ``Routing …`` line (ADR-009 §2), and
-``-stop`` tries both paths so an operator never has to remember the answer.
-
-Glue only. The routing lives in ``tree.models.modal_router``, every rail in
-``tree.models.modal_cli`` — the ``tree-`` ownership check, the existence guard
-that looks before a deploy writes, and the dry run that starts no ``modal``
-process at all. This file decides only which exit code each failure gets:
-
-* ``0`` ok (or a dry run), ``1`` the smoke test failed, ``2`` usage or
-  configuration (unknown ``MODEL``, bad ``SERVING``, a missing App script,
-  ``modal`` not installed, a name without the ``tree-`` prefix), ``3`` a guard
-  refusal, otherwise ``modal``'s own exit code.
-
-The optional ``HF_TOKEN`` (private or gated Hugging Face repos, ADR-009 §9) is
-read HERE and handed to the router, which appends it to a custom-weights
-create and to nothing else; every argv that is logged passes through
-``redact_argv`` first.
-
-Usage:
-    make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B
-    make memory-deploy-model MODEL=voyageai/voyage-4-nano DRY_RUN=yes
-    make memory-deploy-model MODEL=Qwen/Qwen3-Embedding-0.6B SERVING=app
-    make memory-deploy-model-test MODEL=Qwen/Qwen3-Embedding-0.6B
-    make memory-deploy-model-stop MODEL=Qwen/Qwen3-Embedding-0.6B
+Only an ``ExtractionError`` can mean a gated download. A plain ``ModelError``
+is a configuration error, such as a wrong **Proxy token**, whose 401 would
+look like a gated download.
 """
 
 import asyncio
@@ -67,7 +44,12 @@ dry_run_option = click.option(
 
 @click.group()
 def main() -> None:
-    """Serve one Modal catalog model on Modal."""
+    """Deploy, test or stop one Modal catalog model.
+
+    Exit codes: 0 for success or a dry run, 1 for a failed smoke test, 2 for a
+    usage or configuration error, 3 for a guard refusal. Any other code comes
+    from the modal CLI.
+    """
 
 
 @main.command()
@@ -100,11 +82,7 @@ def deploy(model: str, serving: str, force: bool, dry_run: bool) -> None:
 @serving_option
 @dry_run_option
 def stop(model: str, serving: str, dry_run: bool) -> None:
-    """Stop MODEL on Modal — the Dedicated endpoint if it is one, else the App.
-
-    No ``--force``: a stop runs no existence check, and the ownership check it
-    does run is not overridable.
-    """
+    """Stop MODEL on Modal, whether it runs as a Dedicated endpoint or an App."""
 
     _exit_with(
         lambda: run_stop(
@@ -119,28 +97,20 @@ def stop(model: str, serving: str, dry_run: bool) -> None:
 @main.command("test")
 @model_option
 def test_command(model: str) -> None:
-    """Smoke-test the served MODEL through proxy-token auth.
+    """Smoke-test the served MODEL with proxy-token auth.
 
-    The KIND picks the test — vectors and a ranking for an embedding entry, one
-    JSON-mode chat completion for an LLM — exactly as it picks the App script
-    (ADR-009 §2). No ``--serving``: under H1 the lookup is identical on both
-    paths. One read-only ``modal endpoint list --json`` first (skipped under
-    ``DRY_RUN=yes``), to sit out a Dedicated endpoint still ``provisioning``.
+    An embedding model must return vectors and a ranking. An LLM must return one
+    JSON completion. The command first waits for a Dedicated endpoint that is
+    still provisioning.
     """
 
     entry = _entry_or_exit(model)
     test = smoke_test if entry.kind == "embedding" else chat_smoke_test
 
     try:
-        # Before the event loop: the wait is synchronous, and a URL resolved
-        # while the endpoint provisions has no server behind it.
         wait_until_live(entry)
         asyncio.run(test(model))
     except ExtractionError as exc:
-        # Server-side: the model answered, or failed to. Only these can be a
-        # gated download — a bare `ModelError` is OUR configuration (a wrong
-        # Proxy token, whose message carries a 401 that would otherwise read
-        # as gated).
         logger.error("%s", exc)
         hint_if_gated(model, settings.hf_token.get_secret_value(), str(exc))
         raise SystemExit(1) from exc
@@ -150,8 +120,6 @@ def test_command(model: str) -> None:
 
 
 def _exit_with(command: Callable[[], int]) -> None:
-    """Run ONE router command, turning every rail's refusal into its code."""
-
     try:
         code = command()
     except ModalGuardError as exc:
@@ -166,8 +134,6 @@ def _exit_with(command: Callable[[], int]) -> None:
 
 
 def _entry_or_exit(model: str) -> ModalModelConfig:
-    """The catalog entry, or exit 2 listing the ids it could have meant."""
-
     try:
         return get_catalog_entry(model)
     except ModelError as exc:

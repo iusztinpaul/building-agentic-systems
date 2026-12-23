@@ -1,7 +1,5 @@
-"""The clustering recipe: UMAP, then HDBSCAN, then a separate 2-D UMAP.
-
-Fakes stand in for the two libraries wherever the claim is about our own steps;
-one slow class runs the real stack on Gaussian blobs.
+"""The clustering recipe, with fakes for UMAP and HDBSCAN except in one slow class that
+runs the real stack.
 """
 
 import sys
@@ -38,7 +36,7 @@ def _config(*, min_cluster_size: int = 15) -> ClusteringConfig:
 
 
 class _FakeReducer:
-    """Stands in for ``_umap_reduce``: keeps the first ``n_components`` columns."""
+    """Stands in for ``_umap_reduce`` and keeps the first ``n_components`` columns."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[np.ndarray, int]] = []
@@ -51,7 +49,7 @@ class _FakeReducer:
 
 
 class _FakeClusterer:
-    """Stands in for ``_hdbscan_labels``: ten rows per cluster, or ``labels``."""
+    """Stands in for ``_hdbscan_labels`` and gives ten rows per cluster, or ``labels``."""
 
     def __init__(self) -> None:
         self.labels: np.ndarray | None = None

@@ -1,30 +1,8 @@
-"""Auto-routing a **Modal catalog** model: Modal is the oracle (ADR-009 §2).
+"""Choose the **Serving path** of a **Modal catalog** model at deploy time.
 
-The YAML says WHICH model; this module decides HOW it ends up served, once, at
-deploy time, by ASKING Modal — because Modal has no "can you serve X?" API and
-the answer is only in the refusal text of ``modal endpoint create``:
-
-1. ``modal endpoint create --model <repo_id>``. Exit 0 -> a **Dedicated
-   endpoint**, zero code of ours.
-2. ``… is not available for dedicated Endpoints`` -> read the model's
-   fine-tune lineage from the Hub and, for the first ancestor that is IN the
-   list Modal just printed, try it again as CUSTOM WEIGHTS.
-3. ``… is not a servable checkpoint of base model …``, or no ancestor in that
-   list -> deploy our App for the entry's KIND (embedding -> vLLM,
-   llm -> SGLang).
-4. ANY OTHER failure (auth, quota, network, a text we do not know) -> abort
-   with Modal's own message. **Never a silent fallback**: an unknown failure
-   is not evidence that a model is ineligible.
-
-Everything soft here degrades to "deploy the App", which is correct and only
-costlier: an unparsable model list or an unreachable Hub skips step 2, and the
-two verdicts are matched on stable SUBSTRINGS of live texts (2026-09-20) — a
-reworded refusal becomes ``other`` and ABORTS rather than routing wrongly.
-
-No ``subprocess`` and no ``modal`` import: every process this module starts
-goes through :func:`tree.models.modal_cli.run_modal`, which owns the dry-run
-and redaction rails. What is built here are the decisions and the ONE
-``Routing …`` line that records each one.
+Modal has no API that says whether it can serve a model. The answer is only
+in the refusal text of ``modal endpoint create``, so the router tries the
+create and reads the text.
 """
 
 import logging
@@ -58,49 +36,32 @@ from tree.models.modal_cli import (
 
 logger = logging.getLogger(__name__)
 
-# What Modal's refusal MEANS. `not_in_catalog` and `not_servable` are the two
-# "ineligible" verdicts; `other` is everything else and always aborts.
 EndpointVerdict = Literal["not_in_catalog", "not_servable", "other"]
 
-# The ops escape hatch (`SERVING=`): "" is the router, the two others pin one
-# Serving path for ONE command. It is never configuration (ADR-009 §2).
 ServingOverride = Literal["", "endpoint", "app"]
 
 _OVERRIDES: tuple[str, ...] = ("endpoint", "app")
 
-# The two stable substrings the whole design rests on, captured from the live
-# CLI on 2026-09-20 (modal 1.5.5). Both arrive inside a Rich box and may be
-# WRAPPED across lines, so the match runs on whitespace/border-normalised text.
 _NOT_IN_CATALOG_MARKER = "is not available for dedicated Endpoints"
 _NOT_SERVABLE_MARKER = "is not a servable checkpoint of base model"
 
-# The header the bullet list of servable models follows.
 _CATALOG_HEADER = "Models available for dedicated Endpoints:"
 
-# Rich box drawing + the bullets Modal's list may use.
 _BORDER_CHARS = "│┃|╭╮╰╯─━┌┐└┘┏┓┗┛"
 _BORDER_RE = re.compile(f"[{re.escape(_BORDER_CHARS)}]")
 _MARKUP_RE = re.compile(r"\[/?[a-zA-Z][^\]]*\]")
 _BULLETS = ("-", "*", "•", "–", "—")
 
-# `<org>/<name>`, the shape a Hugging Face repo id takes on those bullet lines.
 _REPO_ID_RE = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 _HF_API = "https://huggingface.co/api/models/{repo_id}"
 
-# One sync GET per hop in a sync CLI driver; 10 s is generous for a JSON card
-# and short enough that a hanging Hub cannot stall a deploy.
 _HF_TIMEOUT_S = 10.0
 
-# At most model -> base -> base's base. Two hops cover every real fine-tune
-# chain seen on the Hub and bound the cost of a lineage nobody curated.
 _HF_MAX_HOPS = 2
 
-# `base_model` relations that are NOT plain fine-tuned weights, so Modal's
-# "same-architecture checkpoint" rule cannot hold for them.
 _SKIPPED_RELATIONS = frozenset({"adapter", "merge", "quantized"})
 
-# The App that serves each kind, as the operator reads it in the Routing line.
 _APP_LABELS: dict[ModelKind, str] = {"embedding": "vLLM App", "llm": "SGLang App"}
 
 _VERDICT_PHRASES: dict[EndpointVerdict, str] = {
@@ -109,24 +70,17 @@ _VERDICT_PHRASES: dict[EndpointVerdict, str] = {
     "other": "refused",
 }
 
-# The env var the App deploy scripts resolve their own catalog entry from.
 _MODEL_ENV = "MODAL_MODEL"
 
 _DRY_RUN_SKIPPED_CHECK = (
     "DRY RUN — skipped the Modal existence check (no modal process is started)."
 )
 
-# What a successful `endpoint create` does NOT say: the create is asynchronous
-# — it returned in ~4 s while the endpoint was `provisioning`, and `live` came
-# 2m15s / 9m25s later (2026-09-21). So the operator is told once, with the
-# command that sits the wait out (`tree.models.modal_cli.wait_until_live`).
 _PROVISIONING_NOTICE = (
     "Endpoint %s is provisioning — Modal returns before it is live (minutes). "
     "make memory-deploy-model-test MODEL=%s waits for it."
 )
 
-# A dry run cannot consult the oracle, so it says what each verdict would lead
-# to instead of pretending to have routed.
 _DRY_RUN_UNDECIDED = (
     'DRY RUN — routing is undecided without Modal: on "not available for '
     'dedicated Endpoints" the next command would be: %s'
@@ -134,14 +88,11 @@ _DRY_RUN_UNDECIDED = (
 
 
 def classify_endpoint_refusal(output: str) -> EndpointVerdict:
-    """What Modal's failed ``endpoint create`` output MEANS.
+    """Classify the output of a failed ``modal endpoint create``.
 
-    Two substrings, not a parser of Modal's prose: the text is boxed and
-    wrapped by Rich, so borders and line breaks are normalised away first and
-    the match runs on the flattened line. Anything we do not recognise is
-    ``other`` — which aborts the deploy with Modal's own message, because an
-    unknown failure (auth, quota, network) is not evidence that a model is
-    ineligible.
+    ``other`` covers every unknown text, such as an auth, quota or network
+    failure. It aborts the deploy, because it does not prove that Modal cannot
+    serve the model.
     """
 
     flattened = _flatten(output)
@@ -153,13 +104,10 @@ def classify_endpoint_refusal(output: str) -> EndpointVerdict:
 
 
 def parse_endpoint_catalog(output: str) -> list[str]:
-    """The repo ids Modal printed after ``Models available for dedicated
-    Endpoints:`` (44 of them on 2026-09-20).
+    """Return the repo ids that Modal lists as available for dedicated endpoints.
 
-    BEST-EFFORT by design: a line that does not look like ``<bullet>
-    <org>/<name>`` is skipped and an output without the header yields ``[]``.
-    An empty list simply skips the custom-weights attempt, which costs one App
-    deploy instead of one endpoint — the safe direction. It never raises.
+    An output that does not parse gives ``[]``. The router then skips the
+    custom-weights attempt and deploys the App.
     """
 
     ids: list[str] = []
@@ -178,22 +126,10 @@ def parse_endpoint_catalog(output: str) -> list[str]:
 
 
 def hf_base_models(repo_id: str, token: str = "") -> list[str]:
-    """The fine-tune ancestors of ``repo_id`` on the Hub, nearest first.
+    """Return the fine-tune ancestors of ``repo_id`` on the Hub, nearest first.
 
-    ``GET /api/models/<repo>`` -> ``cardData.base_model``, which is a STRING
-    on some cards and a LIST on others (verified 2026-09-20:
-    ``LiquidAI/LFM2.5-350M`` -> ``"LiquidAI/LFM2.5-350M-Base"``,
-    ``Qwen/Qwen3.5-0.8B`` -> ``["Qwen/Qwen3.5-0.8B-Base"]``,
-    ``voyageai/voyage-4-nano`` -> absent). A card whose
-    ``base_model_relation`` is ``adapter`` / ``merge`` / ``quantized`` is
-    skipped: those are not the same-architecture checkpoint Modal's custom
-    weights require.
-
-    ANY failure — network, 404, 401, bad JSON — degrades to ``[]`` with one
-    WARNING, never an exception: the custom-weights attempt is an
-    optimisation, and losing it costs an App deploy, not a deploy.
-
-    The token, when set, travels as a Bearer header and is never logged.
+    Any failure gives ``[]`` and a warning, because the custom-weights attempt
+    is optional.
     """
 
     headers = {"Authorization": f"Bearer {token}"} if token else {}
@@ -205,7 +141,7 @@ def hf_base_models(repo_id: str, token: str = "") -> list[str]:
                 response = client.get(_HF_API.format(repo_id=repo))
                 response.raise_for_status()
                 base = _card_base_model(response.json())
-            except Exception as exc:  # noqa: BLE001 — every failure degrades the same way
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Could not read the Hugging Face lineage of %s (%s) — "
                     "skipping the custom-weights attempt.",
@@ -228,20 +164,28 @@ def run_deploy(
     dry_run: bool = False,
     token: str = "",
 ) -> int:
-    """Serve ``entry`` on Modal, deciding the **Serving path** as it goes.
+    """Deploy ``entry`` and return the exit code for the driver.
 
-    Returns the exit code the driver should exit with: ``0`` (deployed, or a
-    dry run) or the ``modal`` command's own code.
+    The router tries a **Dedicated endpoint** first. If Modal does not list the
+    model, it tries the model as custom weights on a listed fine-tune ancestor.
+    If Modal finds the model ineligible, it deploys the App. Any other failure
+    aborts.
+
+    A model that is live as an App is redeployed as an App. Stop it first to
+    route it again. ``serving="endpoint"`` never falls back to the App.
+
+    Args:
+        serving: ``"endpoint"`` or ``"app"`` pins the path for this command.
+            ``""`` lets the router choose.
 
     Raises:
-        ModelError: the ``SERVING=`` override is unknown, a name lacks the
-            ``tree-`` prefix, or the App script for this kind is missing.
-        ModalGuardError: the existence guard refused the deploy (exit 3).
+        ModelError: ``serving`` is unknown, a name lacks the project prefix, or
+            the App script is missing.
+        ModalGuardError: The existence guard refused the deploy.
     """
 
     route = _validate_override(serving)
 
-    # BOTH names, because which one this command will act on is not known yet.
     assert_owned_name(entry.endpoint_name, "deploy")
     assert_owned_name(entry.app_name, "deploy")
 
@@ -259,10 +203,6 @@ def run_deploy(
             kind=kind,
         )
     if kind == "app" and route == "":
-        # What is already live stays on its route: `create` cannot update an
-        # App, and re-routing is an explicit `-stop` away. NOT under
-        # SERVING=endpoint: the operator pinned one path, so the guard refuses
-        # rather than quietly deploying the other one.
         return _deploy_app(
             entry,
             reason=f"{entry.app_name!r} is already live as an App",
@@ -273,16 +213,12 @@ def run_deploy(
         )
 
     if route == "endpoint":
-        # Pinned by the operator, so THIS is the decision: it replaces the
-        # reason the router would otherwise have derived, and no second
-        # `Routing` line follows on either outcome.
         _log_route(
             entry, "SERVING=endpoint", "Dedicated endpoint only (no App fallback)"
         )
 
     guard_deploy(entry, "endpoint", force, path="endpoint", kind=kind)
 
-    # Step 1: ask the oracle.
     argv = modal_cli_command("deploy", entry, "endpoint")
     result = run_modal(argv, capture_output=True, env=_deploy_env(entry))
     output = _log_modal_output(result, token)
@@ -298,8 +234,6 @@ def run_deploy(
     verdict = classify_endpoint_refusal(output)
     reason = "Modal refused the weights (not a servable checkpoint)"
 
-    # Step 2: the model itself is unknown to Modal, but a fine-tune ancestor
-    # of it may be in the list Modal just printed.
     if verdict == "not_in_catalog":
         reason = "not in Modal's endpoint catalog, no catalog base"
         base = _catalog_base(entry, output, token)
@@ -326,12 +260,9 @@ def run_deploy(
                 f"({_VERDICT_PHRASES[verdict]})"
             )
 
-    # Step 4 before step 3: an unknown failure is not a verdict, and
-    # SERVING=endpoint asked for one path only — so neither falls back.
     if verdict == "other" or route == "endpoint":
         return _abort(entry, argv, result, token, output)
 
-    # Step 3.
     return _deploy_app(
         entry,
         reason=reason,
@@ -348,14 +279,10 @@ def run_stop(
     dry_run: bool = False,
     token: str = "",
 ) -> int:
-    """Stop ``entry`` on Modal WITHOUT knowing how it was served.
+    """Stop ``entry`` and return the exit code for the driver.
 
-    The endpoint stop first; if Modal says no, the App stop — so an operator
-    never has to remember the route (and nothing records it). No list call:
-    two stops of names that carry our prefix are cheaper and safer than a
-    lookup (ADR-009 §3).
-
-    Returns the exit code of the command that actually did the stopping.
+    Nothing records the **Serving path**, so the endpoint stop runs first and
+    its failure leads to the App stop.
     """
 
     route = _validate_override(serving)
@@ -383,9 +310,6 @@ def run_stop(
     if route == "endpoint":
         return _report_failure(endpoint_argv, result)
 
-    # The endpoint stop failing is not a failure of the COMMAND — it is how a
-    # path-blind stop learns which route the model is on, so it gets no error
-    # summary, only this line.
     logger.info(
         "Not a Dedicated endpoint (%s) — stopping the App instead.",
         _first_line(output),
@@ -394,26 +318,11 @@ def run_stop(
 
 
 def hint_if_gated(repo_id: str, token: str, text: str) -> None:
-    """The ONE gated-repo hint (ADR-009 §9), for gated-looking failures only.
-
-    It used to fire on every failure with an empty token, and was printed
-    under an architecture mismatch, under "is not available for dedicated
-    Endpoints" and under a cold-start 503 — none of which a token fixes.
-    """
-
     if not token and looks_gated(text):
         logger.warning(HF_TOKEN_HINT.format(repo_id=repo_id))
 
 
 def _validate_override(serving: str) -> ServingOverride:
-    """``SERVING=`` as the router understands it, or a loud exit.
-
-    Raises:
-        ModelError: anything but ``""``, ``endpoint`` or ``app`` — including
-            the retired ``sglang`` / ``vllm``, which named an ENGINE, never a
-            path.
-    """
-
     if not serving:
         return ""
     if serving not in _OVERRIDES:
@@ -424,11 +333,9 @@ def _validate_override(serving: str) -> ServingOverride:
 
 
 def _dry_run_deploy(entry: ModalModelConfig, route: ServingOverride) -> int:
-    """Log the first command and what each verdict WOULD lead to.
+    """Log the commands that a deploy could run.
 
-    A dry run cannot ask the oracle, so it must not claim a route. It prints
-    the command it would run and, when the router is in charge, the command
-    the "not in the catalog" verdict would lead to next.
+    A dry run cannot ask Modal, so it does not know the route.
     """
 
     if route == "app":
@@ -444,12 +351,7 @@ def _dry_run_deploy(entry: ModalModelConfig, route: ServingOverride) -> int:
 
 
 def _catalog_base(entry: ModalModelConfig, output: str, token: str) -> str | None:
-    """The first Hub ancestor of ``entry`` that IS in the list Modal printed.
-
-    ``None`` when the list could not be parsed, the Hub could not be read, or
-    no ancestor is servable — all three mean the same thing to the caller:
-    there is no custom-weights create to try.
-    """
+    """Return the nearest Hub ancestor of ``entry`` that Modal lists in ``output``."""
 
     catalog = parse_endpoint_catalog(output)
     if not catalog:
@@ -465,12 +367,9 @@ def _deploy_app(
     force: bool,
     kind: ExistingKind,
 ) -> int:
-    """Step 3: ``modal deploy`` the App script this entry's KIND is served by.
+    """Deploy the App for the entry's kind.
 
-    Raises:
-        ModelError: that script does not exist — said here rather than letting
-            Modal fail on a missing path.
-        ModalGuardError: the guard refused the App deploy (exit 3).
+    The output is not captured, so the image build streams to the terminal.
     """
 
     script = app_script(entry.kind)
@@ -483,7 +382,6 @@ def _deploy_app(
     guard_deploy(entry, "app", force, path="app", kind=kind)
     _log_route(entry, reason, target)
 
-    # NOT captured: `modal deploy` builds an image and must keep streaming.
     argv = modal_cli_command("deploy", entry, "app")
     result = run_modal(argv, env=_deploy_env(entry))
     return 0 if result is None else _report_failure(argv, result)
@@ -496,29 +394,16 @@ def _abort(
     token: str,
     output: str,
 ) -> int:
-    """Step 4: fail with Modal's own exit code, having logged its own text.
-
-    NEVER a fallback: a text we do not recognise may be an expired CLI token
-    or a quota, and deploying an App "just in case" would spend a GPU on a
-    guess.
-    """
-
     code = _report_failure(argv, result)
     hint_if_gated(entry.repo_id, token, output)
     return code
 
 
 def _report_failure(argv: list[str], result: ModalResult) -> int:
-    """Log the ONE summary line of a failed ``modal`` command; return its code.
+    """Log a failed ``modal`` command and return its exit code.
 
-    Every non-zero command an operator's terminal ends on gets it — including
-    a streamed ``modal deploy``, whose own output scrolls past — because the
-    line is the redacted, re-runnable record of what was attempted.
-
-    A plain join, not ``shlex.join``: every element is catalog-derived (a repo
-    id, a git sha, a derived name, the region, a script path) and carries no
-    whitespace, while ``shlex.join`` would quote the redaction into ``'***'``
-    — hiding the marker an operator (and the leak tests) look for.
+    ``shlex.join`` would quote the ``***`` that marks a redacted token, so the
+    argv is joined with spaces.
     """
 
     if result.returncode != 0:
@@ -531,35 +416,24 @@ def _report_failure(argv: list[str], result: ModalResult) -> int:
 
 
 def _stop_with(argv: list[str], entry: ModalModelConfig) -> int:
-    """Run one stop command and report its failure, if any."""
-
     result = run_modal(argv, env=_deploy_env(entry))
     return 0 if result is None else _report_failure(argv, result)
 
 
 def _log_route(entry: ModalModelConfig, reason: str, target: str) -> None:
-    """The ONE line that records the decision and why (ADR-009 §2).
+    """Log the routing decision.
 
-    It is where the **Serving path** lives now — there is no field to read it
-    off, so this line (and ``modal endpoint list`` / ``modal app list``) is
-    the record.
+    This line is the only record of why a model is on its **Serving path**.
     """
 
     logger.info("Routing %s: %s → %s", entry.repo_id, reason, target)
 
 
 def _log_modal_output(result: ModalResult, token: str) -> str:
-    """Log captured ``modal`` output line by line, redacted; return it.
+    """Log the captured ``modal`` output, redacted, and return it.
 
-    Captured output is output the operator would otherwise have seen on their
-    terminal (the endpoint URL on success, the verdict on failure), so it is
-    logged either way — and only ever after ``redact_text``.
-
-    The two streams are joined by a NEWLINE, not concatenated: Modal writes the
-    refusal to one of them and nothing guarantees a trailing newline, so
-    ``f"{stdout}{stderr}"`` could glue the last word of stdout to the first of
-    stderr — splicing "… is not available for dedicatedEndpoints." and turning
-    a verdict the router reads into an ``other`` that aborts the deploy.
+    The streams are joined with a newline. Without it, the last word of stdout
+    could run into stderr and hide the text that the router matches.
     """
 
     streams = [stream for stream in (result.stdout, result.stderr) if stream]
@@ -571,18 +445,21 @@ def _log_modal_output(result: ModalResult, token: str) -> str:
 
 
 def _deploy_env(entry: ModalModelConfig) -> dict[str, str]:
-    """The environment a ``modal`` command runs with.
+    """Return the environment for a ``modal`` command.
 
-    ``MODAL_MODEL`` is the ONE thing that crosses from the driver into a
-    deploy script: the script re-resolves the entry from the catalog with it
-    (the `tree` package is importable there, locally, but the model id is not).
+    The App deploy scripts read ``MODAL_MODEL`` to find their catalog entry.
     """
 
     return {**os.environ, _MODEL_ENV: entry.repo_id}
 
 
 def _card_base_model(card: object) -> str | None:
-    """The ONE base model a Hub card names, or ``None``."""
+    """Return the base model that a Hub card names.
+
+    ``base_model`` is a string on some cards and a list on others. Adapters,
+    merges and quantized models are skipped, because Modal's custom weights need
+    a checkpoint of the same architecture.
+    """
 
     if not isinstance(card, dict):
         return None
@@ -601,7 +478,7 @@ def _card_base_model(card: object) -> str | None:
 
 
 def _failure_reason(exc: Exception) -> str:
-    """A short, credential-free reason for the lineage WARNING."""
+    """Describe ``exc`` without its message, which could hold a credential."""
 
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code}"
@@ -609,26 +486,20 @@ def _failure_reason(exc: Exception) -> str:
 
 
 def _flatten(text: str) -> str:
-    """``text`` with Rich borders dropped and every line joined by ONE space.
+    """Return ``text`` on one line, without Rich borders and markup.
 
-    Modal's refusals arrive inside a box and are wrapped, so a substring of
-    the sentence can be split by a line break plus two box borders. Flattening
-    first is what makes the match independent of the terminal width it was
-    rendered at.
+    Modal wraps its refusals in a box, so a line break can split the sentence
+    that the router matches.
     """
 
     return " ".join(_BORDER_RE.sub(" ", _MARKUP_RE.sub(" ", text)).split())
 
 
 def _strip_decoration(line: str) -> str:
-    """One line without box borders, Rich markup or padding."""
-
     return _BORDER_RE.sub(" ", _MARKUP_RE.sub(" ", line)).strip()
 
 
 def _first_line(text: str) -> str:
-    """The first line with content, for a one-line INFO about a failure."""
-
     for line in text.splitlines():
         stripped = _strip_decoration(line)
         if stripped:

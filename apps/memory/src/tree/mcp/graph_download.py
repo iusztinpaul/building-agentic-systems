@@ -1,25 +1,17 @@
-"""The **Graph download** — how every visualization tool delivers its view.
+"""The **Graph download** that delivers every visualization.
 
-A tool builds its payload (a **Graph payload** or an **Embedding map**) and
-returns through :func:`_graph_tool_result`: the payload is rendered into a
-self-contained HTML page (data embedded inline), gzipped and stored as a
-**Graph file** in MongoDB (ADR-014 §4) — one row owned by the **Request user**,
-named by an unguessable token, dropped by a TTL after
-``mcp.graph_file_ttl_seconds``. The answer carries a ``graphs://<token>.html.gz``
-resource link and tells the harness to download it and open it in a browser
-(:data:`DOWNLOAD_CONTRACT`); :func:`graph_file` serves the row back to its
-owner only, as a gzip BLOB, from whichever instance takes the read — the bytes
-never touch the server's disk, so a stateless multi-instance host (Prefect
-Horizon) serves it. Only on a local ``stdio`` server does the tool ALSO write
-``.tree/graphs/<slug>-<stamp>.html`` and open it in a browser, best effort.
+Pages are stored in MongoDB and not on the server's disk, because on Horizon
+another instance can answer the read. There is no inline MCP App view, because
+large views failed through Horizon.
 
-No MCP App view: an inline iframe needed a ``ui://`` resource, CSP wiring, a
-client-capability check and a second payload copy in the answer — and still
-failed through Horizon on large views. One download path is the whole contract.
+``graph_file`` raises only ``ResourceError``, because FastMCP can mask the
+message of any other exception. It gives the same message for an unknown file,
+an expired file and another user's file, so a guesser learns nothing. It sets
+the MIME type on the content because FastMCP 3.2 serves the ``bytes`` of a
+resource template as ``application/octet-stream``.
 
-The **Graph renderer** itself — the payload builders, the shared templates and
-the self-contained-file writer — lives in ``tree.memory.visualize.graph``
-(dependency direction memory ← mcp); this module owns only the MCP delivery.
+``tree.mcp.tools`` imports this module, so the functions here import it
+locally.
 """
 
 import gzip
@@ -49,19 +41,10 @@ from tree.memory.visualize.graph import (
 
 logger = logging.getLogger(__name__)
 
-# How a ranked view's model-visible summary names its Documents slider's
-# ranking — shared by both modes' ``visualize_memory_structure``.
 _ORDER_ADJECTIVE = {"recency": "most-recent", "relevance": "most-relevant"}
 
-#: The **Graph download**'s media type — the resource link, the template and
-#: every blob it answers carry it.
 GZIP_MIME = "application/gzip"
 
-#: The ONE instruction for downloading a rendered graph through the **Graph
-#: download** (``graphs://<name>.html.gz``, a gzip blob). It sits in the file
-#: branch's tool text. FastMCP reads ``__doc__`` at import time, so the
-#: docstrings of every graph-capable tool and of :func:`graph_file` repeat the
-#: text rather than interpolate it.
 DOWNLOAD_CONTRACT = (
     "Read the linked `graphs://…html.gz` resource — an `application/gzip` blob: "
     "write its base64 `blob` to a file and run "
@@ -71,16 +54,10 @@ DOWNLOAD_CONTRACT = (
 )
 
 
-#: The shape of every **Graph file** name the file branch mints:
-#: ``secrets.token_urlsafe(16)`` is 22 URL-safe base64 characters, then the
-#: ``.html.gz`` the download always carries. Anything else is not a link this
-#: server handed out.
 _GRAPH_FILE_NAME = re.compile(r"[A-Za-z0-9_-]{22}\.html\.gz")
 
 
 def _ttl_minutes() -> int:
-    """The **Graph file** lifetime in whole minutes (at least 1), read per call."""
-
     return max(1, app_config.mcp.graph_file_ttl_seconds // 60)
 
 
@@ -96,40 +73,23 @@ async def _graph_tool_result(
     user_id: PydanticObjectId,
     query: str = "",
 ) -> ToolResult | str:
-    """Deliver a **Graph payload** or **Embedding map** as a **Graph download**.
+    """Store the rendered payload and answer with a link to it.
 
-    The ONE delivery seam behind every visualization tool (ADR-005, decision
-    4): the payload is rendered to self-contained HTML, gzipped and stored in
-    MongoDB as one row owned by ``user_id`` under an unguessable
-    ``<token>.html.gz`` name that expires after ``mcp.graph_file_ttl_seconds``.
-    The result carries the ``summary``, the download instruction and a
-    ``graphs://<token>.html.gz`` resource link — never the payload JSON, so
-    the answer stays small whatever the view's size. Only on a local ``stdio``
-    server does it ALSO write ``.tree/graphs/<slug>-<stamp>.html``, open it
-    best effort and name the path.
+    The answer never carries the payload, so it stays small for any view.
+    ``summary`` is kept verbatim, because ``query_memory`` and ``search_memory``
+    put their results in it. A failed write answers the **Tool error envelope** as
+    a ``str``.
 
-    Args:
-        ctx: The MCP request context (for the transport).
-        payload: The **Graph payload** from ``to_graph_payload``, or the
-            **Embedding map** payload from ``to_embedding_map_payload``.
-        summary: The model-visible text. Callers whose tool contract is
-            answering a question (``query_memory`` / ``search_memory``) put
-            their serialized results in here — it is kept verbatim.
-        user_id: The **Request user** — the owner of the **Graph file** row.
-        query: Search query text, used to slug the stdio file name.
+    On ``stdio`` the server's disk is the user's disk, so the page is also saved
+    there and opened in a browser.
 
-    Returns:
-        The ``ToolResult``, or the ``storage_unavailable`` **Tool error
-        envelope** (a ``str``) when the row cannot be written.
+    FastMCP reads a docstring at import, so the tool docstrings hold copies of
+    ``DOWNLOAD_CONTRACT``. Change them together. ``graph_file`` accepts only names
+    with the 22 characters that ``token_urlsafe(16)`` returns.
     """
 
-    # What the payload IS, in one word: a Graph payload is a "graph", an
-    # Embedding map is an "embedding map" (ADR-007 §2).
     noun = _payload_noun(payload)
 
-    # The bytes go to Mongo, not the server's disk: the ``resources/read`` that
-    # follows may land on another instance (ADR-014 §4). Gzip at WRITE time —
-    # the blob the resource answers is the stored bytes, as is.
     html = render_graph_html(payload)
     name = secrets.token_urlsafe(16) + ".html.gz"
     try:
@@ -139,7 +99,6 @@ async def _graph_tool_result(
             html_gz=gzip.compress(html.encode("utf-8")),
         ).insert()
     except PyMongoError as exc:
-        # Function-level: ``tools`` imports this module at load time.
         from tree.mcp.tools import storage_error
 
         return storage_error("graph file write", exc)
@@ -157,14 +116,11 @@ async def _graph_tool_result(
     ttl = _minutes(_ttl_minutes())
 
     if ctx.transport == "stdio":
-        # The local convenience: the server's disk IS the user's disk.
         path = _render_graph_file(payload, query=query)
-        # Best-effort: no-op / harmless on a headless host (returns False or
-        # raises, which we swallow).
         opened = False
         try:
             opened = webbrowser.open(path.resolve().as_uri())
-        except Exception:  # noqa: BLE001 — opening a browser must never fail the tool.
+        except Exception:  # noqa: BLE001
             opened = False
         closing = (
             "Opened it in your browser."
@@ -201,17 +157,12 @@ async def graph_file(name: str, ctx: Context) -> ResourceResult:
     in a browser.
     """
 
-    # Every failure is a ``ResourceError``: FastMCP's ``read_resource``
-    # forwards that class unmasked and masks anything else when
-    # ``mask_error_details`` is on — the messages below must reach the client.
     if not _GRAPH_FILE_NAME.fullmatch(name):
         raise ResourceError(
             f"Invalid graph file name: {name!r} (expected <name>.html.gz)"
         )
     try:
         user_id = await request_user.resolve_request_user(ctx)
-        # One message for "unknown", "another user's" and "expired" (the TTL
-        # monitor deleted it): nothing tells a guesser which.
         row = await GraphFile.find_one(
             GraphFile.name == name, GraphFile.user_id == user_id
         )
@@ -228,9 +179,4 @@ async def graph_file(name: str, ctx: Context) -> ResourceResult:
             f"after about {_minutes(_ttl_minutes())}) — run the visualize tool "
             "again."
         )
-    # The mime type is set HERE, not left to the decorator: FastMCP 3.2 wraps a
-    # TEMPLATE's bare ``bytes`` return as ``application/octet-stream`` (only
-    # static resources forward their declared ``mime_type``); the decorator's
-    # copy is what ``list`` shows. ``bytes`` content becomes a base64
-    # ``BlobResourceContents``.
     return ResourceResult([ResourceContent(row.html_gz, mime_type=GZIP_MIME)])

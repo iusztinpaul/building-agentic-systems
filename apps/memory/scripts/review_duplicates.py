@@ -1,34 +1,3 @@
-"""Human-review CLI for flagged SAME_AS pairs.
-
-Every subcommand requires ``--user-id <ObjectId>`` (post-#023) — the
-review surface is tenant-scoped and there is no fallback to a default
-tenant.
-
-Usage:
-    # List pending pairs.
-    uv --directory apps/memory run python scripts/review_duplicates.py \
-        --user-id 507f1f77bcf86cd799439011 list \
-        [--entity-type person] [--limit 10]
-
-    # Confirm or reject a specific pair.
-    uv --directory apps/memory run python scripts/review_duplicates.py \
-        --user-id 507f... confirm \
-        person:alice person:alice s --reviewed-by your-email@example.com \
-        [--strategy keep_primary|merge_properties|keep_aliases]
-
-    uv --directory apps/memory run python scripts/review_duplicates.py \
-        --user-id 507f... reject \
-        person:bob person:bobby --reviewed-by your-email@example.com
-
-    # Interactive walk (no subcommand): prompt for reviewer name once, then
-    # walk pending pairs one at a time.
-    uv --directory apps/memory run python scripts/review_duplicates.py \
-        --user-id 507f...
-
-Calls :func:`tree.logging.init_logger` at module level per project
-convention so ``logger.info`` calls in the review module surface.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -56,14 +25,7 @@ from tree.memory.graph.review import (  # noqa: E402
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Rendering helpers
-# ---------------------------------------------------------------------------
-
-
 def _format_pending_row(p: PendingDuplicate) -> str:
-    """Render one pending pair as a single-line table row."""
-
     return (
         f"  [{p.similarity_score:.3f} {p.match_type:<9}] "
         f"{p.source_node_id}  <->  {p.target_node_id}"
@@ -90,11 +52,6 @@ def _format_review_result(result: ReviewResult) -> str:
             f"edge_id={result.same_as_edge_id}"
         )
     return f"REJECTED: edge_id={result.same_as_edge_id}"
-
-
-# ---------------------------------------------------------------------------
-# Async runners
-# ---------------------------------------------------------------------------
 
 
 async def _list_async(
@@ -206,7 +163,6 @@ async def _interactive_async(
                 confirmed += 1
                 continue
 
-            # choice == "r"
             try:
                 result = await review_duplicate(
                     database,
@@ -230,11 +186,6 @@ async def _interactive_async(
     click.echo(
         f"Summary: {confirmed} confirmed, {rejected} rejected, {skipped} skipped."
     )
-
-
-# ---------------------------------------------------------------------------
-# Click CLI
-# ---------------------------------------------------------------------------
 
 
 @click.group(invoke_without_command=True)
@@ -313,7 +264,10 @@ def list_cmd(ctx: click.Context, entity_type: str | None, limit: int) -> None:
 def confirm_cmd(
     ctx: click.Context, source: str, target: str, reviewed_by: str, strategy: str
 ) -> None:
-    """Confirm a pending SAME_AS pair as a true duplicate."""
+    """Merge a pending pair as a true duplicate.
+
+    SOURCE and TARGET are the node ids that the list command prints.
+    """
 
     asyncio.run(
         _review_async(
@@ -337,7 +291,10 @@ def confirm_cmd(
 )
 @click.pass_context
 def reject_cmd(ctx: click.Context, source: str, target: str, reviewed_by: str) -> None:
-    """Reject a pending SAME_AS pair (mark as not-a-duplicate)."""
+    """Mark a pending pair as not a duplicate.
+
+    SOURCE and TARGET are the node ids that the list command prints.
+    """
 
     asyncio.run(
         _review_async(

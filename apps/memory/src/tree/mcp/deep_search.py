@@ -1,9 +1,6 @@
-"""
-Deep search with progressive disclosure.
+"""Write search results as Markdown files with an ``index.yaml`` of summaries.
 
-Writes search results to `.memory/{session_id}/` as individual markdown
-files and builds a lightweight ``index.yaml`` so the agent can scan
-summaries first and selectively read full details.
+The agent reads the index first and then opens only the files it needs.
 """
 
 import logging
@@ -22,28 +19,18 @@ from tree.memory.graph.types import QueryResult
 
 logger = logging.getLogger(__name__)
 
-# Row keys that never reach the model: the vector, and the relevance rank a
-# query view stamps for the Graph renderer's Documents slider (task 168) — so
-# deep-search files and `search_memory`'s text stay byte-identical for the
-# same rows.
 MODEL_HIDDEN_KEYS = ("embedding", "doc_rank")
 _CONTEXT_MAX_LEN = 120
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 _MAX_SLUG_LEN = 120
 
 
 def slugify(text: str) -> str:
-    """Convert an ``_id`` string to a filename-safe slug.
+    """Convert an ``_id`` to a filename.
 
-    Always suffixed with a short hash of ``text``: two ids may differ only in
-    characters a filename cannot hold, and their files must not overwrite each
-    other.
+    Two ids can differ only in characters that a filename cannot hold. The short
+    hash keeps one file from overwriting the other.
 
     Example:
         >>> slugify("person:alice|related_to|person:bob")
@@ -64,8 +51,6 @@ def _truncate(text: str, max_len: int = _CONTEXT_MAX_LEN) -> str:
 
 
 def _summarize(doc: dict[str, Any]) -> str:
-    """Build a one-line human-readable context string for a node or edge."""
-
     kind = doc.get("kind", "")
 
     if kind == "edge":
@@ -74,7 +59,6 @@ def _summarize(doc: dict[str, Any]) -> str:
         etype = doc.get("type", "?")
         return f"{src} —[{etype}]→ {tgt}"
 
-    # Node
     ntype = doc.get("type", "?")
     name = doc.get("name", "?")
     props = doc.get("properties", {})
@@ -83,7 +67,6 @@ def _summarize(doc: dict[str, Any]) -> str:
     if content:
         return f"{ntype}: {name} — {_truncate(content)}"
 
-    # Fallback: show a few property values.
     parts = []
     for key, val in props.items():
         if val and key != "content":
@@ -93,11 +76,6 @@ def _summarize(doc: dict[str, Any]) -> str:
                 parts.append(f"{key}: {val}")
     detail = "; ".join(parts) if parts else ""
     return _truncate(f"{ntype}: {name} — {detail}" if detail else f"{ntype}: {name}")
-
-
-# ---------------------------------------------------------------------------
-# Markdown rendering
-# ---------------------------------------------------------------------------
 
 
 def _format_value(value: Any) -> str:
@@ -170,11 +148,6 @@ def _render_edge_md(doc: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# Index entry builders
-# ---------------------------------------------------------------------------
-
-
 def _build_node_entry(doc: dict[str, Any], filename: str) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "id": doc.get("_id", "?"),
@@ -204,11 +177,6 @@ def _build_edge_entry(doc: dict[str, Any], filename: str) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Main writer
-# ---------------------------------------------------------------------------
-
-
 def write_deep_search_results(
     query: str,
     results: QueryResult,
@@ -216,14 +184,15 @@ def write_deep_search_results(
 ) -> tuple[Path, str]:
     """Write search results to ``.memory/{session_id}/``.
 
-    Returns ``(directory_path, index_yaml_content)``.
+    ``MODEL_HIDDEN_KEYS`` are left out of the files. They hold the vector and the
+    ``doc_rank`` that only the **Graph renderer** uses.
     """
 
     session_id = session_id or uuid4().hex[:12]
     session_dir = MEMORY_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
 
-    docs = ranked_rows(results)  # hop rows first, the part_of closure after
+    docs = ranked_rows(results)
     index_entries: list[dict[str, Any]] = []
 
     for doc in docs:

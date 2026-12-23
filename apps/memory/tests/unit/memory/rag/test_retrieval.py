@@ -1,5 +1,3 @@
-"""Unit tests for **Parent-document retrieval** (``tree.memory.rag.retrieval``)."""
-
 from __future__ import annotations
 
 from collections.abc import Callable

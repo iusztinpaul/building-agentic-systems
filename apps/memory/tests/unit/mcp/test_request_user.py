@@ -1,7 +1,5 @@
-"""The **Request user** seam: one identifier source per transport.
-
-The lookup runs against the real ``users`` collection of the unit-test
-database; the HTTP request is the faked boundary.
+"""The **Request user** seam, run against the real ``users`` collection with a faked
+HTTP request.
 """
 
 import uuid
@@ -26,7 +24,7 @@ from tree.mcp.request_user import (
 
 @pytest.fixture(autouse=True)
 def _patched_request_user() -> None:
-    """Override the package conftest's patch: this module tests the REAL seam."""
+    """Undo the package conftest's patch, as this module tests the real seam."""
 
     return None
 
@@ -58,10 +56,10 @@ async def user_row() -> AsyncIterator[Callable[[str], PydanticObjectId]]:
 
 @pytest.fixture
 def http_headers(mocker) -> Callable[[dict[str, str]], None]:
-    """Fake the current HTTP request with the given RAW headers.
+    """Fake the current HTTP request with the given raw headers.
 
-    Patched at ``get_http_request`` — the call ``get_http_headers`` makes — so
-    FastMCP's own lowercasing and filtering still run.
+    ``get_http_request`` is patched, and not ``get_http_headers``, so that FastMCP's own
+    lowercasing and filtering still run.
     """
 
     def _set(headers: dict[str, str]) -> None:

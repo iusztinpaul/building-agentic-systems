@@ -1,5 +1,3 @@
-"""Unit tests for the two-level splitter (``tree.memory.rag.chunking``)."""
-
 from __future__ import annotations
 
 from typing import Any

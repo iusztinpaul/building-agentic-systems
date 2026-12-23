@@ -1,46 +1,6 @@
-"""Read-only deduplication decision module.
+"""Decide whether an entity duplicates an existing node.
 
-This module decides whether a prospective entity is a duplicate of an
-existing node in the knowledge graph. It runs an Atlas ``$vectorSearch``
-against the ``memory`` collection, re-ranks every returned
-candidate using an optional RapidFuzz boost against the candidate's
-``name``, ``canonical_name``, and ``aliases``, and returns a tiered
-decision based on the best-scoring candidate:
-
-* ``action="merged"`` — best candidate's score ≥ ``auto_merge_threshold``.
-* ``action="flagged"`` — best candidate's score in
-  ``[flag_threshold, auto_merge_threshold)``.
-* ``action="none"``  — no candidate or best candidate below ``flag_threshold``.
-
-The re-rank semantics mirror ``_check_for_duplicates`` in the reference
-``long_term.py``: a lower-vec hit with a strong fuzzy match can outrank a
-higher-vec hit whose fuzzy score is below ``fuzzy_threshold``. When fuzzy
-passes the threshold for a candidate the embedding-only branch is skipped
-for that candidate (the reference's ``continue``).
-
-The function is **strictly read-only**. SAME_AS edges, tombstones, and any
-write decisions live in ``add_entity`` (#011) and ``review_duplicate`` (#014).
-
-Reject-pair filter
-------------------
-When the caller passes an ``incoming_node_id``, the candidate filter drops
-any node that already has a SAME_AS edge to/from that ``_id`` with
-``properties.status == "rejected"``. The edge schema uses dedicated
-``source_node_id`` / ``target_node_id`` fields on edge documents in the same
-``memory`` collection (see ``tree.entities.memory``), so
-the ``$lookup`` matches on those fields rather than on substrings of the
-edge ``_id``.
-
-Type-strict alignment
----------------------
-``DeduplicationConfig.match_same_type_only`` must equal
-``ResolutionConfig.type_strict`` at runtime. The config-level validator
-that enforces that invariant lands in #012; this module trusts the caller
-and documents the contract here. Both flags default to ``True``.
-
-References:
-- ``notes/RESOLUTION_MODULE.md`` §7.5–§7.6.
-- ``RESOLUTION_DEDUP_ALGORITHM.md`` §4.
+This module never writes to MongoDB.
 """
 
 from __future__ import annotations
@@ -65,18 +25,8 @@ logger = logging.getLogger(__name__)
 _VECTOR_INDEX_NAME = "vector_index"
 
 
-# ---------------------------------------------------------------------------
-# Public types
-# ---------------------------------------------------------------------------
-
-
 class MergeStrategy(StrEnum):
-    """How ``add_entity`` should merge a prospective duplicate.
-
-    The strategy is selected on the *config*; this module does not perform
-    the merge — it only records which strategy the caller picked at decision
-    time so the downstream writer in #011 can dispatch on it.
-    """
+    """How a duplicate is merged into the existing node."""
 
     KEEP_PRIMARY = "keep_primary"
     MERGE_PROPERTIES = "merge_properties"
@@ -85,10 +35,10 @@ class MergeStrategy(StrEnum):
 
 @dataclass
 class DeduplicationConfig:
-    """Runtime configuration for :func:`dedupe_entity`.
+    """Settings of :func:`dedupe_entity`.
 
-    Validates ranges and invariants in :meth:`__post_init__` so misconfig
-    fails at startup rather than on the first dedup call.
+    ``auto_merge_threshold`` and ``flag_threshold`` are on the raw cosine
+    scale, not on the Atlas score scale.
     """
 
     enabled: bool = True
@@ -132,10 +82,9 @@ class DeduplicationConfig:
 
 @dataclass
 class DeduplicationResult:
-    """Outcome of a :func:`dedupe_entity` call.
+    """Outcome of :func:`dedupe_entity`.
 
-    ``applied_strategy`` is populated by ``add_entity`` (#011) when it acts
-    on an ``action="merged"`` result; ``dedupe_entity`` itself never sets it.
+    Only ``add_entity`` sets ``applied_strategy``, after it merges.
     """
 
     action: Literal["none", "merged", "flagged"]
@@ -145,11 +94,6 @@ class DeduplicationResult:
     match_type: Literal["embedding", "fuzzy", "both"] | None = None
     applied_strategy: MergeStrategy | None = None
     candidates: list[dict[str, Any]] = field(default_factory=list)
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 
 
 async def dedupe_entity(
@@ -164,37 +108,10 @@ async def dedupe_entity(
 ) -> DeduplicationResult:
     """Decide whether ``name`` is a duplicate of an existing node.
 
-    The function is read-only: it never inserts, updates, or deletes
-    documents. It runs an Atlas ``$vectorSearch`` against the
-    ``memory`` collection, re-ranks every returned candidate with
-    an optional RapidFuzz boost against ``name + canonical_name + aliases``,
-    and returns the tiered decision based on the best-scoring candidate.
-
-    Args:
-        database: An ``AsyncDatabase`` handle to the project's MongoDB
-            database (typically ``client[settings.mongo.mongo_initdb_database]``).
-        name: The prospective entity's surface form (raw input — not yet
-            normalized).
-        entity_type: The prospective entity's :class:`NodeType`.
-        embedding: The prospective entity's embedding vector (same model and
-            dimensionality as the corpus).
-        config: A validated :class:`DeduplicationConfig`.
-        incoming_node_id: Optional pre-computed ``_id`` for the prospective
-            entity. When provided, candidates that share a
-            ``SAME_AS{status:"rejected"}`` edge with this ``_id`` are dropped
-            from the search results. When omitted, the reject-pair filter is
-            a no-op (used by exploratory queries that don't yet have an
-            ``_id``).
-
-    Returns:
-        A :class:`DeduplicationResult` describing the tiered decision.
-
-    Note:
-        Self-match is **NOT** excluded by this function. When a caller passes
-        ``incoming_node_id`` and the prospective entity already exists in the
-        graph under that ``_id``, it will appear in the candidates (typically
-        at cos≈1.0). Filtering ``matched_node_id == incoming_node_id`` is the
-        caller's responsibility (see ``add_entity`` in #011).
+    ``incoming_node_id`` drops the candidates that a human rejected as
+    duplicates of that node. It does not drop the node itself, so the caller
+    must handle a match on its own ``_id``. A failed vector search counts as
+    no duplicate.
     """
 
     if not config.enabled:
@@ -234,35 +151,15 @@ def decide_from_candidates(
     config: DeduplicationConfig,
     exclude_ids: frozenset[str] | set[str] | None = None,
 ) -> DeduplicationResult:
-    """Re-rank ``candidates`` and return the tiered :class:`DeduplicationResult`.
+    """Re-rank ``candidates`` and return the decision for the best one.
 
-    Factored out of :func:`dedupe_entity` so callers that already hold a
-    candidate list (or that must drop one or more ``_id``\\ s before deciding)
-    reuse the *exact same* re-rank + tier logic rather than re-implementing
-    it. The dream-consolidation sweep (#051) uses ``exclude_ids`` to drop the
-    driving node's own self-match (cos≈1.0) before re-deciding over the
-    remaining candidates — the self-exclusion ``dedupe_entity`` documents as
-    the caller's job.
+    Every candidate is scored, because a strong fuzzy match can beat a higher
+    vector score. A candidate that passes ``fuzzy_threshold`` is scored only
+    on the mean of its two scores. Atlas returns ``(1 + cos) / 2``, which is
+    converted back to raw cosine.
 
-    Atlas $vectorSearch returns hits ordered by score descending, but we
-    re-rank every candidate so a lower-vec hit with a strong fuzzy match can
-    still win — matching the reference ``_check_for_duplicates`` loop. Atlas'
-    cosine score ``(1 + cos) / 2`` is converted back to raw cosine per
-    candidate so the tier thresholds (and ``similarity_score``) speak raw
-    cosine.
-
-    Args:
-        name: The prospective entity's surface form (drives the fuzzy boost).
-        candidates: The ``$vectorSearch`` hits (each carries
-            ``similarity_score`` from ``$meta: vectorSearchScore``).
-        config: A validated :class:`DeduplicationConfig`.
-        exclude_ids: ``_id`` strings to skip entirely (e.g. the self node).
-            ``None`` excludes nothing.
-
-    Returns:
-        A :class:`DeduplicationResult`; ``candidates`` always echoes the
-        full input list (excluded ids included) so callers keep the audit
-        trail.
+    ``exclude_ids`` skips candidates such as the node that is being checked.
+    The result still lists them in ``candidates``.
     """
 
     excluded = exclude_ids or frozenset()
@@ -286,9 +183,6 @@ def decide_from_candidates(
                     best_score = combined
                     best_match = candidate
                     best_match_type = "both"
-                # Mirror the reference loop's ``continue``: when fuzzy
-                # passes the threshold, the semantic-only branch is skipped
-                # for this candidate even if the combined score did not win.
                 continue
 
         if semantic_score > best_score:
@@ -319,11 +213,6 @@ def decide_from_candidates(
     )
 
 
-# ---------------------------------------------------------------------------
-# Internals
-# ---------------------------------------------------------------------------
-
-
 def _build_pipeline(
     *,
     user_id: PydanticObjectId,
@@ -332,11 +221,10 @@ def _build_pipeline(
     config: DeduplicationConfig,
     incoming_node_id: str | None,
 ) -> list[dict[str, Any]]:
-    """Build the ``$vectorSearch`` + filter + reject-pair aggregation.
+    """Build the vector search and the filters on its results.
 
-    ``user_id`` is pinned to the vector-search ``filter`` so candidates
-    from another tenant are pruned server-side before the
-    ``$match`` / ``$lookup`` post-filters run.
+    Tombstones are filtered after the search. A live node has ``merged_into``
+    absent or null, and ``$vectorSearch`` cannot filter on null.
     """
 
     vector_filter: dict[str, Any] = {"user_id": user_id, "kind": "node"}
@@ -355,15 +243,6 @@ def _build_pipeline(
             }
         },
         {"$addFields": {"similarity_score": {"$meta": "vectorSearchScore"}}},
-        # Tombstone exclusion is a filter on the search RESULTS even though
-        # ``merged_into`` IS one of the five declared filter paths
-        # (``tree.memory.rag.indexing._VECTOR_INDEX_FILTER_PATHS``:
-        # ``user_id``, ``kind``, ``type``, ``subtype``, ``merged_into``).
-        # A live entity carries the field absent or null, and ``null`` is not
-        # a filterable BSON type in Atlas ``$vectorSearch``, so "absent OR
-        # null" has no pre-filter form. We accept an absent field or an
-        # explicit null/empty value so test fixtures that seed
-        # ``merged_into=None`` still pass.
         {
             "$match": {
                 "$or": [
@@ -441,22 +320,15 @@ def _build_pipeline(
 
 
 def _fuzzy_score(name: str, candidate: dict[str, Any]) -> float | None:
-    """Return the best RapidFuzz ratio score (0..1) for ``candidate``.
+    """Return the best fuzzy ratio in ``[0, 1]`` over the candidate's names.
 
-    Compares the normalized input against the candidate's ``name``,
-    ``canonical_name`` (when present), and ``aliases``. The scorer is
-    :func:`rapidfuzz.fuzz.ratio` — matching the reference
-    ``_check_for_duplicates`` implementation. The resolver chain still uses
-    ``token_sort_ratio`` for its own fuzzy matching; the choice of scorer is
-    deliberately scoped to dedup.
-
-    Returns ``None`` when ``rapidfuzz`` is unavailable or the candidate has
-    no ``name``/``canonical_name``/``aliases`` to compare against.
+    Some nodes keep their aliases in ``properties.aliases``. Dedup uses
+    ``ratio`` on purpose, while the resolver uses ``token_sort_ratio``.
     """
 
     try:
         from rapidfuzz import fuzz
-    except ImportError:  # pragma: no cover - dep is required at runtime
+    except ImportError:  # pragma: no cover
         return None
 
     normalized_input = _normalize(name)
@@ -472,14 +344,9 @@ def _fuzzy_score(name: str, candidate: dict[str, Any]) -> float | None:
 
     aliases = candidate.get("aliases") or []
     if not aliases:
-        # Older nodes may keep aliases under ``properties.aliases``; honor
-        # both for compatibility with the resolver / data-model conventions.
         aliases = (candidate.get("properties") or {}).get("aliases", [])
     surfaces.extend(str(alias) for alias in aliases if alias)
 
-    # Deduplicate surfaces while preserving order: a node may have
-    # ``name == canonical_name`` (or repeated aliases) and we do not want to
-    # waste comparisons on identical strings.
     seen: set[str] = set()
     unique_surfaces: list[str] = []
     for surface in surfaces:

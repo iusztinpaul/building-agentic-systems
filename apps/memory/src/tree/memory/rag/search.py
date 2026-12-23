@@ -1,41 +1,10 @@
-"""Hybrid seed search over the ``memory`` collection (ADR-006 decision 2).
+"""Hybrid search over the ``memory`` collection, for both **Memory mode**s.
 
-ONE function — :func:`hybrid_search` — serves BOTH memory modes: ``rag`` calls it
-with ``node_filter={"type": "chunk", "subtype": "child"}`` (parent-document
-retrieval searches children only), ``graphrag`` calls it with ``node_filter={}``
-(children + entities + documents are all valid graph seeds). Vector and text
-results are fused client-side with reciprocal rank fusion, exactly as the
-pre-ADR-006 ``search_nodes`` did.
+A **Parent chunk** is never a hit. It has no vector, and the text leg excludes it
+here so that no caller can forget to.
 
-**A Parent chunk is NEVER a seed, in either mode.** Parents carry no vector
-(no ``embedding`` field), so the vector stage cannot return one; the text stage
-excludes them explicitly with a ``mustNot`` clause because the **Text search
-index** indexes a parent's content like any other row's. That invariant lives
-HERE, unconditionally, rather than in each caller's ``node_filter`` — a caller
-that forgets it would silently start seeding graph expansion from rows the
-retrieval layer promises never to return.
-
-The text stage is Atlas ``$search`` on ``text_search_index`` (ADR-015): a row is
-a text candidate iff it contains at least K of the query's M distinct content
-terms — the **Minimum match ratio**, ``K = max(1, ceil(ratio × M))`` — sent as
-``compound.should`` (one ``text`` clause per term) + ``minimumShouldMatch``.
-There is no score bar on that leg: RRF reads rank only.
-
-Atlas ``$vectorSearch`` pre-filter semantics (verified 2026-09-05 against
-https://www.mongodb.com/docs/vector-search/indexes/vector-search-type and
-.../query/aggregation-stages/vector-search-stage):
-
-* Only paths declared as ``{"type": "filter"}`` in the vector index are
-  filterable — here ``user_id, kind, type, subtype, merged_into``
-  (``_VECTOR_INDEX_FILTER_PATHS`` in :mod:`tree.memory.rag.indexing`). So a
-  ``node_filter`` may only use those keys.
-* Filterable BSON types are boolean, date, objectId, numeric, string and UUID
-  (and arrays of those). ``null`` is NOT filterable — which is why the
-  ``merged_into`` exclusion stays a post-``$match`` elsewhere, and why
-  ``subtype: "child"`` (a string) is safe as a pre-filter.
-* MQL equality short form is supported (``{"subtype": "child"}`` ==
-  ``{"subtype": {"$eq": "child"}}``), plus ``$and`` / ``$in``.
-* Pre-filtering does not change ``vectorSearchScore``.
+``$vectorSearch`` filters only on the paths that the index declares as filters,
+and it cannot filter on ``null``.
 """
 
 from __future__ import annotations
@@ -63,35 +32,16 @@ from tree.observability import track
 
 logger = logging.getLogger(__name__)
 
-# The one row shape that must never be a search seed (ADR-006 decision 2).
 _PARENT_ROW: dict[str, Any] = {"type": "chunk", "subtype": "parent"}
 
 TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\w+(?:\.\w+)*")
-"""How text splits into terms: word runs, a ``.`` between two of them kept inside.
 
-The **Text search index** analyzer (``lucene.english``) tokenises with Lucene's
-standard (UAX#29) tokenizer, which keeps ``4.1`` / ``3.5`` / ``0.70`` / ``e.g``
-whole, so the query side must too. Good: ``"gpt-4.1 pricing"`` → ``gpt``,
-``4.1``, ``pricing`` (M = 3). Bad: plain ``\\w+`` → ``gpt``, ``4``, ``1``,
-``pricing`` (M = 4) — the index holds no ``4`` for ``4.1``, so the phantom
-terms match any row with stray digits. ``bread.`` → ``bread`` and
-``vector-like`` → ``vector``, ``like`` as before; colon-joined identifiers
-(``genai:gemini``, one UAX#29 token) are NOT modelled. The unit-test fake of
-``$search`` tokenises row text with this same pattern.
-"""
-
-# Lucene's 33 English stop words, verbatim: what ``lucene.english`` (the
-# **Text search index** analyzer) drops at index time, so a clause on one of
-# them can never match (task 190's spike).
 _LUCENE_ENGLISH_STOP_WORDS = frozenset(
     "a an and are as at be but by for if in into is it no not of on or such "
     "that the their then there these they this to was will with".split()
 )
 
 STOP_WORDS: frozenset[str] = _LUCENE_ENGLISH_STOP_WORDS | frozenset(
-    # Question / pronoun / auxiliary / function words — roughly NLTK's English
-    # list, split the way :data:`TOKEN_PATTERN` splits contractions ("don't" →
-    # "don", "t").
     "i me my myself we our ours ourselves you your yours yourself yourselves "
     "he him his himself she her hers herself its itself them theirs themselves "
     "what which who whom whose those am were been being have has had having "
@@ -103,27 +53,13 @@ STOP_WORDS: frozenset[str] = _LUCENE_ENGLISH_STOP_WORDS | frozenset(
     "mightn mustn needn shan shouldn wasn weren won wouldn could would might "
     "must shall".split()
 )
-"""Query words that never count as content terms of the **Minimum match ratio**.
-
-A SUPERSET of Lucene's 33 English stop words: a word ``lucene.english`` drops
-can never match, so counting it toward M would silently raise K. The rest are
-words a question carries without naming its topic. Vendored — no NLTK
-dependency (ADR-015 §3).
-
-Good: ``"What is the ReAct agent?"`` → ``["react", "agent"]`` (the question
-words go, the topic stays). Bad: listing a DOMAIN word because it is common —
-dropping ``"vector"`` would make "vector database" match every "database" row.
-"""
 
 
-# Distinct content terms one text leg sends. mongot caps a query at 1024
-# Lucene clauses (``maxClauseCount``) and each term is 4 (one per text path),
-# so 256 terms kill the leg; 64 keeps a 4x margin over any real question.
 _MAX_QUERY_TERMS = 64
 
 
 class SearchUnavailableError(RuntimeError):
-    """Both search legs are unavailable, so no hit list exists — degraded, not empty."""
+    """Both search legs are unavailable, so there is no hit list to report."""
 
 
 @track(name="hybrid_search")
@@ -136,28 +72,17 @@ async def hybrid_search(
     limit: int,
     node_filter: dict[str, Any],
 ) -> HybridSearchResult:
-    """Vector + text search over ``collection``, fused with RRF.
+    """Search by vector and by text, and fuse the hits with reciprocal rank fusion.
 
-    ``node_filter`` narrows BOTH stages to one row family — merged into the
-    ``$vectorSearch.filter``, ANDed after the pins in the ``$search`` filter — a
-    filter applied to only one stage would let the other stage smuggle the
-    excluded rows back in through fusion.
+    ``node_filter`` and ``user_id`` apply to both legs, because a filter on one
+    leg would let the other bring the excluded rows back through fusion.
 
-    ``user_id`` is pinned into both stages server-side, so cross-tenant rows are
-    pruned before fusion rather than after. Returns at most ``limit`` hits,
-    best fused score first.
-
-    Each leg answers ``list[dict] | None``: ``None`` means the leg is
-    unavailable (it raised, its index is absent or building, or — vector leg —
-    the query could not be embedded in time), ``[]`` means it ran and matched
-    nothing (ADR-008 §3). This function turns
-    that pair into a **Search mode** — one dead leg is ``text_only`` /
-    ``vector_only``, two live legs are ``hybrid`` even when both are empty —
-    so a caller can tell "no matches" from "half the index is gone".
+    A leg returns ``None`` when it is unavailable and ``[]`` when it ran and
+    matched nothing. That difference decides the **Search mode**.
 
     Raises:
-        SearchUnavailableError: both legs are unavailable; there is no hit
-            list to report, and an empty one would read as "nothing matches".
+        SearchUnavailableError: both legs are unavailable. An empty result would
+            read as "nothing matches".
     """
 
     vector_results = await _vector_search(
@@ -204,35 +129,13 @@ async def _vector_search(
     limit: int,
     node_filter: dict[str, Any],
 ) -> list[dict[str, Any]] | None:
-    """Approximate-nearest-neighbour stage. ``None`` when the leg is unavailable.
+    """Run the vector leg, and return ``None`` when it is unavailable.
 
-    Unavailable is THREE states, each read as ``text_only``:
-
-    * the query embedding failing or overrunning
-      ``query.embedding_timeout_seconds`` (Voyage / Modal down, slow, or every
-      embedding slot held by an ingestion run) — bounded so the query degrades
-      well inside Horizon's 170 s request cut;
-    * the aggregate raising (mongot unreachable);
-    * the aggregate quietly answering ``[]`` because ``vector_index`` is absent
-      or still building — verified 2026-09-12 against the local mongot, which
-      returns an empty result set rather than an error for a missing index. So
-      the empty answer is confirmed against :func:`_search_index_is_queryable`
-      before it counts as "no matches".
-
-    The first two log different WARNINGs, so an operator can tell the model
-    being down from mongot being down.
-
-    No parent exclusion here: parents are written without an ``embedding`` and so
-    are absent from the vector index — adding a filter clause for them would
-    cost a pre-filter on every query to exclude rows that cannot be returned.
-
-    Candidates that ran clear :func:`_gate_vector_candidates` before fusion.
+    The timeout on the query embedding keeps the whole query inside Horizon's
+    170 s request limit. The local mongot answers ``[]`` for a missing index
+    instead of an error, so an empty answer is checked against the index state.
     """
 
-    # ``query`` is the user's question — the QUERY side of retrieval, searched
-    # against a corpus of ``document`` vectors (ADR-009 §5).
-    # ``except Exception`` like the aggregate below: an error inside ``embed``
-    # also reads as ``text_only``, and the WARNING keeps its traceback.
     try:
         vectors = await asyncio.wait_for(
             embedding_model.embed([query], input_type="query"),
@@ -282,21 +185,12 @@ async def _vector_search(
 def _gate_vector_candidates(
     candidates: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Drop ANN candidates scoring below ``query.min_vector_score`` (ADR-008 §3).
+    """Drop the candidates that score below ``query.min_vector_score``.
 
-    Runs only on a leg that ANSWERED with candidates, and only after
-    :func:`_search_index_is_queryable` has settled availability — a leg gated
-    down to nothing returns ``[]`` (a real "no matches", mode stays ``hybrid``),
-    never ``None`` (degraded). Degraded and filtered must not be the same answer.
-
-    The bar sits on ``vectorSearchScore`` (Atlas normalises cosine to
-    ``(1 + cos) / 2``, an absolute similarity) and NEVER on the fused RRF score,
-    which is a rank statistic comparable only within one query. The text leg
-    has no score bar: :func:`_text_search` keeps rows sharing K of the query's
-    M terms (ADR-015 §2).
-
-    ``top`` in the log line is the best CANDIDATE score, before the gate — it is
-    what tells an operator whether the knob is set too high.
+    The bar is on ``vectorSearchScore``, which Atlas normalises to
+    ``(1 + cos) / 2``. A leg that loses every candidate here returns ``[]``, so
+    the **Search mode** stays ``hybrid``. The logged ``top`` is the best score
+    before the gate, which shows whether the bar is too high.
     """
 
     threshold = app_config.query.min_vector_score
@@ -314,32 +208,13 @@ def _gate_vector_candidates(
 async def _search_index_is_queryable(
     collection: Any, index_name: str, *, fallback_mode: SearchMode
 ) -> bool:
-    """Is mongot index ``index_name`` present AND queryable? Probes ONLY an empty leg.
+    """Tell an empty search result from an index that is missing or unfinished.
 
-    Shared by both legs' indexes (``vector_index``, ``text_search_index`` —
-    ADR-015 §5). ``fallback_mode`` is the **Search mode** the query runs in when
-    this leg is unavailable; it only names the outcome in the WARNING lines.
-
-    One extra ``listSearchIndexes`` command, and only on the path where the
-    leg matched nothing. For the vector leg that is rare (``retrieve_parents``
-    asks for 40 candidates over a non-empty collection); for the text leg it is
-    the DESIGNED answer to every off-topic query at the **Minimum match ratio**,
-    so each such query pays one metadata round trip — negligible next to the
-    LLM-paced caller. A leg with candidates pays nothing.
-
-    Fail-OPEN twice, because only an ABSENT index is unambiguous:
-
-    * the probe raising — an undeterminable state must not turn every empty
-      leg into a degraded query (an unreachable mongot already fails the
-      aggregate, which is the loud path);
-    * an entry the shared helper cannot judge. ``index_entry_is_queryable``
-      (:mod:`tree.memory.rag.indexing`) answers ``None`` when the deployment
-      reports neither ``queryable`` nor ``status`` — the local mongot — and
-      ``None`` is FALSY, so the verdict below is tested with ``is False`` and
-      NEVER for truthiness.
-
-    So: no entry → unavailable; the shared helper says ``False`` → unavailable;
-    anything else → available.
+    Call it only for an empty leg, because it costs one extra command. A state
+    that cannot be determined counts as available, so that it does not turn
+    every empty leg into a degraded query. That covers a probe that raises, and
+    an entry for which :func:`index_entry_is_queryable` returns ``None``.
+    ``fallback_mode`` only names the outcome in the warnings.
     """
 
     try:
@@ -379,20 +254,19 @@ async def _search_index_is_queryable(
 
 
 def query_terms(query: str) -> list[str]:
-    """The DISTINCT content terms of ``query``, in first-occurrence order.
+    """Return the distinct content terms of ``query``, in order.
 
-    Lower-cased :data:`TOKEN_PATTERN` tokens (``4.1`` stays one term) minus
-    :data:`STOP_WORDS`, deduped. ``M`` of the **Minimum match ratio** is
-    ``len(query_terms(query))``. Dedupe is
-    pre-stemming (``agent`` / ``agents`` are two terms) — the accepted
-    trade-off of ADR-015 §3; the index still stems both sides of a match.
+    Their count is M of the **Minimum match ratio**. Terms are deduplicated
+    before stemming, so ``agent`` and ``agents`` are two terms.
 
-    Capped at the FIRST :data:`_MAX_QUERY_TERMS` (64) distinct terms, so K is
-    computed over the capped M: each term is one Lucene clause per text path,
-    and mongot rejects a query past 1024 clauses (``maxClauseCount``). Good: a
-    pasted 300-word paragraph keeps its first 64 content terms and the leg
-    still runs. Bad: raising the cap to 256 — 256 × 4 paths = 1024 clauses
-    trips ``maxClauseCount``, the leg raises and the query runs ``vector_only``.
+    A term keeps a ``.`` between two word runs, because the ``lucene.english``
+    analyzer of the **Text search index** keeps ``4.1`` whole. Splitting it
+    would add terms that the index does not hold. The stop words are a superset
+    of Lucene's English ones. A word that the analyzer drops can never match, so
+    counting it would raise M.
+
+    mongot rejects a query above 1024 clauses, and each term is one clause per
+    text path. ``_MAX_QUERY_TERMS`` keeps a query at a quarter of that limit.
     """
 
     terms = (t for t in TOKEN_PATTERN.findall(query.lower()) if t not in STOP_WORDS)
@@ -400,13 +274,11 @@ def query_terms(query: str) -> list[str]:
 
 
 def min_should_match(term_count: int, ratio: float) -> int:
-    """K: how many of ``term_count`` terms a row must contain (ADR-015 §2).
+    """Return K, the number of query terms that a row must contain.
 
-    ``0`` when there are no terms, else ``max(1, ceil(ratio × M))`` — ``0.0``
-    means "any one term", ``1.0`` "every term". Never above ``term_count``:
-    Atlas rejects a ``minimumShouldMatch`` larger than the number of ``should``
-    clauses. The product is rounded first because binary floats can overshoot
-    (``0.28 * 25 == 7.000000000000001`` would otherwise ask for 8 of 25 terms).
+    Atlas rejects a value above the number of ``should`` clauses. The product is
+    rounded first because floats can overshoot, as in
+    ``0.28 * 25 == 7.000000000000001``.
     """
 
     if term_count == 0:
@@ -422,35 +294,18 @@ async def _text_search(
     limit: int,
     node_filter: dict[str, Any],
 ) -> list[dict[str, Any]] | None:
-    """Atlas ``$search`` on ``text_search_index`` — ``None`` when unavailable.
+    """Run the text leg, and return ``None`` when it is unavailable.
 
-    A row is a candidate iff it contains at least K of the query's M terms:
-    M = :func:`query_terms` (lower-cased :data:`TOKEN_PATTERN` tokens minus
-    :data:`STOP_WORDS`, deduped, capped at :data:`_MAX_QUERY_TERMS`),
-    K = :func:`min_should_match` at ``query.text_min_match_ratio`` (the
-    **Minimum match ratio**). One ``text`` clause per term over ALL four
-    text paths, so ``minimumShouldMatch`` counts terms, not paths. M == 0 (an
-    all-stop-word query) answers ``[]`` without a query — Atlas rejects an
-    empty ``should``, and the leg did run: the mode stays ``hybrid``.
+    A row is a candidate when it contains K of the query's M terms, as set by the
+    **Minimum match ratio**. Each term is one clause over all text paths, so that
+    ``minimumShouldMatch`` counts terms and not paths. A query of stop words
+    returns ``[]`` without a search, because Atlas rejects an empty ``should``.
+    There is no bar on ``searchScore``, because it grows with repetition and not
+    with word overlap.
 
-    No gate on ``searchScore``: BM25 grows with repetition, not word overlap,
-    and RRF reads rank only. The ratio applies to every caller — graphrag's
-    seed search (``node_filter={}``) as well as rag's children.
-
-    The ``mustNot`` clause is the parent-exclusion invariant: the index holds a
-    parent's content like any row's, and a parent seed would break both
-    **Parent-document retrieval** (a parent has no ``parent_id`` pointing at a
-    parent) and graph expansion (ADR-006: expansion starts at parents ∪
-    entities, never at a row that IS the answer's container).
-
-    Unavailable is TWO states, as for the vector leg: the aggregate raising,
-    and an EMPTY answer from an absent / not-queryable index (``$search`` on a
-    missing index answers ``[]`` — task 190's spike), confirmed by
-    :func:`_search_index_is_queryable` → ``vector_only``.
-
-    Raises:
-        ValueError: a ``node_filter`` key outside the index's filter paths or a
-            non-scalar value — a programming error, never a dead leg.
+    ``user_id`` stays a separate clause, so that a ``node_filter`` naming
+    ``user_id`` cannot swap in another tenant. An empty answer is checked against
+    the index state, as in :func:`_vector_search`.
     """
 
     _check_text_node_filter(node_filter)
@@ -460,9 +315,6 @@ async def _text_search(
         return []
     k = min_should_match(len(terms), app_config.query.text_min_match_ratio)
 
-    # The tenant / kind pins come FIRST and are ANDed with the caller's keys,
-    # never merged: a ``node_filter`` naming ``user_id`` must narrow the leg
-    # (to nothing), not swap in another tenant.
     filters = [
         _equals("user_id", user_id),
         _equals("kind", "node"),
@@ -517,9 +369,11 @@ async def _text_search(
 
 
 def _check_text_node_filter(node_filter: dict[str, Any]) -> None:
-    """Every ``node_filter`` key must be a text-index filter path, every value a
-    scalar ``equals`` can match — else ``ValueError`` (raised OUTSIDE the leg's
-    ``try``: a programming error must not read as a dead leg)."""
+    """Raise ``ValueError`` for a ``node_filter`` that the text index cannot serve.
+
+    The caller runs this outside its ``try``, so that a programming error does
+    not read as an unavailable leg.
+    """
 
     for key, value in node_filter.items():
         if key not in TEXT_INDEX_FILTER_PATHS:
@@ -539,8 +393,6 @@ def _equals(path: str, value: Any) -> dict[str, Any]:
 
 
 def _log_text_leg(candidates: int, term_count: int, k: int) -> None:
-    """The per-query line of every text leg that RAN (ADR-015 §4)."""
-
     logger.info(
         "text search: %d candidate(s), %d query term(s), min_should_match=%d",
         candidates,
@@ -555,10 +407,7 @@ def _rrf_fuse(
     *,
     k: int = 60,
 ) -> dict[Any, dict[str, Any]]:
-    """Reciprocal Rank Fusion: score = sum(1 / (k + rank)) across both lists.
-
-    Returns {doc_id: {"doc": document, "score": float}}.
-    """
+    """Merge both ranked lists with reciprocal rank fusion, keyed by ``_id``."""
 
     fused: dict[Any, dict[str, Any]] = {}
 

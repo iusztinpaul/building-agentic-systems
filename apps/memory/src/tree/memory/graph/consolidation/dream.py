@@ -1,49 +1,7 @@
-"""Dream-consolidation flow: incremental sweep + auto-merge / flag + audit (#051).
+"""Dream consolidation flows.
 
-The dream pipeline re-runs the existing three-tier dedup across the
-knowledge graph **incrementally**, catching near-duplicate nodes that
-parallel ingestion's inline write-time dedup missed. The default path is
-the NORMAL semantic + fuzzy dedup across ALL node types (NO LLM). The LLM
-contradiction / supersession judge is OUT of this task — it lands behind
-``app_config.dream.enable_supersession_judge`` in #052, which plugs into the
-seam left at :func:`_supersession_sweep`. Per-user fan-out landed with
-:func:`dream_consolidation_all_users`, which IS a registered deployment since
-``free-tier-deployments``: it is one of the core 5 and runs on
-``app_config.dream.cron`` (``0 4 * * *`` UTC).
-
-THE TWO-SET RULE (the correctness crux)
----------------------------------------
-The sweep iterates over ``(user_id, type)`` partitions. Within each:
-
-* The **driving set** — the nodes we iterate over and call
-  :func:`tree.memory.graph.dedup.dedupe_entity` for — is
-  **watermark-filtered**: non-tombstoned (``merged_into`` absent/null),
-  embedded (a stored ``embedding`` vector), AND ``updated_at > last_run_at``.
-* The **search space** — the ``$vectorSearch`` comparison target inside
-  ``dedupe_entity`` — is the **FULL graph** (tombstone-excluded only), NOT
-  watermark-filtered. We never add a watermark filter to ``dedupe_entity``'s
-  pipeline.
-
-Rationale: a node ingested in parallel must still find its OLDER twin; we
-restrict which nodes DRIVE comparisons, never what they compare against.
-This catches new↔old and new↔new; old↔old was checked in a prior run.
-
-Idempotency / safety
----------------------
-* The watermark advances ONLY on a successful non-dry-run (#050's
-  ``record_dream_run`` with ``last_run_at = run_start``, captured BEFORE any
-  processing).
-* Tombstoned losers are excluded from the search space by ``dedupe_entity``'s
-  ``merged_into`` filter — never re-merged.
-* Pairs already carrying a SAME_AS edge (any status — ``pending`` /
-  ``confirmed`` / ``rejected``) are skipped, respecting prior decisions and
-  human rejections.
-* ``review_duplicate(CONFIRM)`` is idempotent; a re-run is a no-op.
-* ``id1 < id2`` ordering + a per-run ``seen`` set process each pair once.
-
-Per ``CLAUDE.md`` the Prefect ``@task`` / ``@flow`` wiring is covered by
-integration tests; the pure decision logic
-(:func:`_collect_dream_candidates`) is unit-tested directly.
+They find the duplicate nodes that parallel ingestion missed, then merge
+them or flag them for review.
 """
 
 from __future__ import annotations
@@ -102,9 +60,6 @@ from tree.observability import (
     tracked_span,
 )
 
-# Four-tag family: dream consolidation writes into memory offline via Prefect =
-# ``["ingestion", "batch"]``. The former ``"dream-consolidation"`` /
-# ``"dream"`` pipeline-name tags are now span metadata.
 _DREAM_TAGS = TAGS_INGESTION_BATCH
 _DREAM_METADATA = pipeline_metadata("dream")
 
@@ -114,31 +69,26 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# The dream sweep drives over EVERY persisted node type. Structural rows
-# (document / chunk) carry no semantic embedding worth deduping and are
-# never re-merged, so they are excluded from the partition list.
 _STRUCTURAL_NODE_TYPES: frozenset[str] = frozenset({"document", "chunk"})
 
 
 def _get_run_logger() -> logging.Logger:
-    """Prefect run logger inside a flow/task; the module logger otherwise.
+    """Return the Prefect run logger, or the module logger outside a flow run.
 
-    Lets the pure helpers log through ``caplog`` when invoked outside a flow
-    run (unit tests call them directly).
+    Unit tests call the helpers outside a flow run and read the logs from
+    ``caplog``.
     """
 
     try:
         return get_run_logger()  # type: ignore[return-value]
-    except Exception:  # noqa: BLE001 — Prefect raises a typed context error
+    except Exception:  # noqa: BLE001
         return logger
 
 
 def _current_flow_run_id() -> str | None:
-    """Return the active Prefect flow-run id, or ``None`` outside a flow."""
-
     try:
         ctx = get_run_context()
-    except Exception:  # noqa: BLE001 — no active run context
+    except Exception:  # noqa: BLE001
         return None
     flow_run = getattr(ctx, "flow_run", None)
     if flow_run is None:
@@ -146,24 +96,16 @@ def _current_flow_run_id() -> str | None:
     return str(flow_run.id)
 
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
-
-
 def _live_app_config() -> Any:
-    """Freshly-loaded :class:`AppConfig` so env-var / YAML changes are seen."""
+    """Reload the config so that an override applies without a restart."""
 
     return load_app_config()
 
 
 def _build_dedup_config() -> DeduplicationConfig:
-    """Translate the YAML dedup block to the runtime :class:`DeduplicationConfig`.
+    """Build the dedup config from ``extraction.dedup``.
 
-    Thresholds are read from ``extraction.dedup`` and NOT duplicated under a
-    dream-specific block — the dream sweep and the inline write-path share
-    one source of truth (``auto_merge_threshold`` / ``flag_threshold`` /
-    ``fuzzy_threshold`` / ``match_same_type_only`` / ...).
+    The sweep and the inline write path share these thresholds.
     """
 
     cfg = _live_app_config().extraction.dedup
@@ -180,10 +122,10 @@ def _build_dedup_config() -> DeduplicationConfig:
 
 
 def _partition_node_types() -> list[NodeType]:
-    """Every registered, non-structural node type, as :class:`NodeType`.
+    """Return the node types to sweep.
 
-    Driven off ``NODE_REGISTRY`` so a future ontology addition is swept
-    automatically. Structural types (document / chunk) are excluded.
+    Document and chunk rows are structural and are never merged. A
+    registered type that ``NodeType`` lacks is skipped.
     """
 
     out: list[NodeType] = []
@@ -193,28 +135,17 @@ def _partition_node_types() -> list[NodeType]:
         try:
             out.append(NodeType(name))
         except ValueError:
-            # Registered type the back-compat enum can't express yet — the
-            # driving query speaks the raw string anyway, but we key the
-            # partition list off NodeType so dedupe_entity's type filter
-            # matches. Skip unrepresentable types defensively.
             continue
     return out
 
 
-# ---------------------------------------------------------------------------
-# Decision transit types
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class DreamPair:
-    """One actionable duplicate pair the sweep decided on.
+    """One duplicate pair to merge or flag.
 
-    ``id1`` / ``id2`` are ordered (``id1 < id2``) so each unordered pair is
-    represented once. ``driving_id`` is the watermark-fresh node that drove
-    the comparison; ``matched_id`` is the node it matched (its older or
-    parallel twin). ``action`` is the dedup tier (``"merged"`` or
-    ``"flagged"``).
+    ``id1 < id2``, so each unordered pair has one form. ``driving_id`` is the
+    node changed since the last run, and ``matched_id`` is its twin.
+    ``action`` is ``"merged"`` or ``"flagged"``.
     """
 
     driving_id: str
@@ -222,7 +153,7 @@ class DreamPair:
     id1: str
     id2: str
     entity_type: NodeType
-    action: str  # "merged" | "flagged"
+    action: str
     similarity_score: float
     match_type: str
     driving_name: str
@@ -231,8 +162,6 @@ class DreamPair:
 
 @dataclass
 class DreamStats:
-    """Counts the sweep records and (on a real run) persists in the watermark."""
-
     partitions: int = 0
     nodes_driven: int = 0
     pairs_examined: int = 0
@@ -255,12 +184,9 @@ class DreamStats:
 
 @dataclass
 class DreamReport:
-    """Full result of one ``dream_consolidation`` invocation.
+    """Result of one ``dream_consolidation`` run.
 
-    ``pairs`` lists the actionable duplicate pairs (merged + flagged). On a
-    dry-run these are the would-be decisions; nothing was written. ``stats``
-    holds the run counters. ``dry_run`` / ``watermark_advanced`` make the
-    report self-describing for operators and tests.
+    On a dry run, ``pairs`` holds the decisions that a real run would apply.
     """
 
     user_id: PydanticObjectId
@@ -270,11 +196,6 @@ class DreamReport:
     pairs: list[DreamPair] = field(default_factory=list)
     stats: DreamStats = field(default_factory=DreamStats)
     watermark_advanced: bool = False
-
-
-# ---------------------------------------------------------------------------
-# Pair hygiene helpers
-# ---------------------------------------------------------------------------
 
 
 def _ordered(a: str, b: str) -> tuple[str, str]:
@@ -288,12 +209,11 @@ async def _same_as_edge_exists(
     node_a: str,
     node_b: str,
 ) -> bool:
-    """True iff a SAME_AS edge (ANY status) joins ``node_a`` and ``node_b``.
+    """Return whether a SAME_AS edge of any status joins the two nodes.
 
-    Direction-agnostic. We skip such pairs so the sweep respects prior
-    decisions: a ``confirmed`` pair was already merged, a ``pending`` pair is
-    already queued for review, and a ``rejected`` pair is a human "not a
-    duplicate" we must not re-flag.
+    The sweep skips such pairs. A confirmed pair is already merged, a pending
+    pair is already queued for review, and a rejected pair is a human
+    decision that must stand.
     """
 
     collection = database[MEMORY_COLLECTION]
@@ -319,13 +239,10 @@ async def _iter_driving_nodes(
     entity_type: NodeType,
     last_run_at: datetime,
 ) -> list[dict[str, Any]]:
-    """Fetch the watermark-filtered driving set for one ``(user_id, type)``.
+    """Fetch the nodes of one type that changed since the last run.
 
-    The driving set is non-tombstoned (``merged_into`` absent/null/empty),
-    embedded (a stored float32 ``binData`` ``embedding``), and
-    ``updated_at > last_run_at``.
-    This is the ONLY place the watermark filter is applied — the search
-    space inside ``dedupe_entity`` stays the full graph.
+    Only this query filters by watermark. ``dedupe_entity`` searches the full
+    graph, because a new node must still find its older twin.
     """
 
     collection = database[MEMORY_COLLECTION]
@@ -342,11 +259,6 @@ async def _iter_driving_nodes(
     return [doc async for doc in cursor]
 
 
-# ---------------------------------------------------------------------------
-# Sweep — the two-set rule
-# ---------------------------------------------------------------------------
-
-
 @tracked_span("_collect_dream_candidates", tags=_DREAM_TAGS)
 async def _collect_dream_candidates(
     *,
@@ -357,21 +269,12 @@ async def _collect_dream_candidates(
     max_pairs: int,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> tuple[list[DreamPair], DreamStats]:
-    """Run the two-set sweep and return the actionable pairs + stats.
+    """Compare every changed node with the full graph and collect duplicates.
 
-    Pure decision logic (no writes) so it is unit-testable directly. For
-    every watermark-fresh driving node it:
-
-    1. Calls :func:`dedupe_entity` with the node's OWN stored embedding +
-       ``incoming_node_id=self`` (so the reject-pair filter applies). The
-       search space is the full graph — NOT watermark-filtered.
-    2. Re-decides the tier over the returned candidates with the self node
-       EXCLUDED (it matches itself at cos≈1.0) via
-       :func:`decide_from_candidates`.
-    3. Applies pair hygiene: ``id1 < id2`` ordering, a per-run ``seen`` set,
-       and a skip for any pair already carrying a SAME_AS edge (any status).
-    4. Stops driving once ``max_pairs`` actionable pairs are collected,
-       recording ``cap_hit``.
+    The sweep reuses the stored embeddings and writes nothing.
+    ``dedupe_entity`` returns the node itself as a candidate, so the tier is
+    decided again without it. Two changed nodes can find each other, and
+    ``seen`` keeps that pair from being processed twice.
     """
 
     log = _get_run_logger()
@@ -398,17 +301,12 @@ async def _collect_dream_candidates(
                 break
 
             self_id = str(node["_id"])
-            # Decoded so ``dedupe_entity`` keeps its ``list[float]`` contract.
             embedding = from_stored_vector(node.get("embedding"))
             if not embedding:
-                # Defensive: the driving query already excludes unembedded
-                # nodes, but never feed an empty vector to $vectorSearch.
                 continue
 
             stats.nodes_driven += 1
 
-            # SEARCH SPACE = full graph (tombstone-excluded only). dedupe_entity
-            # scopes by user_id + type and never sees the watermark.
             raw = await dedupe_entity(
                 database=database,
                 user_id=user_id,
@@ -421,8 +319,6 @@ async def _collect_dream_candidates(
             if raw.action == "none":
                 continue
 
-            # Self-match exclusion is the caller's job: the driving node
-            # matches itself at cos≈1.0, so re-decide with self dropped.
             decision = decide_from_candidates(
                 name=str(node.get("name") or self_id),
                 candidates=raw.candidates,
@@ -434,14 +330,11 @@ async def _collect_dream_candidates(
 
             matched_id = decision.matched_node_id
             if matched_id == self_id:
-                # Defensive — should be impossible after exclusion.
                 continue
 
             id1, id2 = _ordered(self_id, matched_id)
             pair_key = (id1, id2)
             if pair_key in seen:
-                # new↔new within the same delta: both nodes drive, but the
-                # ordered key collapses them to a single processed pair.
                 continue
             seen.add(pair_key)
             stats.pairs_examined += 1
@@ -487,11 +380,6 @@ async def _collect_dream_candidates(
     return pairs, stats
 
 
-# ---------------------------------------------------------------------------
-# Apply decisions — mirrors the inline write-path policy
-# ---------------------------------------------------------------------------
-
-
 async def _apply_dream_decisions(
     *,
     database: AsyncDatabase,
@@ -499,23 +387,10 @@ async def _apply_dream_decisions(
     pairs: list[DreamPair],
     dry_run: bool,
 ) -> None:
-    """Act on the swept pairs using the EXISTING appliers.
+    """Write a pending SAME_AS edge per pair, then confirm the merged pairs.
 
-    * ``action == "merged"`` ⇒ upsert the ``SAME_AS`` audit edge (via the
-      reused :func:`_upsert_pending_same_as_edge` so the edge shape matches
-      the inline write-path and ``$setOnInsert`` respects a prior decision),
-      THEN confirm it through
-      :func:`tree.memory.graph.review.core.review_duplicate` with
-      ``decision=CONFIRM, reviewed_by="dream"`` (idempotent rewire →
-      tombstone → audit). ``review_duplicate`` operates on an EXISTING
-      SAME_AS edge — exactly how the human-review queue works (a pending
-      edge exists, then it is confirmed) — so the edge must be written
-      first. The function picks the winner via its own tiebreaker; we pass
-      the ordered pair.
-    * ``action == "flagged"`` ⇒ upsert a ``SAME_AS{status:"pending"}`` edge
-      via the same helper so it lands in the existing review queue.
-
-    ``dry_run=True`` ⇒ NO writes at all (no merges, no pending edges).
+    ``review_duplicate`` only acts on an existing edge, so the edge is written
+    first. Flagged pairs stay pending in the human review queue.
     """
 
     log = _get_run_logger()
@@ -525,9 +400,6 @@ async def _apply_dream_decisions(
 
     now = datetime.now(tz=UTC)
     for pair in pairs:
-        # Both tiers first materialize the SAME_AS audit edge (same shape the
-        # inline dedup/extraction path emits). The flagged tier stops here so
-        # a human can review; the merged tier confirms it immediately.
         await _upsert_pending_same_as_edge(
             collection=database[MEMORY_COLLECTION],
             user_id=user_id,
@@ -556,15 +428,6 @@ async def _apply_dream_decisions(
     )
 
 
-# ---------------------------------------------------------------------------
-# #052 — flag-gated LLM supersession / contradiction sweep
-# ---------------------------------------------------------------------------
-
-# The supersession sweep drives over the bi-temporal node types only — the
-# LLM contradiction judge is meaningful for PREFERENCE rows (same
-# ``(user_id, category)`` partition) and FACT rows (same
-# ``(user_id, subject, predicate)`` partition). All other node types fall
-# through to the plain semantic+fuzzy dedup sweep.
 _SUPERSESSION_NODE_TYPES: tuple[NodeType, ...] = (NodeType.PREFERENCE, NodeType.FACT)
 
 
@@ -574,18 +437,10 @@ async def _iter_supersession_driving_nodes(
     user_id: PydanticObjectId,
     last_run_at: datetime,
 ) -> list[dict[str, Any]]:
-    """Fetch the watermark-fresh PREFERENCE / FACT nodes that DRIVE the judge.
+    """Fetch the current preferences and facts that changed since the last run.
 
-    Same incremental rule as the duplicate sweep: only nodes whose
-    ``updated_at > last_run_at`` drive. They are compared (inside
-    :func:`resolve_supersessions`) against their FULL active partition, so
-    the search space is not watermark-filtered — only the driving set is.
-
-    Unlike the duplicate sweep this does NOT require a non-empty
-    ``embedding``: the contradiction judge runs on the row's statement text,
-    not its vector. We still exclude tombstoned (``merged_into``) and
-    already-superseded (``valid_until`` set) rows — a superseded row is no
-    longer "current" and must not drive a fresh supersession.
+    The judge only makes sense for these two types. It reads the statement
+    text, so a node without an embedding qualifies too.
     """
 
     collection = database[MEMORY_COLLECTION]
@@ -609,17 +464,11 @@ async def _iter_supersession_driving_nodes(
 
 
 def _stored_node_to_extracted(doc: dict[str, Any]) -> ExtractedNode:
-    """Adapt a stored KG node dict into the :class:`ExtractedNode` shape.
+    """Adapt a stored node to the input shape of ``resolve_supersessions``.
 
-    ``resolve_supersessions`` is built for the extraction pipeline: it walks
-    ``raw.extracted.nodes`` (a list of :class:`ExtractedNode`) and drives the
-    per-partition candidate lookup off each node's ``name`` / ``type`` /
-    ``properties``. The dream feeds it EXISTING stored nodes instead of
-    freshly-extracted ones, so we wrap each stored node in the same shape.
-    The deterministic ``_id`` the resolver re-derives via
-    ``build_node_id(user_id, type, _normalize(name))`` matches the stored
-    row's own ``_id`` (it was written by the same builder), so the resolver's
-    ``exclude_id`` self-skip lines up and we never ask "does X contradict X".
+    The resolver rebuilds the node ``_id`` from the name and type. The result
+    equals the stored ``_id``, so the resolver never compares a node with
+    itself.
     """
 
     return ExtractedNode(
@@ -637,27 +486,11 @@ async def _supersession_sweep(
     last_run_at: datetime,
     dry_run: bool,
 ) -> None:
-    """Flag-gated LLM contradiction / supersession sweep (#052).
+    """Run the LLM contradiction judge over the changed preferences and facts.
 
-    Only invoked by the flow when
-    ``app_config.dream.enable_supersession_judge`` is True — on the default
-    path this function is never called, so NO LLM and NO embedding client is
-    ever constructed (cost + free-tier safety).
-
-    Drives the existing extraction-pipeline resolver
-    (:func:`tree.memory.graph.preference_supersession.resolve_supersessions`)
-    over the dream's incremental delta: the watermark-fresh PREFERENCE / FACT
-    nodes are wrapped in :class:`RawExtraction`-shaped envelopes and handed to
-    the resolver as its ``raws`` iterable. The resolver compares each driving
-    node against its FULL active partition (``(user_id, category)`` for prefs,
-    ``(user_id, subject, predicate)`` for facts), takes the K most-recent
-    active candidates (``app_config.extraction.dedup.supersession_candidate_cap``),
-    asks the LLM judge most-recent-first, and applies first-contradiction-wins
-    (``superseded_by`` edge + bi-temporal ``valid_until``).
-
-    ``dry_run=True`` ⇒ NO writes: the resolver writes inside ``_maybe_supersede``,
-    so we simply skip the whole sweep on a dry run (parity with the merge/flag
-    path, which also writes only when ``not dry_run``).
+    A dry run skips the whole sweep, because the resolver writes while it
+    judges. The models are built and warmed only when there are nodes to
+    judge, so an empty sweep never wakes a GPU.
     """
 
     log = _get_run_logger()
@@ -674,20 +507,11 @@ async def _supersession_sweep(
         log.info("dream supersession: no delta preference/fact nodes — nothing to do")
         return
 
-    # Construct the LLM + embedding client ONLY here, on the flag-on path.
     llm = get_llm()
     embedding_model = get_search_embedding_model()
 
-    # Pre-warm both Modal servers concurrently before the sweep fans out
-    # (ADR-009 §11); a no-op for Gemini / Voyage. It sits behind the "nothing to
-    # do" guard above, so a sweep with no delta never wakes a GPU. Unlike the
-    # extraction worker, these are the SAME instances the sweep then uses, so
-    # the gate's warm hint carries straight over to the first real call.
     await prewarm_models(llm, embedding_model)
 
-    # Each delta node becomes a one-node RawExtraction envelope so the resolver
-    # iterates exactly the watermark-fresh driving set; the partition lookup
-    # inside the resolver still spans the full active partition.
     raws = [
         RawExtraction(
             document_id="dream",
@@ -718,11 +542,6 @@ async def _supersession_sweep(
     )
 
 
-# ---------------------------------------------------------------------------
-# Prefect tasks (thin wrappers over the pure helpers)
-# ---------------------------------------------------------------------------
-
-
 sweep_node_duplicates = task(
     _collect_dream_candidates,
     name="dream-sweep-node-duplicates",
@@ -739,11 +558,6 @@ apply_dream_decisions = task(
 )
 
 
-# ---------------------------------------------------------------------------
-# Flow
-# ---------------------------------------------------------------------------
-
-
 @flow(name="dream-consolidation", log_prints=True)
 async def dream_consolidation(
     user_id: PydanticObjectId,
@@ -751,40 +565,13 @@ async def dream_consolidation(
     dry_run: bool | None = None,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> DreamReport:
-    """Incremental dream-consolidation sweep for ``user_id``.
-
-    Steps:
-
-    1. **load_watermark** — read ``(user_id, "dream")``; capture
-       ``run_start = now(UTC)`` BEFORE any processing. Missing watermark ⇒
-       EPOCH ⇒ full sweep.
-    2. **sweep_node_duplicates** — the two-set rule (driving set is
-       watermark-filtered; search space is the full graph). Embedding-READ
-       only — it reuses each node's stored vector, so the sweep makes ZERO
-       Voyage embedding calls.
-    3. **apply_dream_decisions** — merge (``review_duplicate(CONFIRM)``) or
-       flag (pending SAME_AS) via the existing appliers. ``dry_run`` ⇒ no
-       writes.
-    4. **record_dream_run** — ONLY on a successful non-dry-run, advance the
-       watermark to ``run_start``.
+    """Merge or flag the duplicates among one user's recently changed nodes.
 
     Args:
-        user_id: Required tenant scope (Prefect parameter).
-        dry_run: When ``None`` (default), falls back to
-            ``app_config.dream.dry_run``. ``True`` reports the would-be
-            decisions and writes nothing (no merges, no SAME_AS, no watermark
-            advance).
-
-    Observability: configures Opik at entry (subprocess-safe) and owns ONE
-    trace. ``opik_trace_headers`` is forwarded by the scheduled fan-out parent so
-    each per-user dream nests under the parent's trace; ``None`` (direct trigger)
-    starts a fresh trace. The sweep task span nests under this trace.
-
-    Mode: carries no ``memory.mode`` gate of its own — it is reached only through
-    :func:`dream_consolidation_all_users`, which skips the run in ``rag``.
-
-    Returns:
-        A :class:`DreamReport` describing the run.
+        dry_run: Report the decisions and write nothing. ``None`` falls back
+            to ``dream.dry_run`` in the config.
+        opik_trace_headers: Headers of the parent trace. ``None`` starts a
+            new trace.
     """
 
     configure_opik()
@@ -797,7 +584,6 @@ async def dream_consolidation(
         ):
             return await _run_dream_body(user_id=user_id, dry_run=dry_run)
     finally:
-        # Flush batched Opik telemetry (fail-open; no-op without OPIK_API_KEY).
         flush_opik()
 
 
@@ -806,10 +592,10 @@ async def _run_dream_body(
     user_id: PydanticObjectId,
     dry_run: bool | None,
 ) -> DreamReport:
-    """The dream-consolidation body, run inside the flow's root Opik span.
+    """Run the consolidation inside the root Opik span of the flow.
 
-    Grabs the run's distributed-trace headers once and threads them to the sweep
-    task so its span nests under the dream trace.
+    The trace headers go to the sweep task so that its span nests under that
+    root span.
     """
 
     log = _get_run_logger()
@@ -825,7 +611,6 @@ async def _run_dream_body(
     )
     database = client[settings.mongo.mongo_initdb_database]
 
-    # --- Step 1: watermark + run_start (captured BEFORE any processing) -------
     run_start = datetime.now(tz=UTC)
     watermark = await load_watermark(database=database, user_id=user_id)
     last_run_at = watermark.last_run_at
@@ -846,7 +631,6 @@ async def _run_dream_body(
             last_run_at=last_run_at,
         )
 
-    # --- Step 2: sweep (two-set rule) -----------------------------------------
     pairs, stats = await sweep_node_duplicates(
         database=database,
         user_id=user_id,
@@ -856,7 +640,6 @@ async def _run_dream_body(
         opik_trace_headers=headers,
     )
 
-    # --- Step 3: apply decisions ----------------------------------------------
     await apply_dream_decisions(
         database=database,
         user_id=user_id,
@@ -864,7 +647,6 @@ async def _run_dream_body(
         dry_run=effective_dry_run,
     )
 
-    # --- #052 seam: flag-gated supersession sweep -----------------------------
     if dream_cfg.enable_supersession_judge:
         await _supersession_sweep(
             database=database,
@@ -873,7 +655,6 @@ async def _run_dream_body(
             dry_run=effective_dry_run,
         )
 
-    # --- Step 4: advance watermark (real runs only) ---------------------------
     watermark_advanced = False
     if not effective_dry_run:
         await record_dream_run(
@@ -902,19 +683,11 @@ async def _run_dream_body(
     )
 
 
-# ---------------------------------------------------------------------------
-# #052 — scheduled per-user fan-out
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class FanOutStats:
-    """Per-run accounting for the scheduled fan-out parent flow.
+    """User counts of one fan-out.
 
-    ``users_total`` is how many active users were enumerated; ``succeeded``
-    /``failed`` partition them by outcome. ``failures`` maps the failing
-    ``user_id`` (string) to the exception message so one user's blow-up is
-    logged and isolated, never aborting the others.
+    ``failures`` maps the id of a failed user to its exception message.
     """
 
     users_total: int = 0
@@ -933,9 +706,6 @@ class FanOutStats:
         }
 
 
-# Canonical active-user enumeration now lives beside the ``is_active_user``
-# contract in ``entities/users.py``; the scheduled data pipeline reuses it too.
-# Kept aliased here so the dream all-users flow and its tests are unchanged.
 _select_active_user_ids = select_active_user_ids
 
 
@@ -946,18 +716,9 @@ async def _fan_out_dreams(
     runner: Any,
     opik_trace_headers: dict[str, str] | None = None,
 ) -> FanOutStats:
-    """Run ``runner(user_id=..., dry_run=...)`` once per user, isolating failures.
+    """Run ``runner`` once per user and isolate the failure of each user.
 
-    Pure orchestration core (no DB, no Prefect) so the enabled-gate, the
-    per-user enumeration, and the failure-isolation contract are unit-testable
-    directly. ``runner`` is the per-user dream entrypoint
-    (:func:`dream_consolidation` in the flow; a fake in tests). A single
-    user's exception is caught, logged, recorded in ``stats.failures``, and
-    the loop continues — one tenant's failure must never abort the others.
-
-    ``opik_trace_headers`` (the parent flow's trace headers) is forwarded to
-    every per-user runner so each per-user dream nests under the parent's Opik
-    trace. ``None`` is simply not forwarded.
+    ``runner`` is a parameter so that unit tests can pass a fake.
     """
 
     log = _get_run_logger()
@@ -968,7 +729,7 @@ async def _fan_out_dreams(
     for user_id in user_ids:
         try:
             await runner(user_id=user_id, dry_run=dry_run, **runner_kwargs)
-        except Exception as exc:  # noqa: BLE001 — isolate one tenant's failure
+        except Exception as exc:  # noqa: BLE001
             stats.failed += 1
             stats.failures[str(user_id)] = str(exc)
             log.error(
@@ -990,23 +751,11 @@ async def _fan_out_dreams(
 
 @flow(name="dream-consolidation-all-users", log_prints=True)
 async def dream_consolidation_all_users() -> FanOutStats:
-    """Scheduled parent flow: fan the dream out to every active user.
+    """Run ``dream_consolidation`` for every active user.
 
-    The per-user :func:`dream_consolidation` is tenant-scoped (its watermark
-    and cost live per ``user_id``), so the cron-served deployment cannot take
-    a ``user_id`` — instead this thin parent flow enumerates active users and
-    runs the per-user dream once each. It owns NO consolidation logic of its
-    own; it only fans out.
-
-    * Skips the entire run when ``app_config.dream.enabled`` is False (zero
-      per-user dreams, zero DB reads beyond the gate).
-    * Skips the entire run in ``rag`` Memory mode, before connecting to Mongo:
-      ``rag`` has no entity nodes to consolidate (ADR-006). This is the ONE
-      gate — the per-user :func:`dream_consolidation` is reached only through
-      this parent flow.
-    * Propagates ``app_config.dream.dry_run`` to every per-user run.
-    * Isolates failures: one user's exception is logged and recorded; the
-      remaining users still run (see :func:`_fan_out_dreams`).
+    A scheduled deployment cannot supply a ``user_id``, so this flow lists the
+    users. It also holds the only **Memory mode** check. The per-user flow has
+    none.
     """
 
     log = _get_run_logger()
@@ -1057,5 +806,4 @@ async def dream_consolidation_all_users() -> FanOutStats:
                 opik_trace_headers=headers,
             )
     finally:
-        # Flush batched Opik telemetry (fail-open; no-op without OPIK_API_KEY).
         flush_opik()

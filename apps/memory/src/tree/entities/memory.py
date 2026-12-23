@@ -1,13 +1,4 @@
-"""The ``memory`` collection: ONE polymorphic row model for BOTH memory modes.
-
-Renamed from ``knowledge_graph`` by ADR-006 (which supersedes ADR-001 decision 1
-on the collection NAME only). There is no compat alias for the old module or
-class name — every import site was updated.
-
-:data:`MEMORY_COLLECTION` is the single spelling of the collection name; no
-module keeps a private copy. :data:`RAG_NODE_TYPES` is the single, explicit
-place that says which rows the RAG layer writes.
-"""
+"""The ``memory`` collection: one row model for both memory modes."""
 
 from datetime import datetime
 from enum import StrEnum
@@ -22,34 +13,13 @@ from pymongo import IndexModel
 from tree.config.app_config import MemoryMode, app_config
 
 
-# --- Enums (backward-compat shims) ---
-#
-# ``NodeType`` and ``EdgeType`` were the closed enums shipped before
-# Phase-3 ontology registry (task #027). They now live as **thin
-# re-export shims** over ``tree.entities.ontology.NODE_REGISTRY`` /
-# ``EDGE_REGISTRY``. Every existing call site that imports
-# ``NodeType.PERSON`` keeps working — the enum members map 1:1 to the
-# registered type names. New code should reference type names as
-# strings or pull from the registry directly.
-#
-# Deletion target: once #028–#032 land and the downstream call sites
-# migrate to string type names.
-#
-# These enums stay declared here (rather than being dynamically built
-# from the registry at import time) to avoid an import cycle:
-# ``tree.entities.ontology`` imports ``NodeType`` / ``EdgeType``
-# from this module, and a registry-driven definition would have to
-# live downstream of that import. A unit test checks for drift.
-
-
 class NodeType(StrEnum):
-    """Backward-compat shim built from ``NODE_REGISTRY`` (#027, extended #028).
+    """The node types that code refers to by name.
 
-    Members map 1:1 to registered node-type names. A task is not a node type:
-    it is ``(type="object", subtype="task")``.
-
-    New code should reference type names as strings or read
-    ``NODE_REGISTRY`` directly.
+    ``NODE_REGISTRY`` is the source of truth. The members are written out
+    because :mod:`tree.entities.ontology` imports this module, so building
+    them from the registry would be an import cycle. A task is an ``object``
+    with the ``task`` subtype.
     """
 
     DOCUMENT = "document"
@@ -60,24 +30,14 @@ class NodeType(StrEnum):
     EVENT = "event"
     OBJECT = "object"
     PREFERENCE = "preference"
-    # #031: ``fact`` is an LLM-extractable POLE+O escape-hatch node type
-    # for propositions that don't fit any registered relation semantic.
-    # Island-style: facts participate in no edges (the envelope validator
-    # rejects every edge whose source or target is a ``fact``).
     FACT = "fact"
 
 
 class EdgeType(StrEnum):
-    """Backward-compat shim built from ``EDGE_REGISTRY`` (#027, refactored #029).
+    """The edge types that code refers to by name.
 
-    #029 collapsed the LLM-extractable domain edges ``todo`` and
-    ``experienced`` into the ``related_to`` umbrella discriminated by
-    ``semantic_type``. The enum members are GONE — code that used to
-    write ``EdgeType.TODO`` / ``EdgeType.EXPERIENCED`` now writes
-    ``EdgeType.RELATED_TO`` with ``semantic_type="has_task"`` or
-    ``"experienced_by"`` respectively. There is no legacy alias because
-    the wire shape changes: keeping a dead enum member would let
-    callers silently emit edges the validator now rejects.
+    ``EDGE_REGISTRY`` is the source of truth. A domain relation such as
+    ``has_task`` is a ``related_to`` edge with that ``semantic_type``.
     """
 
     PART_OF = "part_of"
@@ -87,27 +47,11 @@ class EdgeType(StrEnum):
     RELATED_TO = "related_to"
     HAS = "has"
     SAME_AS = "same_as"
-    # #032: bi-temporal supersession edge. Resolver-written
-    # (LLM never emits this). Allowed pairs:
-    # ``(preference, preference)`` and ``(fact, fact)``.
     SUPERSEDED_BY = "superseded_by"
 
 
-# --- Phase-3 #030: ExtractorInfo (provenance metadata) ---
-
-
 class ExtractorInfo(BaseModel):
-    """Provenance metadata for an LLM-extracted ``MemoryEntry``.
-
-    Stored as an **embedded** Pydantic model on every row the extraction
-    pipeline writes from an LLM emission. Structural rows
-    (``document``, ``chunk``) leave the column ``None`` per `plan.md:210`.
-
-    A query like
-    ``db.memory.find({"extractor.name": "gemini-2.5-pro"})`` then
-    surfaces every LLM-extracted row, which is the audit signal `plan.md`
-    calls out at line 208.
-    """
+    """The extractor that produced a row from an LLM emission."""
 
     name: str = Field(
         description="Extractor identifier — typically the LLM model name (e.g. 'gemini-2.5-pro').",
@@ -121,17 +65,11 @@ class ExtractorInfo(BaseModel):
     )
 
 
-# --- ADR-007 §3: Embedding-map coordinates on a child chunk ---
-
-
 class ChunkViz(BaseModel):
-    """A **Child chunk**'s position on the **Embedding map** (ADR-007 §3).
+    """A **Child chunk**'s position on the **Embedding map**.
 
-    Written as an embedded block by a **Clustering run** so the coordinates and
-    the run that produced them can never be separated: a chunk whose ``run_id``
-    differs from the latest run is STALE and is dropped from the map (and
-    counted in its legend) rather than drawn at coordinates from an older UMAP
-    fit, which would place it in a space nothing else shares.
+    ``run_id`` is stored with the coordinates because each **Clustering run**
+    fits its own UMAP space. Points from two runs cannot share a map.
     """
 
     x: float = Field(description="x coordinate in the 2-D Embedding map space.")
@@ -144,29 +82,14 @@ class ChunkViz(BaseModel):
     )
 
 
-# --- ID builders ---
-
-
 def build_node_id(
     user_id: PydanticObjectId,
     node_type: NodeType | str,
     name: str,
 ) -> str:
-    """Build a tenant-scoped node ``_id`` string: ``"{user_id}:{type}:{name}"``.
+    """Return the ``_id`` of a node.
 
-    Strict isolation per Phase-1 decision #1: cross-user collisions are
-    impossible at the DB level. The indexed ``user_id`` field on the entry
-    provides the fast read-path; this ``_id`` prefix is the correctness
-    guarantee.
-
-    ``user_id`` is a **required, positional** parameter — there is
-    intentionally no default. Forgetting it is a type-checker error, never
-    a silent runtime fallback (decision #6).
-
-    Post-#027: ``node_type`` accepts either a :class:`NodeType` enum
-    member or a plain ``str`` (e.g. ``"person"``) — both produce the
-    same ``_id``. New code can use string type names directly without
-    going through the enum shim.
+    The user prefix makes it impossible for two tenants to share a row.
     """
 
     return f"{user_id}:{node_type}:{name}"
@@ -179,16 +102,11 @@ def build_rag_row_id(
     parent_index: int | None = None,
     child_index: int | None = None,
 ) -> str:
-    """Build a RAG row ``_id``: ``"{user_id}:{type}:{source_uri}[:p{i}[:c{j}]]"``.
+    """Return the ``_id`` of a ``document`` or ``chunk`` row.
 
-    RAG rows (``document`` / ``chunk``) carry no ``name``, so unlike
-    :func:`build_node_id` they are keyed on the (already cleaned)
-    ``source_uri`` + position. Position, not content, keeps re-runs upserting
-    the same rows. Collision-free: the suffix is parsed from the right and an
-    index holds only digits, so ``:p{i}`` / ``:c{j}`` are never ambiguous.
-
-    Pass neither index for the document row, ``parent_index`` for a parent
-    chunk, and both for a child chunk.
+    The id uses the position and not the content, so a re-run updates the same
+    rows. ``source_uri`` must already be clean. Pass no index for a document,
+    ``parent_index`` for a parent chunk, and both for a child chunk.
     """
 
     if child_index is not None and parent_index is None:
@@ -207,77 +125,27 @@ def build_edge_id(
     edge_type: EdgeType | str,
     target_node_id: str,
 ) -> str:
-    """Build an edge ``_id`` string: ``"source|type|target"``.
+    """Return the ``_id`` of an edge.
 
-    Edge ids carry no explicit ``user_id`` segment because both endpoint
-    node ids already begin with ``"{user_id}:"`` (post-#018). Cross-user
-    edges are impossible by construction — the resulting ``_id`` would
-    mix two distinct tenant prefixes, and the indexed ``user_id`` field
-    on the row pins the edge to exactly one tenant.
-
-    Post-#027: ``edge_type`` accepts either a :class:`EdgeType` enum
-    member or a plain ``str`` (e.g. ``"todo"``).
+    Both node ids start with the user id, so the edge id is tenant-scoped too.
     """
 
     return f"{source_node_id}|{edge_type}|{target_node_id}"
 
 
-# --- Single collection (memory) ---
-# Nodes and edges coexist with string _id values:
-#   - Nodes: _id = "{user_id}:type:name" (str), e.g. "65f...:person:alice"
-#   - Edges: _id = "source|type|target" (str), source/target carry the user prefix.
-# Upserted directly during extraction (no separate log collection).
-
 MEMORY_COLLECTION = "memory"
-"""Name of the ONE collection holding every memory row, in BOTH memory modes.
-
-The single source of truth for the string: :class:`MemoryEntry`'s
-``Settings.name``, every raw-pymongo reader (``database[MEMORY_COLLECTION]``),
-every ``$lookup`` / ``$graphLookup`` ``from:`` value and the ``nl_query``
-system prompt all read THIS constant. Renamed from ``knowledge_graph``
-(ADR-006 decision 1); ``knowledge_graph_meta_state`` (the graph-only dream
-watermark) intentionally keeps its own name.
-"""
 
 RAG_NODE_TYPES: frozenset[str] = frozenset({"document", "chunk"})
-"""The closed set of node types the RAG layer writes (ADR-006 decision 1).
 
-The rag/graph split is by MODE, not by row: every row the RAG layer writes (a
-``document`` root, its parent chunks and its child chunks) is ALSO a first-class
-graph node in ``graphrag``, with ``part_of`` / ``next`` edges hung off it. So
-there are no per-mode ODM subclasses (ADR-006 rejected that hierarchy) — this
-constant is the single, explicit place that says "these rows are the RAG rows;
-every other node type, and every ``kind: edge`` row, is graph".
-
-Both members are structural (``llm_extractable=False`` in ``NODE_REGISTRY``):
-the RAG loader builds them deterministically, the LLM never emits them.
-Consumed by the loader, the child-chunk search filter, and the "rag mode never
-writes anything else" test.
-"""
-
-
-# --- Stored vectors (task 175) ---
-#
-# ``embedding`` is persisted as BSON float32 ``binData`` (subtype 9), not as an
-# array of doubles: a 1024-d vector costs ~4 KB instead of ~13 KB, which is what
-# lets a real corpus fit the Atlas M0 512 MB cap. Atlas Vector Search indexes
-# float32 ``binData`` with the SAME index definition, and ``queryVector`` stays a
-# plain ``list[float]``. Everything in Python (Prefect task outputs, caches,
-# ``EmbeddingMap``) keeps ``list[float]``; only the Mongo write converts.
-#
-# A row WITHOUT a vector has no ``embedding`` field (or ``null``) — never an
-# empty vector. Pending query: ``{"embedding": None}`` (matches absent + null);
-# embedded query: ``{"embedding": STORED_VECTOR_QUERY}``.
 
 STORED_VECTOR_QUERY: dict[str, Any] = {"$type": "binData"}
-"""The ``embedding`` predicate that selects rows carrying a stored vector."""
 
 
 def to_stored_vector(vector: list[float]) -> Binary:
-    """Encode ``vector`` for the ``embedding`` field: float32 ``binData``.
+    """Encode ``vector`` as float32 ``binData``.
 
-    The ONE write boundary — every persisted vector goes through here. Raises
-    ``ValueError`` on an empty vector: a row without a vector omits the field.
+    A 1024-dimension vector takes about 4 KB this way and about 13 KB as an
+    array of doubles. The Atlas M0 cluster holds 512 MB.
     """
 
     if len(vector) == 0:
@@ -291,15 +159,11 @@ def to_stored_vector(vector: list[float]) -> Binary:
 def from_stored_vector(
     value: Binary | bytes | bytearray | memoryview | list[float] | None,
 ) -> list[float]:
-    """Decode a stored ``embedding`` into ``list[float]``; absent → ``[]``.
+    """Decode a stored ``embedding``. A missing one gives an empty list.
 
-    The ONE read boundary for Python code that uses the numbers. A plain list
-    passes through (in-memory rows, test doubles). A ``Binary`` that is not a
-    float32 vector raises instead of decoding into garbage — iterating a
-    ``Binary`` yields BYTES, not floats. Raw ``bytes`` / ``bytearray`` /
-    ``memoryview`` raise for the same reason: PyMongo decodes binData subtype 0
-    to plain ``bytes``, and :data:`STORED_VECTOR_QUERY` matches every subtype,
-    so such a row reaches here — a loud failure beats a vector of byte ints.
+    ``binData`` that is not a float32 vector raises, because iterating it
+    yields bytes and not floats. PyMongo returns subtype 0 as plain ``bytes``,
+    and :data:`STORED_VECTOR_QUERY` matches that subtype too.
     """
 
     if value is None:
@@ -327,36 +191,19 @@ def from_stored_vector(
 
 
 ACTIVE_USER_FILTER: dict[str, Any] = {"properties.is_active_user": True}
-"""The predicate that marks a user's ``person:self`` node as an active user (graphrag).
-
-Shared by :func:`tree.entities.users.select_active_user_ids` (the cross-tenant
-fan-out query) and the ``active_user`` partial index, so the index's
-``partialFilterExpression`` always covers the query.
-"""
 
 
 def memory_indexes(mode: MemoryMode) -> list[IndexModel]:
-    """Every classic index of the ``memory`` collection for ``mode`` (ADR-012).
+    """Return the classic indexes of the ``memory`` collection for ``mode``.
 
-    Beanie creates these on every ``init_mongodb``;
-    ``tree.memory.rag.indexing.ensure_indexes`` owns the two mongot indexes
-    (``vector_index``, ``text_search_index`` — the lexical leg, which replaced
-    the classic ``$text`` index, ADR-015) and drops a leftover ``text_index``.
-    A per-mode set is safe because switching modes requires dropping ``memory``
-    (ADR-006).
+    ``tree.memory.rag.indexing.ensure_indexes`` owns the vector and text
+    search indexes. A set per mode is safe because a mode switch requires
+    dropping the collection.
 
-    * ``user_kind_type_subtype`` — every tenant-scoped ``kind``/``type`` read
-      (its prefix serves ``(user_id, kind, type)``).
-    * ``user_type_name`` — NL ``query_memory`` filters on ``{type, name}``.
-    * ``active_user`` — graphrag only: partial, one entry per user; the
-      cross-tenant ``select_active_user_ids`` fan-out carries no ``user_id``. In
-      ``rag`` there is no ``person:self`` row — the fan-out reads ``users``.
-    * ``graphrag`` only: ``user_kind_source_node`` / ``user_kind_target_node``,
-      the ``connectToField`` of the two ``$graphLookup`` passes.
-
-    Never a classic index over ``embedding`` (a ~4 KB ``binData`` key per
-    embedded row); if the backfill ever needs one, index a scalar
-    ``embedding_pending: true`` marker.
+    ``active_user`` does not start with ``user_id``, because
+    :func:`tree.entities.users.select_active_user_ids` reads across tenants.
+    ``embedding`` must not get a classic index, as each key would take about
+    4 KB.
     """
 
     indexes = [
@@ -389,45 +236,27 @@ def memory_indexes(mode: MemoryMode) -> list[IndexModel]:
 
 
 class MemoryEntry(BeanieDocument):
+    """One node or edge of the ``memory`` collection.
+
+    ``embedding`` is ``None`` on a row without a vector. ``extractor`` is
+    ``None`` on ``document`` and ``chunk`` rows.
+
+    ``user_id`` and ``kind`` are not ``Indexed``, because the compound indexes
+    of :func:`memory_indexes` cover them. ``Settings.indexes`` holds the mode
+    that was configured at import time. :func:`tree.db.init_mongodb` binds it
+    again for the current mode.
+    """
+
     id: str
-    # No standalone single-key index on ``user_id``: every compound index
-    # in :func:`memory_indexes` leads with ``user_id``, so tenant-scoped
-    # queries hit the index prefix without a redundant single-key
-    # maintenance cost per row. ``kind`` is deliberately NOT ``Indexed``:
-    # Beanie would recreate ``kind_1`` on every boot (ADR-012).
     user_id: PydanticObjectId
     kind: str
-    # Post-#027: ``type`` is a plain string on the wire. A model
-    # validator below (``_check_type_against_registry``) rejects
-    # construction of node rows whose ``type`` is not in
-    # ``NODE_REGISTRY`` and edge rows whose ``type`` is not in
-    # ``EDGE_REGISTRY``. The :class:`NodeType` / :class:`EdgeType`
-    # enums are still accepted as inputs (they're ``StrEnum``
-    # subclasses) and serialize to the same strings.
     type: str
 
-    # Node fields
     name: str | None = None
-    # Phase-3 #028: closed-vocabulary subtype slot. Validated against
-    # the parent type's ``NODE_REGISTRY[type].subtypes`` set when the
-    # parent has a closed subtype vocabulary. ``None`` is accepted at
-    # construction (loose); the strict-every-LLM-node-has-a-subtype
-    # rule lands at the envelope-validator pipeline in #030.
     subtype: str | None = None
     properties: dict[str, Any] = Field(default_factory=dict)
-    # Stored as float32 ``binData`` (see :func:`to_stored_vector`); decoded to
-    # ``list[float]`` on read by ``_decode_stored_embedding``. ``None`` = no
-    # vector (documents, parents, unembedded rows).
     embedding: list[float] | None = None
 
-    # --- ADR-006 decision 2: the two-level chunk hierarchy ---
-    #
-    # Top-level graph-modeling meta fields (ADR-001 §11), NOT properties: a
-    # parent chunk points at its ``document`` row, a child chunk at its parent
-    # chunk. In ``rag`` mode these two columns ARE the hierarchy (the
-    # collection holds no edge rows); in ``graphrag`` the same values are also
-    # materialised as ``part_of`` edges, so chunk rows stay byte-identical
-    # across modes. ``None`` on every non-chunk row.
     parent_id: str | None = Field(
         default=None,
         description=(
@@ -443,13 +272,6 @@ class MemoryEntry(BeanieDocument):
         ),
     )
 
-    # --- ADR-007 §3: clustering membership + map coordinates ---
-    #
-    # Two more top-level graph-modeling meta fields (ADR-001 §11), written ONLY
-    # by a Clustering run and ONLY on child chunk rows (validator below). Both
-    # default to ``None``, so every row written before ADR-007 validates
-    # unchanged — there is no migration. Membership lives here rather than on
-    # the cluster row because the chunk is what the Embedding map draws.
     cluster_id: int | None = Field(
         default=None,
         description=(
@@ -467,42 +289,22 @@ class MemoryEntry(BeanieDocument):
         ),
     )
 
-    # Resolution + dedup (node-only; edge rows keep documented defaults)
     canonical_name: str | None = None
     aliases: list[str] = Field(default_factory=list)
     confidence: float = 1.0
     merged_into: str | None = None
     merged_at: AwareDatetime | None = None
 
-    # Edge fields
     source_node_id: str | None = None
     source_type: NodeType | None = None
     target_node_id: str | None = None
     target_type: NodeType | None = None
-    # #029: ``semantic_type`` discriminates the new ``related_to`` umbrella
-    # edge. Required on every ``type="related_to"`` row (validated below);
-    # MUST be ``None`` on every other edge type. Not indexed: no query
-    # filters on it (ADR-012).
     semantic_type: str | None = None
-    # Provenance
     sources: list[PydanticObjectId] = Field(default_factory=list)
 
-    # Timestamps
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
-    # --- Phase-3 #030: common columns added by the validator + provenance task ---
-    #
-    # ``description`` is the free-text human-readable label the LLM may
-    # emit alongside ``name``; it's surfaced on UIs / preview prompts.
-    # ``valid_from`` / ``valid_until`` are the bi-temporal columns used
-    # by #031 (`fact`) and #032 (`preference` supersession). Both
-    # accept tz-aware UTC datetimes only — naive datetimes are rejected
-    # by ``_check_temporal_fields_are_tz_aware`` so we never silently
-    # mix wall-clock and UTC values inside the graph.
-    # ``extractor`` is the embedded :class:`ExtractorInfo` provenance
-    # block populated by the extraction pipeline on every LLM-extracted
-    # row. ``None`` on structural rows (``document`` / ``chunk``).
     description: str | None = None
     valid_from: datetime | None = None
     valid_until: datetime | None = None
@@ -511,14 +313,6 @@ class MemoryEntry(BeanieDocument):
     @field_validator("valid_from", "valid_until", mode="after")
     @classmethod
     def _require_tz_aware_temporal(cls, value: datetime | None) -> datetime | None:
-        """Reject naive datetimes on ``valid_from`` / ``valid_until``.
-
-        Per ``CLAUDE.md``: all datetimes are timezone aware (UTC by
-        default). Mixing a naive value into the graph corrupts later
-        comparisons against tz-aware ``now`` — make that a hard error
-        at validation time. ``None`` is fine (the column is optional).
-        """
-
         if value is None:
             return value
         if value.tzinfo is None:
@@ -530,14 +324,10 @@ class MemoryEntry(BeanieDocument):
 
     @model_validator(mode="after")
     def _check_type_against_registry(self) -> "MemoryEntry":
-        """Phase-3 #027: enforce that ``type`` matches a registered
-        node/edge type for the given ``kind``.
+        """Reject a type that is not registered for the row's ``kind``.
 
-        Import lazily inside the validator to keep
-        ``tree.entities.memory`` free of any top-level
-        dependency on ``tree.entities.ontology`` (the latter imports
-        ``NodeType`` / ``EdgeType`` from here — a top-level import
-        would be a cycle).
+        The import is local because :mod:`tree.entities.ontology` imports this
+        module.
         """
 
         from tree.entities.ontology import EDGE_REGISTRY, NODE_REGISTRY
@@ -554,29 +344,14 @@ class MemoryEntry(BeanieDocument):
                     f"type {self.type!r} is not a registered edge type "
                     f"(known: {sorted(EDGE_REGISTRY)})"
                 )
-        # Unknown ``kind`` values fall through; the ``kind`` validator
-        # (Phase 1) is the gate that rejects those.
         return self
 
     @model_validator(mode="after")
     def _check_subtype_against_registry(self) -> "MemoryEntry":
-        """Phase-3 #028: enforce ``subtype`` is in the parent's closed set.
+        """Reject a subtype outside the closed set of its node type.
 
-        Loose contract at construction time:
-
-        * Non-node rows pass through unchanged.
-        * Nodes whose parent type isn't registered fall through (the
-          previous validator already rejected unregistered types).
-        * Nodes whose parent's ``subtypes`` is ``None`` (freeform —
-          e.g. ``document`` / ``chunk`` / pre-#028 ``person``) accept
-          any subtype value, including ``None``.
-        * Nodes whose parent has a non-empty closed set:
-          - ``subtype is None`` is accepted (the strict
-            "every LLM node must have a subtype" rule is an
-            envelope-level check that lands at #030's validator
-            pipeline; intermediate construction in the resolver /
-            indexing path may legitimately leave subtype unfilled).
-          - ``subtype not in spec.subtypes`` -> ``ValueError``.
+        A missing subtype passes here. The envelope validator requires one on the
+        nodes that the LLM extracts.
         """
 
         from tree.entities.ontology import NODE_REGISTRY
@@ -585,14 +360,10 @@ class MemoryEntry(BeanieDocument):
             return self
         spec = NODE_REGISTRY.get(self.type)
         if spec is None:
-            # The type-vs-registry validator already raised; this branch
-            # is defensive and unreachable in practice.
             return self
         if spec.subtypes is None:
-            # Freeform parent — no validation.
             return self
         if self.subtype is None:
-            # Loose at construction; tighter checks land in #030.
             return self
         if self.subtype not in spec.subtypes:
             raise ValueError(
@@ -604,25 +375,12 @@ class MemoryEntry(BeanieDocument):
     @field_validator("embedding", mode="before")
     @classmethod
     def _decode_stored_embedding(cls, value: Any) -> Any:
-        """Decode a stored float32 ``binData`` vector so every Beanie read
-        (``find`` / ``model_validate``) exposes ``list[float]``; raw binData
-        (any ``bytes``-like value) raises via :func:`from_stored_vector`."""
-
         if isinstance(value, (bytes, bytearray, memoryview)):
             return from_stored_vector(value)
         return value
 
     @model_validator(mode="after")
     def _check_cluster_fields_are_child_only(self) -> "MemoryEntry":
-        """ADR-007 §3: only a **Child chunk** may carry ``cluster_id`` / ``viz``.
-
-        A Clustering run reads exactly the ``type="chunk", subtype="child"``
-        rows with an embedding, and the Embedding map plots exactly those. A
-        ``document``, a parent chunk or an entity node carrying coordinates
-        would either be silently ignored by every surface or — worse — drawn as
-        a point that no cluster ever counted, so make it a write-time error.
-        """
-
         if self.cluster_id is None and self.viz is None:
             return self
         if self.type == "chunk" and self.subtype == "child":
@@ -642,26 +400,10 @@ class MemoryEntry(BeanieDocument):
 
     @model_validator(mode="after")
     def _check_related_to_semantic(self) -> "MemoryEntry":
-        """Phase-3 #029: enforce ``related_to`` umbrella semantics.
+        """Enforce the allowed node pairs of every edge.
 
-        Contract (per the task spec):
-
-        * ``kind="edge", type="related_to"`` rows MUST set
-          ``semantic_type`` to a registered ``RELATION_SEMANTICS``
-          name, AND ``(source_type.value, target_type.value)`` MUST
-          appear in that semantic's ``allowed_pairs``.
-        * Any other edge row MUST leave ``semantic_type`` as ``None``
-          — silently allowing it to be set on, say, a ``mentions`` row
-          would let one row be indexed under the umbrella index and
-          another under the legacy index, splitting reads.
-        * Node rows pass through unchanged.
-
-        Pair lookup uses the **parent** type names (``source_type`` /
-        ``target_type`` always carry parent names — subtypes live on
-        the node row, not the edge row). Edges that violate the
-        contract raise ``ValueError`` so the extraction-write path's
-        try/except can drop them and audit-log the rejection (the
-        ``extraction_rejections`` collection lands in #030).
+        The pairs hold parent type names, because an edge row does not store the
+        subtypes of its endpoints.
         """
 
         if self.kind != "edge":
@@ -693,7 +435,6 @@ class MemoryEntry(BeanieDocument):
                 )
             return self
 
-        # Non-related_to edge: semantic_type MUST be None.
         if self.semantic_type is not None:
             raise ValueError(
                 f"semantic_type is reserved for type='related_to' edges; "
@@ -701,17 +442,10 @@ class MemoryEntry(BeanieDocument):
                 f"semantic_type={self.semantic_type!r}"
             )
 
-        # Enforce ``EdgeTypeSpec.allowed_pairs`` strictly for every
-        # other registered edge type so the broadened ``mentions`` and
-        # ``same_as`` constraints — and the narrowed ``has`` — are
-        # write-time constraints, not just LLM-prompt advisories
-        # (per #029's "strict-by-omission" policy).
         from tree.entities.ontology import EDGE_REGISTRY
 
         spec = EDGE_REGISTRY.get(self.type)
         if spec is None:
-            # Already rejected by ``_check_type_against_registry``; safe
-            # to fall through.
             return self
         src = self.source_type.value if self.source_type is not None else None
         tgt = self.target_type.value if self.target_type is not None else None
@@ -724,8 +458,4 @@ class MemoryEntry(BeanieDocument):
 
     class Settings:
         name = MEMORY_COLLECTION
-        # Import time binds the configured mode's set, so the model never
-        # advertises another mode's indexes; ``tree.db.init_mongodb`` re-binds
-        # it right before ``init_beanie`` (the authoritative bind), honouring a
-        # mode changed after import (ADR-012).
         indexes = memory_indexes(app_config.memory.mode)

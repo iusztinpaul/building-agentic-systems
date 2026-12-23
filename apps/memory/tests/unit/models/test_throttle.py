@@ -1,8 +1,5 @@
-"""Unit tests for :func:`tree.models.throttle.acquire_embedding_slot`.
-
-The slot is a courtesy to the shared key, not the quota guard. A limiter that
-cannot be REACHED (auth, connection, timeout) logs one WARNING and lets the
-caller embed; anything else is a bug and propagates.
+"""The slot is a courtesy to the shared key, so an unreachable limiter logs one warning
+and lets the caller embed.
 """
 
 import asyncio
@@ -102,7 +99,7 @@ async def test_a_stale_api_key_warns_once_naming_the_401(
     caplog: pytest.LogCaptureFixture,
     limiter_401: ConcurrencySlotAcquisitionError,
 ) -> None:
-    """The warning carries the CAUSE, not prefect's generic wrapper."""
+    """The warning carries the cause, as Prefect's own message is generic."""
 
     mocker.patch("tree.models.throttle.rate_limit", side_effect=limiter_401)
 

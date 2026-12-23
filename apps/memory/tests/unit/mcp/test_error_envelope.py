@@ -1,7 +1,5 @@
-"""The ONE **Tool error envelope** every MCP tool answers with.
-
-The cross-tool table: which failure answers which ``error_type``, and whether
-the model may retry the same call.
+"""Which failure answers which ``error_type`` in the **Tool error envelope**, and
+whether the model may retry the same call.
 """
 
 import json
@@ -159,7 +157,7 @@ async def test_a_rejection_by_the_memory_is_not_retryable(
 async def test_an_unreachable_mongo_is_storage_unavailable(
     mocker, tool: Any, kwargs: dict[str, Any], target: str
 ) -> None:
-    """NOT ``search_unavailable``: none of these calls searched anything."""
+    """``search_unavailable`` would be wrong, as none of these calls searched anything."""
 
     mocker.patch(
         target,

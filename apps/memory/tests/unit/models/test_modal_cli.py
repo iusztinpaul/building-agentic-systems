@@ -1,9 +1,3 @@
-"""Unit tests for :mod:`tree.models.modal_cli`: the rails around the CLI.
-
-The ``run`` fixture replaces ``subprocess.run`` and lifts the suite-wide dry
-run.
-"""
-
 import logging
 from typing import Any
 from unittest.mock import MagicMock
@@ -187,8 +181,9 @@ class TestEndpointStatus:
 
 
 class _Wait:
-    """A clock that only sleeping advances. Each sleep applies the next of
-    ``states`` to the fake CLI."""
+    """A clock that only sleeping advances; each sleep applies the next of ``states`` to
+    the fake CLI.
+    """
 
     def __init__(self, run: MagicMock, *states: dict[str, Any]) -> None:
         self.sleeps: list[float] = []

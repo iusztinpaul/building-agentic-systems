@@ -97,8 +97,6 @@ def broken_links(path: Path) -> tuple[int, list[str]]:
 
 
 def main() -> int:
-    """Log every broken link and return the exit code."""
-
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     checked = 0

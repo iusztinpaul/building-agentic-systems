@@ -1,23 +1,4 @@
-"""
-Shared glue for the entry-point scripts (``apps/memory/scripts/``).
-
-The scripts are extremely light CLI shims over the pipeline modules
-(:mod:`tree.online` / :mod:`tree.offline` / the always-registered core
-deployments); everything they share lives here so each script is just Click
-options + one dispatch call:
-
-* the common ``--mode`` / ``--user-id`` / ``--user-identifier`` Click options,
-* tenant resolution (Mongo init + :func:`tree.entities.sessions.resolve_user_id`),
-* warning about ``TREE_…`` config overrides set in the dispatching shell, which
-  the flow (running elsewhere) never sees,
-* streaming a flow run's logs while blocking until it is final (runs execute
-  on a worker, so their logs live in Prefect — mirroring them here surfaces
-  errors in the operator's terminal instead of only the Prefect UI),
-* building a typed :data:`OnlineSource` from a CLI ``--source`` token.
-
-CLI-layer semantics apply throughout: failures ``sys.exit(1)`` rather than
-raise, because every caller is a terminal entry point.
-"""
+"""Shared glue for the entry-point scripts in ``apps/memory/scripts/``."""
 
 import asyncio
 import logging
@@ -41,7 +22,7 @@ from tree.data.online_pipeline import FileSource, OnlineSource, UrlSource
 from tree.db import init_mongodb
 from tree.entities.sessions import resolve_user_id
 
-if TYPE_CHECKING:  # Type-only: keeps this CLI glue free of the pipeline imports.
+if TYPE_CHECKING:
     from tree.online import IngestReceipt
 
 logger = logging.getLogger(__name__)
@@ -53,8 +34,6 @@ MODE_ONLINE = "online"
 
 
 def mode_option(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """The shared ``--mode offline|online`` switch (default ``offline``)."""
-
     return click.option(
         "--mode",
         type=click.Choice([MODE_OFFLINE, MODE_ONLINE]),
@@ -65,8 +44,6 @@ def mode_option(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def user_options(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """The shared tenant-override options (#020); Makefile wires the env vars."""
-
     fn = click.option(
         "--user-identifier",
         default=None,
@@ -86,22 +63,13 @@ def user_options(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def warn_ignored_config_overrides(*prefixes: str) -> None:
-    """Warn that ``prefixes``-matching env overrides set HERE never reach the flow.
+    """Warn that the ``TREE_...`` overrides set in this shell do not reach the flow.
 
-    ``dispatch_*_pipeline`` forwards no environment: the flow reads YAML +
-    ``TREE_<SECTION>__<KEY>`` overrides through ``_live_app_config()`` inside
-    the process that RUNS it (``make memory-serve-workflows`` locally, the
-    deployment's environment on Prefect Managed). So
-    ``TREE_MEMORY__CLUSTERING__HDBSCAN__MIN_CLUSTER_SIZE=5 make
-    memory-run-clustering-pipeline`` is a silent no-op, and the operator's next
-    run behaves exactly like the last one with no hint why. A hint, never a
-    gate: the run still dispatches.
+    The flow reads its config in the process that runs it, so an override set here
+    would otherwise be ignored without a hint. The run is still dispatched.
 
-    Every dispatcher cares about 2-3 sections, so this takes them all at once
-    and answers with ONE line naming every matching variable — six repeated
-    call pairs collapsed into one call each. Note the prefixes end in the
-    DOUBLE underscore of ``TREE_<SECTION>__<KEY>``: ``TREE_MODAL_DRY_RUN``, the
-    deploy CLI's own rail, is deliberately not a match.
+    End every prefix with the double underscore of ``TREE_<SECTION>__<KEY>``.
+    Otherwise ``TREE_MODAL_DRY_RUN``, a flag of the deploy CLI, matches too.
     """
 
     names = sorted(name for name in os.environ if name.startswith(prefixes))
@@ -119,8 +87,6 @@ def warn_ignored_config_overrides(*prefixes: str) -> None:
 async def connect_and_resolve_user(
     user_id: str | None, user_identifier: str | None
 ) -> PydanticObjectId:
-    """Init Mongo and resolve the target tenant — the first step of every script."""
-
     await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(),
         settings.mongo.mongo_initdb_database,
@@ -129,17 +95,12 @@ async def connect_and_resolve_user(
 
 
 def build_online_source(source: str, title: str | None) -> OnlineSource:
-    """URL → ``UrlSource``; anything else → ``FileSource`` (CLI-boundary detect).
+    """Build a ``UrlSource`` from an http(s) URL and a ``FileSource`` from a path.
 
-    Files are READ HERE, at the edge where they exist — the pipeline only
-    carries the text payload (``FileSource.content``); ``path`` is identity.
-    A relative path is resolved against the repo root, then the cwd (see
-    :func:`resolve_source_path`), because ``make memory-*`` runs this from
-    ``apps/memory/``: ``SOURCE="data/notes/x.md"`` typed at the repo root
-    still finds the file. The result is absolute, so the dedup key
-    (source_uri) is stable regardless of the CLI's working directory.
-
-    ``title`` applies only to files (a URL's title comes from the fetched page).
+    The file is read here because the worker that runs the flow may not have it.
+    Its path is made absolute so that the dedup key does not depend on the working
+    directory. ``title`` applies only to files, because the title of a URL comes
+    from the fetched page.
     """
 
     scheme = urlparse(source).scheme.lower()
@@ -154,19 +115,14 @@ _EXCEPTION_PREFIX = re.compile(r"^(?:Flow run encountered an exception: )?(?:\w+
 
 
 def _failure_detail(state_message: str | None, streamed: list[str]) -> str:
-    """The run's error for the verdict line — once, never a third copy.
+    """Return the error of a run, or a pointer to it when it was already streamed.
 
-    The state message (e.g. the offline pipeline's partial-ingest summary)
-    usually already reached the terminal inside the engine's
-    ``Encountered exception during execution: …`` line; then point at it
-    instead of repeating it. A run that died before logging anything (a crash,
-    a cancellation) still gets the full message here.
+    The state message holds ``PartialIngestError: <text>`` and the engine logs
+    ``PartialIngestError('<text>')``, so only the head of ``<text>`` is compared.
     """
 
     if not state_message:
         return "no message"
-    # "Flow run encountered an exception: PartialIngestError: <text>" while the
-    # engine logs "…: PartialIngestError('<text>')" — compare on <text>'s head.
     head = _EXCEPTION_PREFIX.sub("", state_message)[:80]
     if head and any(head in message for message in streamed):
         return "see the error above"
@@ -174,7 +130,11 @@ def _failure_detail(state_message: str | None, streamed: list[str]) -> str:
 
 
 async def wait_for_flow_run(flow_run_id: str) -> None:
-    """Stream a flow run's logs and block until it is final; exit 1 on failure."""
+    """Stream a flow run's logs until it is final, and exit 1 on failure.
+
+    The engine's "Finished in state" line is skipped, because it repeats the error
+    that the last line reports.
+    """
 
     async with get_client() as client:
         logger.info("Track at: %s", url_for("flow-run", obj_id=flow_run_id))
@@ -189,8 +149,6 @@ async def wait_for_flow_run(flow_run_id: str) -> None:
             )
             for log in logs:
                 log_offset += 1
-                # The engine's own "Finished in state …" line repeats the
-                # run's error verbatim; the verdict line below replaces it.
                 if log.message.startswith(_ENGINE_FINAL_STATE_PREFIX):
                     continue
                 streamed.append(log.message)
@@ -217,15 +175,10 @@ async def wait_for_flow_run(flow_run_id: str) -> None:
 
 
 async def wait_for_dispatch(result: "dict[str, Any] | IngestReceipt") -> None:
-    """Block on a ``dispatch_*_pipeline`` result — waiting stays a CLI concern.
+    """Block until a dispatched run is final.
 
-    Every dispatcher but the online one answers a plain
-    ``{"status", "flow_run_id"}`` dict; ``dispatch_online_pipeline`` answers an
-    :class:`~tree.online.IngestReceipt`, whose ``flow_run_id`` is ``None`` when
-    the source was ALREADY ingested (a submit-time duplicate dispatches
-    nothing). That is the one branch: print which Document already holds it and
-    return, since there is no run to poll. Otherwise log the submitted run and
-    stream it to completion.
+    A result without a ``flow_run_id`` is a duplicate, so there is no run to wait
+    for.
     """
 
     payload = result if isinstance(result, dict) else result.model_dump()

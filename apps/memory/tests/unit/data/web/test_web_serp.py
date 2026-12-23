@@ -53,9 +53,8 @@ def _serve(
     api_key: str = "my-key",
     zone: str = "my-serp-zone",
 ) -> list[dict[str, str]]:
-    """Answer successive requests with ``pages``, then with Bing's no-results page.
-
-    Returns the JSON body of every request made.
+    """Answer successive requests with ``pages``, then with Bing's no-results page;
+    return the JSON body of every request.
     """
 
     pending = iter(pages)

@@ -1,39 +1,3 @@
-"""
-**Mode reset** for ALL users: the one supported way to switch a deployment
-between `rag` and `graphrag` (ADR-006 §5, ADR-012 §3 — no migration, a rebuild).
-
-Drops `memory` + `memory_clusters` and keeps `documents` + `users` (reasons in
-`tree.db`), so every Document is pending again and the next pipeline run
-rebuilds the memory in the CONFIGURED `memory.mode`. The mode is one per
-deployment, so there is no `USER_ID` here.
-
-The four-step order:
-
-    1. set the new mode (YAML, or TREE_MEMORY__MODE exported in the SERVING shell)
-    2. make memory-reset-mode CONFIRM=yes
-    3. re-serve workflows (make memory-serve-workflows)
-    4. make memory-run-memory-pipeline (rebuilds one user, the current one by default)
-
-DESTRUCTIVE, so it is a DRY RUN unless `CONFIRM=yes` — run it bare first and
-read the env target. Either way it first prints the env target, the redacted
-host, the database, the configured mode and the row counts, plus a PROD warning
-when the env target is prod OR the Mongo scheme is `mongodb+srv` (an Atlas URI
-is prod data whatever `.env.target` says — and direnv exports the prod vars into
-every shell). A dry run exits 1.
-
-Needs no follow-up beyond step 4: `person:self` comes back at the next graphrag
-run (`User.ensure_self_person`), Beanie recreates the classic indexes at the
-next boot and the indexing run recreates `vector_index`. Prefect's task caches
-are left alone ON PURPOSE — no cache key carries the mode, chunking and child
-embeddings are identical in both modes (ADR-006 §3), so the rebuild replays
-them from cache at no Voyage cost. Do not add a cache purge here.
-
-Usage:
-    make memory-reset-mode                    # dry run: what would go?
-    make memory-reset-mode CONFIRM=yes        # drop (any target)
-    uv run python scripts/reset_mode.py --env-target local --confirm yes
-"""
-
 import asyncio
 import logging
 
@@ -49,6 +13,12 @@ logger = logging.getLogger(__name__)
 
 
 def _is_prod(env_target: str) -> bool:
+    """Return whether the reset would hit production.
+
+    An Atlas URI counts as production for any env target, because direnv exports
+    the prod variables into every shell.
+    """
+
     return env_target == "prod" or settings.mongo.mongo_scheme == "mongodb+srv"
 
 
@@ -73,6 +43,12 @@ def _log_block(report: ModeResetReport) -> None:
 
 
 async def _run(env_target: str, confirm: str | None) -> None:
+    """Report the reset, and drop the collections when it is confirmed.
+
+    Prefect's task caches are kept on purpose. Chunks and child embeddings are
+    the same in both modes, so the rebuild reuses them at no cost.
+    """
+
     database = settings.mongo.mongo_initdb_database
     client = AsyncMongoClient(settings.mongo.mongo_uri.get_secret_value())
     try:
@@ -123,7 +99,17 @@ async def _run(env_target: str, confirm: str | None) -> None:
     help="Confirmation token: `yes` drops (on any target). Anything else is a dry run.",
 )
 def main(env_target: str, confirm: str | None) -> None:
-    """Drop the mode-bound collections for ALL users (dry run without a token)."""
+    """Drop the memory of all users, so that it can be rebuilt in another mode.
+
+    Documents and users are kept. The command works on the active environment,
+    production included. Without --confirm yes it only prints what it would drop
+    and exits 1.
+
+    To switch modes, set memory.mode, run this command, restart
+    make memory-serve-workflows, and run make memory-run-memory-pipeline once per
+    user. If you set the mode with TREE_MEMORY__MODE, export it in the shell that
+    serves the workflows.
+    """
 
     asyncio.run(_run(env_target, confirm))
 
