@@ -1,9 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-// Matches the structure of the root .mcp.json agents / harnesses already share.
-// Only the fields the harness needs to spawn a stdio MCP server are modeled.
-
 export interface McpServerConfig {
   type?: string;
   url?: string;
@@ -16,8 +13,6 @@ export interface McpConfig {
   mcpServers?: Record<string, McpServerConfig>;
 }
 
-// Walk up from `start` to find an .mcp.json. Mirrors findRepoRoot so the harness
-// picks up the repo-root config regardless of where it was invoked from.
 export function findMcpConfig(start: string): string | null {
   let dir = start;
   for (let i = 0; i < 8; i++) {
@@ -35,10 +30,7 @@ export function loadMcpConfig(path: string): McpConfig {
   return JSON.parse(text) as McpConfig;
 }
 
-// Spawn parameters for a given server config.
-//   cwd     = directory containing .mcp.json (so paths like `apps/memory` resolve)
-//   env     = inherit process.env + server-specific overrides
-//   command = uv / python / node / bun / etc. — taken verbatim from the config
+/** `cwd` is the directory of `.mcp.json`, so that relative paths in the config resolve. */
 export interface McpSpawn {
   command: string;
   args: string[];
@@ -46,12 +38,12 @@ export interface McpSpawn {
   cwd: string;
 }
 
-/** True for servers the harness can spawn; remote (http/sse) entries are skipped. */
+/** The harness can spawn only stdio servers. Remote (http and sse) entries are skipped. */
 export function isStdioServer(cfg: McpServerConfig): boolean {
   return Boolean(cfg.command) && (cfg.type === undefined || cfg.type === "stdio");
 }
 
-/** Expands `${VAR}` and `${VAR:-default}` against `env`, like Claude Code does for .mcp.json. */
+/** Expand `${VAR}` and `${VAR:-default}`, the syntax that Claude Code accepts in `.mcp.json`. */
 export function expandEnvVars(value: string, env: Record<string, string>): string {
   return value.replace(
     /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g,

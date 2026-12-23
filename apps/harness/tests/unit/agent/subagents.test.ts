@@ -10,8 +10,6 @@ import type { ToolResult } from "../../../src/tools/types";
 import { makeFakeGeminiClient } from "../../helpers/fake-gemini";
 import { mkTmpDir } from "../../helpers/tmp-fs";
 
-// Redirect SessionStore writes (which nest under ~/.tree/projects/…) to a tmp
-// $HOME so sub-agent tests don't pollute the developer's real home dir.
 let savedHome: string | undefined;
 beforeEach(() => {
   savedHome = process.env.HOME;
@@ -22,7 +20,6 @@ afterEach(() => {
   else process.env.HOME = savedHome;
 });
 
-// Stub tool — same shape the loop tests use, minimal and destructive-aware.
 function stub(name: string, opts: { destructive?: boolean } = {}): AnyTool {
   return {
     name,
@@ -37,12 +34,8 @@ function stub(name: string, opts: { destructive?: boolean } = {}): AnyTool {
   } as AnyTool;
 }
 
-// task tool is special — subagents.ts filters it by name. We just need it
-// present in the allTools list to exercise the filter; we never actually dispatch.
 const TASK_TOOL = stub("task");
 
-// Native tools matching real classifications. We only use `name` +
-// `isDestructive` for the filter assertions, so trivial stubs suffice.
 const ALL_TOOLS: AnyTool[] = [
   stub("read"),
   stub("write", { destructive: true }),
@@ -52,10 +45,7 @@ const ALL_TOOLS: AnyTool[] = [
   stub("grep"),
   stub("todo"),
   TASK_TOOL,
-  // Also drop in a pseudo-MCP tool to verify the `explore` filter picks it up
-  // when read-only.
   { ...stub("mcp__tree-memory__search_memory"), isReadOnly: true, isDestructive: false },
-  // … and skips read-write MCP tools
   {
     ...stub("mcp__tree-memory__ingest_conversation"),
     isReadOnly: false,
@@ -63,9 +53,6 @@ const ALL_TOOLS: AnyTool[] = [
   },
 ];
 
-// Extract the tool names a sub-agent actually presents to Gemini on its first
-// call. config.tools is what `toGeminiTools` produced, shaped as
-// [{ functionDeclarations: [{ name, ... }, ...] }].
 function capturedToolNames(config: unknown): string[] {
   if (typeof config !== "object" || config === null) return [];
   const c = config as { tools?: Array<{ functionDeclarations?: Array<{ name?: string }> }> };
@@ -76,6 +63,10 @@ function capturedToolNames(config: unknown): string[] {
 const SYSTEM_PROMPT = "you are tree";
 const PARENT_SESSION_ID = "parent-123";
 
+/**
+ * Sub-agent sessions are written under `$HOME`, which `beforeEach` points at a temporary
+ * directory.
+ */
 function makeSpawnContext(turns: Parameters<typeof makeFakeGeminiClient>[0]["turns"]) {
   const { client, calls } = makeFakeGeminiClient({ turns });
   const events: SubagentProgressEvent[] = [];

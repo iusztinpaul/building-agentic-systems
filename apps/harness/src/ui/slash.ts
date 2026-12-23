@@ -1,16 +1,9 @@
 import { type SessionSummary, listSessions as listSessionsImpl } from "../session/resume";
 
-// Slash-command dispatcher — kept as a plain helper (not a component) because
-// each command is a one-shot mutation of App state. The dispatcher returns a
-// short message (for the `error`-kind UI block, which renders as an info panel)
-// plus optional instructions to mutate history. M7 ships three commands; /resume
-// is list-only in v1 — fancy interactive pickers are out of scope.
-
+/** Tests replace `listSessions`. */
 export interface SlashActions {
   clearHistory: () => void;
   cwd: string;
-  // Injection seam for tests — production callers omit it and we fall back to
-  // the real session/resume.listSessions.
   listSessions?: (cwd: string, limit?: number) => SessionSummary[];
 }
 

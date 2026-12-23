@@ -1,25 +1,16 @@
 import type { GoogleGenAI } from "@google/genai";
 
-// Fake Gemini client for loop + sub-agent tests. Replaces the only method our
-// production code touches: `client.models.generateContentStream(...)`. Each
-// scripted turn is consumed by one call; the fake throws a loud error if the
-// loop calls past the end of the script so tests fail fast instead of hanging.
-//
-// Chunk shape matches what src/client.ts iterates:
-//   { candidates: [{ content: { parts: [ { text } | { functionCall: { name, args } } ] } }] }
-
+/**
+ * Each entry of a `text` array is one chunk. All function calls arrive in one chunk after the
+ * text, because Gemini tends to batch them at the end of a turn.
+ */
 export interface FakeTurn {
-  // If a string, emitted as a single chunk. If an array, each entry is a
-  // separate chunk (simulates streaming word-by-word / line-by-line).
   text?: string | string[];
-  // Emitted together as a single chunk after the text chunks (real Gemini
-  // tends to batch function calls at the end of a turn).
   functionCalls?: Array<{
     name: string;
     args?: Record<string, unknown>;
     thoughtSignature?: string;
   }>;
-  // If set, generateContentStream rejects with an Error(error) for this turn.
   error?: string;
 }
 

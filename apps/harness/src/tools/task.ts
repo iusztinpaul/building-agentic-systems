@@ -2,10 +2,6 @@ import { z } from "zod";
 import { SUBAGENT_TYPES, type SubagentType, describeSubagent } from "../agent/subagents";
 import type { Tool } from "./types";
 
-// The `task` tool spawns a sub-agent. A sub-agent is a recursive call into the
-// same agent loop with a narrowed tool set and a fresh conversation — the
-// canonical teaching example of reusing the loop as the whole abstraction.
-
 const schema = z.object({
   subagent_type: z
     .enum(SUBAGENT_TYPES as [SubagentType, ...SubagentType[]])
@@ -18,6 +14,10 @@ const schema = z.object({
     ),
 });
 
+/**
+ * Not marked destructive, because the tool calls inside the sub-agent go through the permission
+ * gate.
+ */
 export const taskTool: Tool<z.infer<typeof schema>> = {
   name: "task",
   description: [
@@ -27,8 +27,6 @@ export const taskTool: Tool<z.infer<typeof schema>> = {
     "calls per sub-agent.",
   ].join(" "),
   schema,
-  // The tool itself is not destructive — any destructive work happens inside the
-  // sub-agent's tool calls, which go through the same permission gate.
   isReadOnly: false,
   isDestructive: false,
   async call({ subagent_type, description, prompt }, ctx) {
