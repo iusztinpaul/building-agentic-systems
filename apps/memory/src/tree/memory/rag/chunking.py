@@ -37,32 +37,14 @@ from tree.config.app_config import ChunkingConfig, ChunkLevelConfig
 from tree.memory.rag.cleaning import fenced_ranges
 from tree.memory.rag.types import ChildChunk, ParentChunk
 
-# ONE module-level encoder (same pattern as ``extraction/core.py``): building it
-# costs a BPE-file load, and every size check goes through it.
 _ENCODER = tiktoken.get_encoding("cl100k_base")
 
-# ``disallowed_special=()`` because scraped documents legitimately contain the
-# literal text "<|endoftext|>", and tiktoken's default raises on it. Chunking
-# must never crash on a document's content.
 _NO_SPECIAL: tuple[str, ...] = ()
 
-# Markdown ATX heading: 1-6 hashes, a space, then the heading text.
-# ``clean_text`` has already normalised "#Heading" to "# Heading" and CRLF to
-# LF by the time the pipeline calls us — outside fences; inside one it leaves
-# "#comment" exactly as the author typed it, which is why we skip fences here
-# too. A "# comment" line inside a fence is shell syntax, not a heading:
-# treating it as one used to leak "# ensure MONGO_SCHEME=mongodb+srv" into a
-# real tutorial's heading path. ``fenced_ranges`` is imported from the cleaner
-# (rag -> rag) so there is exactly ONE definition of what a fence is.
 _ATX_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.*)$", re.MULTILINE)
-# A blank line (possibly carrying spaces/tabs) separates two paragraphs.
 _PARAGRAPH_SEP_RE = re.compile(r"\n[ \t]*\n")
-# End of sentence: ".", "!" or "?" followed by whitespace.
 _SENTENCE_SEP_RE = re.compile(r"(?<=[.!?])\s+")
 
-# A piece / chunk of the source text: (start, end, heading_path). Half-open
-# character offsets into the WHOLE text, so merging two adjacent pieces is just
-# taking the first start and the last end — separators included, no re-joining.
 _Span = tuple[int, int, tuple[str, ...]]
 
 _HEADINGS, _PARAGRAPHS, _SENTENCES, _TOKENS = range(4)
@@ -106,17 +88,10 @@ def split_document(text: str, config: ChunkingConfig) -> list[ParentChunk]:
     return parents
 
 
-# ---------------------------------------------------------------------------
-# Level helpers
-# ---------------------------------------------------------------------------
-
-
 def _split_children(parent_content: str, config: ChunkingConfig) -> list[str]:
     """Split ONE parent's text into child texts with ``config.child``."""
 
     if _token_count(parent_content) <= config.child.size:
-        # A parent that already fits the child budget has exactly one child
-        # equal to it — no re-tokenisation round trip, no drift.
         return [parent_content]
 
     if config.strategy == "fixed_tokens":
@@ -176,12 +151,8 @@ def _fixed_window(text: str, level: ChunkLevelConfig) -> list[str]:
             stop -= 1
         chunk = text[offsets[start] : offsets[stop]]
         if chunk:
-            # Empty when every token from ``start`` to ``stop`` sits inside one
-            # character that an earlier window already emitted.
             chunks.append(chunk)
         stride_from = start + level.size if stop == nominal_stop else stop
-        # ``start + 1`` keeps the loop moving when a shrunk window is a single
-        # token wide and the overlap would otherwise pin it in place.
         start = max(stride_from - level.overlap, start + 1)
     return chunks
 
@@ -224,8 +195,6 @@ def _emit_range(
 
     pieces = _pieces(text, start, end, heading_path, separator, level.size)
     if len(pieces) < 2 and separator < _LAST_LEVEL:
-        # This separator does not actually cut the range — drop to the next one,
-        # carrying whatever heading path this level established.
         _emit_range(
             text=text,
             start=start,
@@ -241,10 +210,6 @@ def _emit_range(
     for piece_start, piece_end, piece_path in pieces:
         oversized = _span_tokens(text, piece_start, piece_end) > level.size
         if oversized and separator < _LAST_LEVEL:
-            # Too big on its own: flush what we have and cut it finer. At the
-            # token level there is no finer separator, so an oversized piece
-            # (a lone token that re-encodes wider than ``size``) falls through
-            # and is emitted as its own chunk rather than recursing forever.
             _flush(text, buffer, out)
             buffer = None
             _emit_range(
@@ -317,7 +282,6 @@ def _overlap_start(
 
     previous_start, previous_end, _ = out[-1]
     if previous_end > piece_start:
-        # Defensive: the previous chunk already covers this piece's start.
         return piece_start
 
     offsets = _token_char_offsets(text[previous_start:previous_end])
@@ -328,11 +292,6 @@ def _overlap_start(
     if _span_tokens(text, candidate, piece_end) > level.size:
         return piece_start
     return candidate
-
-
-# ---------------------------------------------------------------------------
-# Separator levels — each returns spans covering [start, end) in order
-# ---------------------------------------------------------------------------
 
 
 def _pieces(
@@ -380,9 +339,6 @@ def _heading_pieces(
     if not matches:
         return []
 
-    # Levels are unknown for an inherited path (children re-split a parent whose
-    # text may start mid-hierarchy); assume one level per entry — the resulting
-    # paths are discarded at the child level anyway.
     stack: list[tuple[int, str]] = [
         (depth + 1, title) for depth, title in enumerate(heading_path)
     ]
@@ -459,11 +415,6 @@ def _token_pieces(
         pieces.append((start + offsets[cursor], start + offsets[stop], heading_path))
         cursor = stop
     return pieces
-
-
-# ---------------------------------------------------------------------------
-# Token helpers
-# ---------------------------------------------------------------------------
 
 
 def _token_count(text: str) -> int:

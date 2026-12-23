@@ -38,20 +38,13 @@ from tree.memory.rag.types import MemoryStructure, RetrievalResult
 
 logger = logging.getLogger(__name__)
 
-# The two lines both structure surfaces (the CLI and the rag MCP tool) answer
-# instead of drawing an empty canvas — one wording, imported by both.
 EMPTY_MEMORY_MESSAGE = (
     "Memory is empty for this user — run make memory-run-pipeline first."
 )
-#: A ``str.format`` template taking ``query``.
 NO_RESULTS_MESSAGE = 'No results for "{query}" — nothing to draw.'
 
-# What a document with neither ``properties.date`` nor ``created_at`` ranks by:
-# behind every dated one.
 UNDATED = datetime.min.replace(tzinfo=UTC)
 
-# Node reads never need the vector: the payload draws no embedding, and a full
-# view would otherwise haul every child chunk's vector across the wire.
 NO_EMBEDDING = {"embedding": 0}
 
 
