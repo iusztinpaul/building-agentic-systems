@@ -8,7 +8,7 @@ This file gives one name to each concept of **Tree** whose name is easy to confu
 | **Clean step** | The first stage of the memory pipeline, which normalises text and drops boilerplate lines. Not **Main-content extraction**, which runs earlier and only on web sources. |
 | **Coordinator** | The flow that splits the work of a pipeline and dispatches the **Worker** runs. Do not call it an orchestrator, because that word means Prefect here. |
 | **Dedicated endpoint** | A model server that Modal generates and runs without serving code from us. Not our own Modal App, which is the other **Serving path**. |
-| **Deployment** | A Prefect flow that is registered under a name. Not a **Worker**, which is one run of a Deployment. For Modal models, say "serving". |
+| **Deployment** | A Prefect flow that is registered under a name. Not a **Worker**, which is one run of a Deployment. |
 | **Document** | A normalised source record in the `documents` collection. Not the `document` row in the **`memory` collection**, which is the root of a chunk hierarchy. |
 | **Embedding map** | The 2-D scatter plot of a user's child chunks, coloured by **Memory cluster**. It has no edges, so do not call it a graph. |
 | **Embedding reset** | The operation that empties one user's stored embeddings and keeps the rows. Not a **Mode reset**, which deletes the rows of all users. |
