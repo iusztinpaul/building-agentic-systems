@@ -24,8 +24,27 @@ _MAX_WAIT_S = 90
 _MAX_SPANS = 100_000
 
 
+def fallback_cost(model: str | None, usage: dict[str, Any]) -> float | None:
+    """Price a span Opik left without a cost from the YAML LLM price map.
+
+    Output tokens are the total minus the prompt, so thinking tokens bill as
+    output. ``None`` when the model has no YAML price either.
+    """
+
+    if model is None:
+        return None
+    prompt = int(usage.get("prompt_tokens") or 0)
+    total = int(usage.get("total_tokens") or 0)
+    output = max(total - prompt, int(usage.get("completion_tokens") or 0))
+    return app_config.observability.llm_cost_for(model, prompt, output)
+
+
 def aggregate_costs(spans: list[Any]) -> list[CostLine]:
-    """Sum ``total_estimated_cost`` and tokens per ``(model, provider)``; costly first."""
+    """Sum cost and tokens per ``(model, provider)``; costly first.
+
+    Opik's ``total_estimated_cost`` always wins. A span without one falls back
+    to the YAML LLM price map, and its line is marked ``yaml_priced``.
+    """
 
     lines: dict[tuple[str, str | None], CostLine] = {}
     for span in spans:
@@ -36,6 +55,9 @@ def aggregate_costs(spans: list[Any]) -> list[CostLine]:
             continue
         key = (model or "(unknown)", getattr(span, "provider", None))
         line = lines.setdefault(key, CostLine(model=key[0], provider=key[1]))
+        if not cost:
+            cost = fallback_cost(model, usage)
+            line.yaml_priced = line.yaml_priced or cost is not None
         line.usd += float(cost or 0.0)
         line.tokens += int(usage.get("total_tokens") or 0)
         line.spans += 1
@@ -118,14 +140,18 @@ def gate_metrics(metrics: Metrics, checks: Checks) -> None:
                 f"${metrics.cost_usd:.4f} vs ceiling ${cfg.cost_ceiling_usd:.4f}",
             )
         unpriced = sorted(line.model for line in metrics.cost_lines if line.unpriced)
+        from_yaml = sorted(
+            line.model for line in metrics.cost_lines if line.yaml_priced
+        )
         checks.expect(
             "every model priced",
             not unpriced,
             f"{', '.join(unpriced)} cost $0, so the total and the ceiling leave "
-            "them out. Add an LLM's price in Opik's Cost center, a Voyage model's "
-            "in observability.embedding_price_per_1m_tokens"
+            "them out. Add an LLM's price to observability.llm_price_per_1m_tokens, "
+            "a Voyage model's to observability.embedding_price_per_1m_tokens"
             if unpriced
-            else f"{len(metrics.cost_lines)} model(s)",
+            else f"{len(metrics.cost_lines)} model(s)"
+            + (f"; YAML price for {', '.join(from_yaml)}" if from_yaml else ""),
             warn=True,
         )
     for phase, seconds in metrics.phase_latency_s.items():

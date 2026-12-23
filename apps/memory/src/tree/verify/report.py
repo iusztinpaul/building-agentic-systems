@@ -67,7 +67,7 @@ def render(report: RunReport) -> list[str]:
             "cost by model  "
             + "  ".join(
                 f"{c.model} {'unpriced' if c.unpriced else f'${c.usd:.4f}'} "
-                f"({c.tokens} tok)"
+                f"({c.tokens} tok{', YAML price' if c.yaml_priced else ''})"
                 for c in m.cost_lines
             )
         )

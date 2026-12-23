@@ -149,6 +149,79 @@ class TestCost:
         assert lines[1].tokens == 300
         assert lines[1].spans == 2
 
+    def test_opik_cost_wins_over_the_yaml_price(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tree.config.app_config import LLMPrice, app_config
+
+        monkeypatch.setattr(
+            app_config.observability,
+            "llm_price_per_1m_tokens",
+            {"llm-a": LLMPrice(input=100.0, output=100.0)},
+        )
+        spans = [
+            SimpleNamespace(
+                model="llm-a",
+                provider="google_ai",
+                total_estimated_cost=0.01,
+                usage={"prompt_tokens": 600, "total_tokens": 1000},
+            )
+        ]
+
+        (line,) = aggregate_costs(spans)
+
+        assert line.usd == pytest.approx(0.01)
+        assert not line.yaml_priced
+
+    def test_span_without_an_opik_cost_falls_back_to_the_yaml_price(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tree.config.app_config import LLMPrice, app_config
+
+        monkeypatch.setattr(
+            app_config.observability,
+            "llm_price_per_1m_tokens",
+            {"llm-a": LLMPrice(input=1.0, output=10.0)},
+        )
+        spans = [
+            SimpleNamespace(
+                model="llm-a",
+                provider="google_ai",
+                total_estimated_cost=None,
+                usage={
+                    "prompt_tokens": 600_000,
+                    "completion_tokens": 100_000,
+                    "total_tokens": 1_000_000,
+                },
+            )
+        ]
+
+        (line,) = aggregate_costs(spans)
+
+        assert line.usd == pytest.approx(0.6 + 4.0)
+        assert line.yaml_priced
+        assert not line.unpriced
+
+    def test_span_priced_nowhere_stays_unpriced(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tree.config.app_config import app_config
+
+        monkeypatch.setattr(app_config.observability, "llm_price_per_1m_tokens", {})
+        spans = [
+            SimpleNamespace(
+                model="llm-new",
+                provider="google_ai",
+                total_estimated_cost=None,
+                usage={"prompt_tokens": 600, "total_tokens": 1000},
+            )
+        ]
+
+        (line,) = aggregate_costs(spans)
+
+        assert line.unpriced
+        assert not line.yaml_priced
+
     def test_ceiling_fails_and_budgets_only_warn(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -223,6 +296,31 @@ class TestCost:
 
         assert lines[0].endswith("cost $0.0018 + unpriced")
         assert "gemini-helium unpriced (170190 tok)" in "\n".join(lines)
+
+    def test_report_marks_a_cost_that_came_from_the_yaml_price(self) -> None:
+        report = RunReport(
+            mode="graphrag",
+            corpus="sources/end_to_end.yaml",
+            database="tree_verify",
+            started_at=datetime(2026, 12, 23, tzinfo=UTC),
+            metrics=Metrics(
+                cost_usd=0.2,
+                cost_lines=[
+                    CostLine(
+                        model="gemini-helium",
+                        provider="google_ai",
+                        usd=0.2,
+                        tokens=170190,
+                        yaml_priced=True,
+                    )
+                ],
+            ),
+        )
+
+        lines = render(report)
+
+        assert lines[0].endswith("cost $0.2000")
+        assert "gemini-helium $0.2000 (170190 tok, YAML price)" in "\n".join(lines)
 
     def test_no_cost_data_is_a_warning_not_a_failure(self) -> None:
         checks = Checks()

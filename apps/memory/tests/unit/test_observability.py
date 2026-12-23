@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 from pydantic import SecretStr
 
 import tree.observability as obs
-from tree.config.app_config import ObservabilityConfig, app_config
+from tree.config.app_config import LLMPrice, ObservabilityConfig, app_config
 
 _HEADERS = {"opik_trace_id": "t1", "opik_parent_span_id": "s1"}
 
@@ -178,6 +178,22 @@ class TestWithAKey:
     ) -> None:
         with pytest.raises(ValueError, match="boom"), obs.span("x"):
             raise ValueError("boom")
+
+
+class TestLLMFallbackCost:
+    def test_input_and_output_tokens_bill_at_their_own_price(self) -> None:
+        config = ObservabilityConfig(
+            llm_price_per_1m_tokens={"m": LLMPrice(input=0.5, output=4.0)}
+        )
+
+        assert config.llm_cost_for("m", 1_000_000, 500_000) == pytest.approx(2.5)
+
+    def test_a_model_without_a_price_has_no_fallback_cost(self) -> None:
+        config = ObservabilityConfig(
+            llm_price_per_1m_tokens={"m": LLMPrice(input=0.5, output=4.0)}
+        )
+
+        assert config.llm_cost_for("other", 1_000_000, 1_000_000) is None
 
 
 class TestEmbeddingCost:

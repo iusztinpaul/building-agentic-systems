@@ -79,10 +79,14 @@ class CostLine(BaseModel):
     usd: float = 0.0
     tokens: int = 0
     spans: int = 0
+    yaml_priced: bool = Field(
+        default=False,
+        description="Opik had no price, so the YAML LLM price map priced it.",
+    )
 
     @property
     def unpriced(self) -> bool:
-        """A billed model with no cost: Opik and the YAML price map both lack its price."""
+        """A billed model with no cost: Opik and the YAML price maps both lack its price."""
 
         return self.usd == 0 and self.provider not in SELF_HOSTED_PROVIDERS
 

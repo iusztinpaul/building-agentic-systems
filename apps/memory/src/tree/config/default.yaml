@@ -197,13 +197,16 @@ observability:
     voyage-law-2: 0.12
     voyage-multimodal-3: 0.12
     voyage-multimodal-3.5: 0.12
+  # Fallback, in USD per 1,000,000 tokens, for an LLM that Opik has no price for yet (https://openrouter.ai/google/gemini-helium). Remove a model once Opik prices it.
+  llm_price_per_1m_tokens:
+    gemini-helium: { input: 1.5, output: 7.5 }
 
 verify:
   corpus: sources/end_to_end.yaml
   database: tree_verify
   user_identifier: verify@tree.local
   opik_project: tree-memory-verify
-  cost_ceiling_usd: 0.25
+  cost_ceiling_usd: 1.5
   latency_budgets_s:
     data: 180
     extraction: 120

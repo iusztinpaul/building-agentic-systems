@@ -222,12 +222,22 @@ class QueryConfig(BaseModel):
     full_graph_shown_docs: int = Field(100, ge=1)
 
 
+class LLMPrice(BaseModel):
+    """USD per 1,000,000 tokens of one LLM. Thinking tokens bill as output."""
+
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+
+
 class ObservabilityConfig(BaseModel):
     """Tuning of the Opik observability.
 
     A missing ``OPIK_API_KEY`` turns tracking off, not ``enabled``. The prices are in
-    USD and exist because Opik does not price Voyage embeddings. Keep them equal to
-    the ones in ``default.yaml``.
+    USD. The embedding ones exist because Opik does not price Voyage embeddings;
+    keep them equal to the ones in ``default.yaml``. The LLM ones are a fallback:
+    Opik's own price always wins, and a model is listed here only while Opik has
+    none. Good: a model released last week. Bad: a model Opik already prices,
+    which leaves two prices to keep in step.
     """
 
     enabled: bool = True
@@ -250,6 +260,8 @@ class ObservabilityConfig(BaseModel):
         }
     )
 
+    llm_price_per_1m_tokens: dict[str, LLMPrice] = Field(default_factory=dict)
+
     def cost_for(self, model: str, total_tokens: int) -> float:
         """Return the cost in USD, or 0 for a model without a price."""
 
@@ -257,6 +269,16 @@ class ObservabilityConfig(BaseModel):
         if price_per_1m is None:
             return 0.0
         return (total_tokens / 1_000_000) * price_per_1m
+
+    def llm_cost_for(
+        self, model: str, input_tokens: int, output_tokens: int
+    ) -> float | None:
+        """Return the fallback cost in USD, or ``None`` for a model without a price."""
+
+        price = self.llm_price_per_1m_tokens.get(model)
+        if price is None:
+            return None
+        return (input_tokens * price.input + output_tokens * price.output) / 1_000_000
 
 
 class MCPConfig(BaseModel):
