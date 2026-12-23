@@ -80,8 +80,8 @@ The docstring of an MCP tool or of an ontology `*Properties` class is sent to th
 ### Agent-facing
 
 - `.agents/skills/teach-me/`: the skill that guides readers through the setup and the chapters.
-- `docs/agents/`: core agent documentation.
-- `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps.
+- `GLOSSARY.md`: the one name of each concept that is easy to confuse. Use that name in code, tests, docs, and issues. Add a term only when two names compete or a docstring references it in bold, as the code already explains the rest. Good example: **Coordinator**, because "orchestrator" means Prefect here. Bad example: a row that explains how clustering works.
+- `docs/notes/`: unofficial development notes. Use them only as a last resort to fill in gaps. The ADRs that they cite are deleted, so read one with `git show 3a10c9b:docs/adrs/<file>`.
 
 # Running commands
 
@@ -118,9 +118,3 @@ When a feature is done and the PR is taken out of draft mode, also run and verif
 # Git
 
 - **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.
-
-# Agent skills
-
-- **Issue tracker:** GitHub Issues, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-- **Triage labels:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-- **Domain docs:** one `GLOSSARY.md` at the repo root. See `docs/agents/domain.md`.
