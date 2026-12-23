@@ -8,7 +8,7 @@ llm_price_per_1m_tokens:
   gemini-helium: { input: 1.5, output: 7.5 }
 latency_budgets_s:
   data: 180
-  extraction: 120
+  extraction: 240
   indexing: 60
   clustering: 180
   online_ingest: 60

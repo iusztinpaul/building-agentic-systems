@@ -12,6 +12,7 @@ from beanie import PydanticObjectId
 
 from tree.data.web.web_extract import extract_main_content, page_title
 from tree.data.web.web_unlocker import fetch_url
+from tree.data.web.x_post import fetch_x_post, is_x_post
 from tree.data.persist import insert_or_upgrade_latent
 from tree.entities.documents import Document, SourceType
 
@@ -55,7 +56,13 @@ async def fetch_and_extract_web(url: str, user_id: PydanticObjectId) -> Document
 
     Extraction is synchronous CPU work, so it runs in a thread to keep the event
     loop free.
+
+    An X post comes from its own scraper, because the Unlocker often returns the
+    login wall of a post.
     """
+
+    if is_x_post(url):
+        return await fetch_x_post(url, user_id)
 
     html = await fetch_url(url, data_format="html")
     extracted = await asyncio.to_thread(extract_main_content, html, url)

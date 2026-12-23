@@ -36,7 +36,6 @@ Preconditions:
 - A document you add by hand makes the next `REUSE=yes` run report `FAIL data: no unexpected documents`. That check is right: run without `REUSE=yes` for a clean verdict, or pass `MODULES` without `data`.
 - The Docker `prefect-worker` runs the code copied into its image ([Rebuilding the worker](../../../../setup/02_the_local_stack.md#rebuilding-the-worker)). Dispatching without `VERIFY=yes` tests old code.
 - Each feed entry stores only its newest item (`max_items: 1`), so that document changes when the author publishes. Good: a golden query on the pinned article. Bad: a golden query on the feed's item.
-- `FAIL data: ingested: web https://x.com/… — content 170 readable chars` means the web pipeline stored the login wall of the X post, not the post (2 of 3 runs on 2026-12-23). Its golden query fails with it. Both are a defect in web ingestion: report them, and do not drop the entry.
 - A `FAIL data: ingested: …` with `ProxyError: 403` in `<run>/serve.log` means the sandbox blocks that source's host. Report it as blocked; do not edit the corpus.
 - The receipt of an ingest tool comes back before the run finishes. Wait for the run, then search.
 - `make memory-search-web INGEST=true` and the nightly run have no recipe here. Report them unverified when your change touches them.

@@ -191,6 +191,13 @@ class YouTubeConfig(BaseModel):
     brightdata_poll_interval_seconds: float = 10.0
 
 
+class XConfig(BaseModel):
+    """Timing of one Bright Data collection of an X post, which takes about 10 seconds."""
+
+    brightdata_timeout_seconds: float = 120.0
+    brightdata_poll_interval_seconds: float = 3.0
+
+
 class QueryConfig(BaseModel):
     """Retrieval knobs shared by both **Memory mode**s.
 
@@ -783,6 +790,7 @@ class AppConfig(BaseModel):
     prefect: PrefectConfig = PrefectConfig()
     observability: ObservabilityConfig = ObservabilityConfig()
     youtube: YouTubeConfig = YouTubeConfig()
+    x: XConfig = XConfig()
     modal: ModalConfig = ModalConfig()
 
 
