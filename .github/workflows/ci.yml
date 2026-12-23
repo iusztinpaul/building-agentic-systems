@@ -3,15 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
-  # No `branches:` filter on `pull_request`: that filter matches the PR's BASE
-  # ref, so scoping it to `main` skipped CI entirely for stacked PRs (e.g. #42,
-  # based on `feat/rag-graphrag-modes` — 0 check-runs across three pushes).
-  # Unfiltered, every PR gets CI regardless of base; CD stays safe because it
-  # only fires on `workflow_run.event == 'push'` + `branches: [main]`.
-  #
-  # Docs-only PRs skip CI. Never add this filter to `push`: CD deploys only the
-  # tip of main after its CI, so a docs commit without CI would strand the code
-  # commit right before it.
+  # No `branches:` filter here. It matches the base branch, so stacked PRs would skip CI.
+  # Never add `paths-ignore` to `push`. CD deploys only the tip of main after its CI, so
+  # a docs commit without CI would strand the code commit before it.
   pull_request:
     paths-ignore:
       - "README.md"
@@ -23,25 +17,19 @@ on:
       - "chapters/**"
       - "docs/**"
 
-# Keep only the latest run per branch/PR: a new push cancels any in-progress run
-# for the same ref so we never burn runners on superseded commits.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # MongoDB (used by docker-compose and tests)
   MONGO_HOST: localhost
   MONGO_PORT: "27017"
   MONGO_INITDB_ROOT_USERNAME: tree
   MONGO_INITDB_ROOT_PASSWORD: tree
   MONGO_INITDB_DATABASE: tree
-  # MONGOT_PORT intentionally unset — mongot is not started on CI (see the
-  # "Start infrastructure" step); no test needs it.
-  # Prefect
   PREFECT_PORT: "4200"
   PREFECT_API_URL: http://127.0.0.1:4200/api
-  # Mock API keys (not called in unit tests)
+  # Mock keys. The unit tests never call these services.
   GOOGLE_API_KEY: mock-google-api-key
   VOYAGE_API_KEY: mock-voyage-api-key
   MODAL_PROXY_TOKEN_ID: mock-modal-proxy-token-id
@@ -65,7 +53,7 @@ jobs:
         working-directory: apps/memory
 
       - name: Install dependencies
-        # --extra modal: the Modal model unit tests import the modal SDK.
+        # The unit tests of the Modal models import the Modal SDK.
         run: uv sync --extra modal
         working-directory: apps/memory
 
@@ -82,23 +70,11 @@ jobs:
         working-directory: apps/memory
 
       - name: Create empty .env for docker-compose
-        # ``docker-compose.yml`` declares ``env_file: [.env]`` on the
-        # ``prefect-worker`` service (added in commit 133fb10). Even when we
-        # target unrelated services with ``up -d <names>`` / ``stop <names>``,
-        # Docker Compose still validates the merged config and aborts with
-        # ``env file ... not found`` if ``.env`` is missing on the runner. An
-        # empty file satisfies the lookup without leaking secrets — the
-        # prefect-worker service is never started in CI so its env contents
-        # don't matter.
+        # Compose validates the `env_file` of every service, even the ones CI never starts.
         run: touch .env
 
       - name: Start infrastructure
-        # mongot is intentionally NOT started on CI. Its Search Index Management
-        # gRPC channel is unreliable on GitHub runners (see CI run 25989844295:
-        # 16 ``Failed to establish connectivity of gRPC channel before deadline``
-        # errors + 7 five-minute hangs on live ``$vectorSearch``); no test needs
-        # it. ``mongodb-init`` still runs to bring up the replica set; the
-        # keyfile / mongot-user override lives in ``docker-compose.ci.yml``.
+        # mongot stays off. Its gRPC channel is unreliable on GitHub runners, and no test needs it.
         run: docker compose -f docker-compose.yml -f docker-compose.ci.yml up -d mongodb mongodb-init prefect-server
 
       - name: Wait for MongoDB to be ready
@@ -148,9 +124,7 @@ jobs:
         working-directory: apps/memory
         env:
           PYTHONPATH: ./src/
-          # Point flow-executing tests at the compose Prefect server booted
-          # above — without this they silently spin up per-session ephemeral
-          # servers instead (slow, and the server we waited for goes unused).
+          # Without it, the flow tests start a slow temporary server per session.
           PREFECT_API_URL: http://127.0.0.1:4200/api
 
       - name: Stop infrastructure

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the Quickstart of setup/README.md and the Chapter 2 pipeline in a fresh clone, as a reader would. Used by .github/workflows/setup.yml.
+# Run the Quickstart of setup/README.md and the Chapter 2 pipeline in a fresh clone, as a reader would.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
