@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from tree.entities.ontology import (
     EDGE_REGISTRY,
@@ -31,6 +31,24 @@ class FieldDrop:
     reason: str
 
 
+def _validate_field(model: type[BaseModel], python_name: str, value: Any) -> Any:
+    """Validate one property on its own, through the validator of its model.
+
+    Assigning the value on an empty instance runs the type, the ``Field``
+    constraints and the ``@field_validator``s of that field, and leaves the
+    other fields unset. A ``@model_validator(mode="after")`` would run on that
+    one-field instance, so a property model must not declare one.
+
+    Raises:
+        ValidationError: The value is not valid for the field. The first
+            ``loc`` entry of each error is ``python_name``.
+    """
+
+    instance = model.model_construct()
+    model.__pydantic_validator__.validate_assignment(instance, python_name, value)
+    return getattr(instance, python_name)
+
+
 def validate_properties(
     raw: dict[str, Any],
     schema: type[BaseModel] | None,
@@ -48,10 +66,11 @@ def validate_properties(
     drops: list[FieldDrop] = []
 
     combined_fields: dict[str, Any] = {}
-    if schema is not None:
-        combined_fields.update(schema.model_fields)
-    if extras is not None:
-        combined_fields.update(extras.model_fields)
+    field_owners: dict[str, type[BaseModel]] = {}
+    for model in (schema, extras):
+        if model is not None:
+            combined_fields.update(model.model_fields)
+            field_owners.update(dict.fromkeys(model.model_fields, model))
 
     if not combined_fields:
         for key, value in raw.items():
@@ -73,15 +92,14 @@ def validate_properties(
         if python_name is None:
             drops.append(FieldDrop(field=key, value=value, reason="unknown_field"))
             continue
-        field_info = combined_fields[python_name]
-        annotation = field_info.annotation
         wire_key = python_name_to_wire_key[python_name]
         try:
-            adapter = TypeAdapter(annotation)
-            validated[wire_key] = adapter.validate_python(value)
+            validated[wire_key] = _validate_field(
+                field_owners[python_name], python_name, value
+            )
         except ValidationError as e:
             reason = "; ".join(
-                f"{'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+                f"{'.'.join(str(p) for p in err['loc'][1:]) or '<root>'}: {err['msg']}"
                 for err in e.errors()
             )
             drops.append(FieldDrop(field=key, value=value, reason=reason))
