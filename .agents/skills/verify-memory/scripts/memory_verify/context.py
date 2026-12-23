@@ -9,7 +9,14 @@ from beanie import PydanticObjectId
 from pydantic import BaseModel, ConfigDict, Field
 
 from memory_verify.types import Metrics, Phase, PhaseRun
-from tree.config.sources import LocalFileSource, SourceEntry, resolve_local_file
+from tree.config.sources import (
+    HuggingFaceDatasetSource,
+    LocalFileSource,
+    SourceEntry,
+    SubstackRssSource,
+    YouTubeRssSource,
+    resolve_local_file,
+)
 from tree.data.file.file import file_source_uri
 from tree.data.online_pipeline import UrlSource, source_uri_for
 from tree.entities.documents import SourceType
@@ -43,6 +50,21 @@ def stored_source_type(entry: SourceEntry) -> SourceType:
     return _STORED_SOURCE_TYPE[entry.type]
 
 
+FAN_OUT_SOURCES = (HuggingFaceDatasetSource, SubstackRssSource, YouTubeRssSource)
+"""The entries that store several Documents, none of them under the entry's own URI."""
+
+
+def fan_out_size(entry: SourceEntry) -> int | None:
+    """How many Documents a dataset or a feed entry stores.
+
+    ``None`` for a feed without ``max_items``, whose size changes between runs.
+    """
+
+    if isinstance(entry, HuggingFaceDatasetSource):
+        return entry.max_samples
+    return entry.max_items
+
+
 class VerifyContext(BaseModel):
     """Everything a module may read; modules never reach for globals."""
 
@@ -67,9 +89,26 @@ class VerifyContext(BaseModel):
 
     @cached_property
     def expected_uris(self) -> dict[str, str]:
-        """Corpus ``uri`` as written → the ``source_uri`` it is stored under."""
+        """Corpus ``uri`` as written → the ``source_uri`` it is stored under.
 
-        return {entry.uri: stored_source_uri(entry) for entry in self.corpus}
+        Holds only the entries that store one Document.
+        """
+
+        return {
+            entry.uri: stored_source_uri(entry)
+            for entry in self.corpus
+            if not isinstance(entry, FAN_OUT_SOURCES)
+        }
+
+    @cached_property
+    def fan_out(self) -> dict[SourceType, list[SourceEntry]]:
+        """The dataset and feed entries, by the source type their Documents get."""
+
+        grouped: dict[SourceType, list[SourceEntry]] = {}
+        for entry in self.corpus:
+            if isinstance(entry, FAN_OUT_SOURCES):
+                grouped.setdefault(stored_source_type(entry), []).append(entry)
+        return grouped
 
     @cached_property
     def embedding_model(self) -> Any:

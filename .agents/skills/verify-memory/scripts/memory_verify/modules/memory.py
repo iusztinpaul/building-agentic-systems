@@ -33,7 +33,9 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
         {"user_id": ctx.user_id, "source_type": {"$ne": SourceType.LATENT}}
     ).to_list()
     corpus_uris = set(ctx.expected_uris.values())
-    corpus_docs = [d for d in docs if d.source_uri in corpus_uris]
+    corpus_docs = [
+        d for d in docs if d.source_uri in corpus_uris or d.source_type in ctx.fan_out
+    ]
 
     parents = [
         r for r in nodes if r.get("type") == "chunk" and r.get("subtype") == "parent"

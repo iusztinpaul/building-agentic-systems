@@ -22,8 +22,9 @@ from pymongo.errors import DuplicateKeyError
 
 from memory_verify import bootstrap, drive, leftovers, runlock
 from memory_verify.config import LLMPrice, VerifyConfig
-from memory_verify.context import stored_source_type, stored_source_uri
+from memory_verify.context import VerifyContext, stored_source_type, stored_source_uri
 from memory_verify.metrics import _short_error, aggregate_costs, gate_metrics
+from memory_verify.modules import data as data_module
 from memory_verify.registry import MODULE_NAMES, needed_phases, select_modules
 from memory_verify.report import render, render_checks
 from memory_verify.runs import FlowRunRecord, phase_runs
@@ -38,7 +39,15 @@ from memory_verify.types import (
     RunReport,
     Status,
 )
-from tree.config.sources import LocalFileSource, SubstackArticleSource, WebSource
+from tree.config.sources import (
+    HuggingFaceDatasetSource,
+    LocalFileSource,
+    SourceEntry,
+    SubstackArticleSource,
+    SubstackRssSource,
+    WebSource,
+    YouTubeRssSource,
+)
 
 _T0 = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
 
@@ -406,6 +415,146 @@ class TestStoredSourceUri:
         assert stored_source_type(SubstackArticleSource(uri="https://a/p/b")) == (
             "substack"
         )
+
+
+class TestDataCheck:
+    _ARTICLE = "https://a.example/p/pinned"
+
+    @staticmethod
+    def _doc(source_type: str, uri: str, **changes: Any) -> SimpleNamespace:
+        fields = {
+            "source_type": source_type,
+            "source_uri": uri,
+            "title": "A title",
+            "content": "word " * 60,
+            "summary": "",
+            "ingest_error": None,
+            "date": _T0,
+        }
+        return SimpleNamespace(**{**fields, **changes})
+
+    async def _results(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        corpus: list[SourceEntry],
+        docs: list[SimpleNamespace],
+    ) -> dict[str, tuple[Status, str]]:
+        class _Stored:
+            @staticmethod
+            def find(_query: dict[str, Any]) -> Any:
+                async def to_list() -> list[SimpleNamespace]:
+                    return docs
+
+                return SimpleNamespace(to_list=to_list)
+
+        monkeypatch.setattr(data_module, "Document", _Stored)
+        ctx = VerifyContext(
+            mode="rag",
+            client=None,
+            database="tree_verify",
+            user_id="507f1f77bcf86cd799439011",
+            corpus=corpus,
+            run_dir=Path("."),
+            started_at=_T0,
+        )
+        checks = Checks()
+        await data_module.check(ctx, checks)
+        return {r.name: (r.status, r.detail) for r in checks.results}
+
+    async def test_a_feed_and_a_dataset_are_counted_beside_a_pinned_article(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        corpus: list[SourceEntry] = [
+            SubstackArticleSource(uri=self._ARTICLE),
+            SubstackRssSource(uri="https://a.example/feed", max_items=1),
+            HuggingFaceDatasetSource(uri="org/papers", max_samples=2),
+        ]
+        docs = [
+            self._doc("substack", self._ARTICLE),
+            self._doc("substack", "https://a.example/p/newest"),
+            self._doc("latent", "https://linked.example"),
+            *[
+                self._doc(
+                    "huggingface",
+                    f"https://arxiv.org/abs/{i}",
+                    content="",
+                    summary="word " * 60,
+                )
+                for i in range(2)
+            ],
+        ]
+
+        results = await self._results(monkeypatch, corpus, docs)
+
+        assert {status for status, _ in results.values()} == {Status.PASS}
+        assert results["every corpus entry ingested"][1] == "4/4 document(s)"
+        assert results["ingested: substack_rss https://a.example/feed"][1] == (
+            "1 document(s), e.g. https://a.example/p/newest"
+        )
+
+    async def test_a_short_feed_a_broken_item_and_a_stray_page_each_fail(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        corpus: list[SourceEntry] = [
+            SubstackRssSource(uri="https://a.example/feed", max_items=2),
+            HuggingFaceDatasetSource(uri="org/papers", max_samples=1),
+        ]
+        docs = [
+            self._doc("substack", "https://a.example/p/newest"),
+            self._doc("huggingface", "https://arxiv.org/abs/1", content=""),
+            self._doc("web", "https://stray.example"),
+        ]
+
+        results = await self._results(monkeypatch, corpus, docs)
+
+        assert results["ingested: substack_rss https://a.example/feed"] == (
+            Status.FAIL,
+            "1 document(s), want 2",
+        )
+        assert results["ingested: huggingface_dataset org/papers"] == (
+            Status.FAIL,
+            "https://arxiv.org/abs/1: content 0 readable chars",
+        )
+        assert results["every corpus entry ingested"] == (
+            Status.FAIL,
+            "2/3 document(s)",
+        )
+        assert results["no unexpected documents"][0] == Status.FAIL
+
+    async def test_a_login_wall_is_not_content(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        page = "https://x.example/status/1"
+        wall = (
+            "## Post\n\n[Log in](/login?redirect=%2Fstatus%2F1)[Sign up](/signup)\n\n"
+            "Scan to get the app![](data:image/svg+xml,%3Csvg%20d%3D%22M0%200h9%22)"
+            + "%20scale(3.75)"
+            * 40
+        )
+
+        results = await self._results(
+            monkeypatch, [WebSource(uri=page)], [self._doc("web", page, content=wall)]
+        )
+
+        assert results[f"ingested: web {page}"] == (
+            Status.FAIL,
+            "content 37 readable chars",
+        )
+
+    async def test_a_feed_without_a_cap_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        feed = "https://www.youtube.com/feeds/videos.xml?channel_id=UC1"
+
+        results = await self._results(
+            monkeypatch,
+            [YouTubeRssSource(uri=feed)],
+            [self._doc("youtube", "https://www.youtube.com/watch?v=abc")],
+        )
+
+        status, detail = results[f"ingested: youtube_rss {feed}"]
+        assert status == Status.FAIL
+        assert "max_items" in detail
 
 
 class TestOrchestrationAttribution:

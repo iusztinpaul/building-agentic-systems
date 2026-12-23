@@ -84,6 +84,22 @@ async def test_each_chunk_scrapes_only_its_own_articles_then_loads(
     ]
 
 
+async def test_max_items_keeps_the_first_items_of_its_own_feed(
+    events: list[str],
+) -> None:
+    result = await sub.ingest_substack_batch.fn(
+        [SubstackRssSource(uri="capped", max_items=1), SubstackRssSource(uri="whole")],
+        _USER_ID,
+    )
+
+    assert [doc.source_uri for doc in result] == [
+        "capped/0",
+        "whole/0",
+        "whole/1",
+        "whole/2",
+    ]
+
+
 async def test_failures_and_duplicates_never_stop_the_shard(
     events: list[str],
 ) -> None:

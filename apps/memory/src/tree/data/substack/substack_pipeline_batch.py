@@ -64,11 +64,14 @@ async def load_batch(items: list[_NormalizedItem]) -> list[Document]:
 
 
 async def _resolve_feed(
-    feed_url: str, user_id: PydanticObjectId
+    feed: SubstackRssSource, user_id: PydanticObjectId
 ) -> list[_NormalizedItem]:
-    """Build the items from the feed itself, which already holds the article content."""
+    """Build the items from the feed itself, which already holds the article content.
 
-    entries = await fetch_rss_feed(feed_url)
+    The feed lists its newest item first, so the slice keeps the newest items.
+    """
+
+    entries = (await fetch_rss_feed(feed.uri))[: feed.max_items]
     return [(extract_document(entry, user_id), entry) for entry in entries]
 
 
@@ -93,21 +96,19 @@ async def ingest_substack_batch(
         settings.mongo.mongo_initdb_database,
     )
 
-    feed_urls = [e.uri for e in entries if isinstance(e, SubstackRssSource)]
+    feeds = [e for e in entries if isinstance(e, SubstackRssSource)]
     article_urls = [e.uri for e in entries if isinstance(e, SubstackArticleSource)]
 
     work: list[_WorkItem] = []
 
-    if feed_urls:
+    if feeds:
 
-        async def _resolve_feed_items(feed_url: str) -> list[_NormalizedItem]:
-            return await _resolve_feed(feed_url, user_id)
+        async def _resolve_feed_items(feed: SubstackRssSource) -> list[_NormalizedItem]:
+            return await _resolve_feed(feed, user_id)
 
-        per_feed, failures = await gather_isolated(feed_urls, _resolve_feed_items)
+        per_feed, failures = await gather_isolated(feeds, _resolve_feed_items)
         if failures:
-            logger.warning(
-                "Feed resolve failed for %d/%d feeds", failures, len(feed_urls)
-            )
+            logger.warning("Feed resolve failed for %d/%d feeds", failures, len(feeds))
         work.extend(item for feed_items in per_feed for item in feed_items)
 
     work.extend(article_urls)
@@ -128,7 +129,7 @@ async def ingest_substack_batch(
     logger.info(
         "Substack: ingested %d items (%d feeds, %d single articles)",
         len(ingested),
-        len(feed_urls),
+        len(feeds),
         len(article_urls),
     )
     return ingested

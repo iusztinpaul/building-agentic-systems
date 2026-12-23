@@ -11,8 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SubstackRssSource(BaseModel):
+    """A Substack feed. ``max_items`` keeps only its newest items, ``None`` all."""
+
     type: Literal["substack_rss"] = "substack_rss"
     uri: str = Field(min_length=1)
+    max_items: int | None = Field(default=None, ge=1)
 
 
 class SubstackArticleSource(BaseModel):
@@ -50,10 +53,14 @@ class YouTubeVideoSource(BaseModel):
 
 
 class YouTubeRssSource(BaseModel):
-    """A YouTube channel feed, ``youtube.com/feeds/videos.xml?channel_id=...``."""
+    """A YouTube channel feed, ``youtube.com/feeds/videos.xml?channel_id=...``.
+
+    ``max_items`` keeps only its newest items, ``None`` all.
+    """
 
     type: Literal["youtube_rss"] = "youtube_rss"
     uri: str = Field(min_length=1)
+    max_items: int | None = Field(default=None, ge=1)
 
 
 class LocalFileSource(BaseModel):
