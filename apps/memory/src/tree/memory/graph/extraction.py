@@ -3,6 +3,7 @@
 Nothing here writes to MongoDB.
 """
 
+import hashlib
 import json
 import logging
 from typing import Any
@@ -144,12 +145,26 @@ Use this decision tree for any proposition of the form
 """
 
 
+def extraction_system_prompt() -> str:
+    ontology = json.dumps(get_ontology_schema(), indent=2)
+    return _SYSTEM_PROMPT.format(ontology=ontology)
+
+
+def extraction_prompt_identity() -> str:
+    """Identify the system prompt as its SHA-256 hex digest.
+
+    The cached extraction task takes this string as an input, so a change to the
+    prompt or to the ontology misses the Prefect cache. Otherwise the cache would
+    return the output of the old prompt.
+    """
+
+    return hashlib.sha256(extraction_system_prompt().encode()).hexdigest()
+
+
 async def extract_entities(
     llm: BaseLLM, chunk: str, *, chunk_id: str = ""
 ) -> ExtractionResult:
-    ontology = json.dumps(get_ontology_schema(), indent=2)
-    system = _SYSTEM_PROMPT.format(ontology=ontology)
-    raw = await llm.generate_json(chunk, system=system)
+    raw = await llm.generate_json(chunk, system=extraction_system_prompt())
     result = _parse_extraction(raw)
 
     for node in result.nodes:
