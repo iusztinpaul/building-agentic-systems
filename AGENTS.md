@@ -119,12 +119,7 @@ After any other commit:
 
 When a feature is done and its PR is taken out of draft mode, also run and verify the code end-to-end with the `verify-memory` and `verify-formally` skills.
 
-**The first line of every PR description is the total cost of its verification,** so that the reader sees what the PR spent before anything else. Sum the `cost` of every `verify-memory` run made for the PR, failed ones included, and add `verify-formally`, which calls no paid API. Update the line after each new run. Name what the sum leaves out, such as Bright Data on the `full` corpus or a run whose cost was not measured.
-
-- Good: `**Verification cost: $0.0008** (verify-memory: 2 runs, $0.0008; verify-formally: not needed, $0)`.
-- Good, for a docs-only PR: `**Verification cost: $0** (docs only, nothing run)`.
-- Bad: `Verification cost: low`, or the cost of the last run alone.
-
 # Git
 
+- **Write every PR description from [the template](.github/pull_request_template.md),** as GitHub fills it in only on its website and an agent opens PRs through the API. It holds the headings of pstack's Opening a PR playbook, below the total verification cost. Good example: a body that starts with `**Verification cost: $0.0008**`, then `## Why`. Bad example: a body that starts with `## Summary`.
 - **Stage only the files you changed, by path,** as several sessions may share this folder. Never run `git add -A`, `git add .`, `git stash`, or `git reset --hard`. Good example: `git add AGENTS.md chapters/ch03/README.md`. Bad example: `git add .`, which also commits another session's half-finished edits.

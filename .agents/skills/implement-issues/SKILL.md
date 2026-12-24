@@ -17,9 +17,7 @@ The commands are in [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-
 ## Pull request
 
 - **Open it as a draft,** which overrides pstack's rule to open it ready. Taking a pull request out of draft starts the end-to-end verification of [`AGENTS.md`](../../../AGENTS.md), so the user chooses that moment.
-- **The verification cost comes first,** above `## Why`, in the format of [`AGENTS.md`](../../../AGENTS.md#verification-cadence).
-- **`## Why` ends with `Closes #<n>`,** so that the merge closes the issue.
-- **`## Verification` holds one line per acceptance criterion,** with the command you ran and its result. Good example: "`make memory-tests`: 2285 passed, with the new `test_comma_grouped_number`". Bad example: "all criteria met".
+- **Fill in [the template](../../../.github/pull_request_template.md).** `## Why` ends with `Closes #<n>`, so that the merge closes the issue, and `## Verification` holds one line per acceptance criterion.
 
 ## Rules
 
