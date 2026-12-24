@@ -10,11 +10,12 @@ on:
         required: false
         default: ""
       memory_mode:
-        description: "rag, graphrag or both"
-        required: false
+        description: "rag, or graphrag / both to check the graphrag logic"
+        type: choice
+        options: [rag, graphrag, both]
         default: rag
       corpus:
-        description: "light (one Substack article) or full (every source type, for big changes)"
+        description: "light (one Substack article), or full (every source type) to check the data pipelines or a bigger corpus"
         type: choice
         options: [light, full]
         default: light
@@ -77,10 +78,12 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "modules=${{ inputs.modules }}" >> "$GITHUB_OUTPUT"
+            echo "corpus=${{ inputs.corpus }}" >> "$GITHUB_OUTPUT"
             echo "mode=${{ inputs.memory_mode }}" >> "$GITHUB_OUTPUT"
             echo "go=true" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ steps.scope.outputs.modules }}" ]; then
             echo "modules=${{ steps.scope.outputs.modules }}" >> "$GITHUB_OUTPUT"
+            echo "corpus=${{ steps.scope.outputs.corpus }}" >> "$GITHUB_OUTPUT"
             echo "mode=${{ steps.scope.outputs.memory_mode }}" >> "$GITHUB_OUTPUT"
             echo "go=true" >> "$GITHUB_OUTPUT"
           else
@@ -116,7 +119,7 @@ jobs:
         if: steps.run.outputs.go == 'true'
         run: |
           set -o pipefail
-          make memory-verify CORPUS="${{ inputs.corpus || 'light' }}" MODULES="${{ steps.run.outputs.modules }}" MEMORY_MODE="${{ steps.run.outputs.mode }}" 2>&1 | tee verify.log
+          make memory-verify CORPUS="${{ steps.run.outputs.corpus }}" MODULES="${{ steps.run.outputs.modules }}" MEMORY_MODE="${{ steps.run.outputs.mode }}" 2>&1 | tee verify.log
 
       - name: Summary
         if: always() && steps.run.outputs.go == 'true'

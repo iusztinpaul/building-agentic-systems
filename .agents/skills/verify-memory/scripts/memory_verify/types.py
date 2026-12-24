@@ -166,8 +166,9 @@ class ModuleSpec(BaseModel):
 
 
 class Scope(BaseModel):
-    """The modules and the Memory mode a change needs, and why."""
+    """The modules, the corpus and the Memory mode a change needs, and why."""
 
     modules: list[str] = Field(default_factory=list)
+    corpus: Literal["light", "full"] = "light"
     memory_mode: Literal["rag", "both"] = "rag"
     reasons: dict[str, list[str]] = Field(default_factory=dict)

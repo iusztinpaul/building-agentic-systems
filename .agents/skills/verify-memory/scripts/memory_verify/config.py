@@ -77,6 +77,9 @@ class VerifyConfig(BaseModel):
       diff that matches one is verified in both modes and any other diff in
       ``rag``, because the LLM extraction is almost the whole cost of a run.
       Good: ``memory/graph/*``. Bad: ``memory/rag/*``, which ``rag`` covers.
+    * ``full_corpus_paths`` — the globs of the code that ``light`` barely runs,
+      as it holds one Substack article. A diff that matches one is verified on
+      ``full``. Good: ``data/*``. Bad: ``mcp/*``, which one article covers.
     """
 
     corpora: dict[str, VerifyCorpus] = Field(default_factory=dict)
@@ -93,6 +96,7 @@ class VerifyConfig(BaseModel):
     mcp_tools: dict[str, list[str]] = Field(default_factory=dict)
     scope: list[VerifyScopeRule] = Field(default_factory=list)
     graphrag_paths: list[str] = Field(default_factory=list)
+    full_corpus_paths: list[str] = Field(default_factory=list)
     llm_price_per_1m_tokens: dict[str, LLMPrice] = Field(default_factory=dict)
 
     def llm_cost_for(

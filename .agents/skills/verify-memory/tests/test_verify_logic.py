@@ -696,10 +696,37 @@ class TestScope:
 
         assert resolve_scope(paths).memory_mode == memory_mode
 
-    def test_every_graphrag_path_matches_a_file(self) -> None:
+    @pytest.mark.parametrize(
+        ("paths", "corpus"),
+        [
+            (["apps/memory/src/tree/data/youtube/youtube_pipeline.py"], "full"),
+            (["apps/memory/src/tree/config/sources.py"], "full"),
+            (["apps/memory/src/tree/memory/graph/extraction.py"], "light"),
+            (["apps/memory/src/tree/mcp/tools.py"], "light"),
+            (["apps/memory/tests/unit/data/test_file.py"], "light"),
+        ],
+    )
+    def test_only_data_pipeline_code_needs_the_full_corpus(
+        self, paths: list[str], corpus: str
+    ) -> None:
+        from memory_verify.scope import resolve_scope
+
+        assert resolve_scope(paths).corpus == corpus
+
+    def test_corpus_and_memory_mode_switch_independently(self) -> None:
+        from memory_verify.scope import resolve_scope
+
+        data = resolve_scope(["apps/memory/src/tree/data/web/web.py"])
+        graph = resolve_scope(["apps/memory/src/tree/memory/graph/extraction.py"])
+
+        assert (data.corpus, data.memory_mode) == ("full", "rag")
+        assert (graph.corpus, graph.memory_mode) == ("light", "both")
+
+    def test_every_switch_path_matches_a_file(self) -> None:
         from memory_verify.config import REPO_ROOT, verify_config
 
-        for pattern in verify_config.graphrag_paths:
+        patterns = verify_config.graphrag_paths + verify_config.full_corpus_paths
+        for pattern in patterns:
             assert list(REPO_ROOT.glob(pattern)), pattern
 
     def test_unknown_module_in_a_rule_is_rejected(self) -> None:

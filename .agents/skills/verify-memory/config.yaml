@@ -104,3 +104,7 @@ graphrag_paths:
   - apps/memory/src/tree/mcp/graph_tools.py
   - apps/memory/src/tree/mcp/deep_search.py
   - apps/memory/src/tree/models/gemini.py
+full_corpus_paths:
+  - apps/memory/src/tree/data/*
+  - apps/memory/src/tree/config/sources.py
+  - .agents/skills/verify-memory/corpus_full.yaml
