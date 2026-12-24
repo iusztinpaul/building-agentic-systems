@@ -136,8 +136,9 @@ def parse_transcript(path: Path) -> list[TranscriptTurn]:
 def build_ingest_args(turns: list[TranscriptTurn], session_id: str) -> dict[str, Any]:
     """Build the ``ingest_conversation`` arguments for a non-empty ``turns``.
 
-    Memory deduplicates on ``session_uri`` and keeps the first write. A session
-    that is resumed and ended again answers ``duplicate: true``.
+    Memory keeps one version per ``session_uri``. A session that is resumed and
+    ended again replaces its stored version, unless the text is identical, which
+    answers ``duplicate: true``.
     """
 
     first = turns[0]

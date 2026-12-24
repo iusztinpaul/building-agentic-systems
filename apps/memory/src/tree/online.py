@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from tree.config.settings import settings
 from tree.data.online_pipeline import (
+    ConversationSource,
     OnlineSource,
     UrlSource,
     online_ingest,
@@ -22,6 +23,11 @@ from tree.data.online_pipeline import (
 )
 from tree.db import init_mongodb
 from tree.entities.documents import Document, SourceType
+from tree.entities.extraction_audit import (
+    ExtractionDroppedField,
+    ExtractionRejection,
+)
+from tree.entities.memory import MemoryEntry, NodeType, build_node_id
 from tree.flow_runs import flow_run_status
 from tree.memory.pipeline import memory_extract_etl_worker, memory_indexing
 from tree.config.constants import (
@@ -87,6 +93,8 @@ async def online_pipeline(
                 if isinstance(source, dict)
                 else source
             )
+            if isinstance(typed_source, ConversationSource):
+                await delete_changed_conversation(typed_source, user_id)
             document = await online_ingest(typed_source, user_id)
             if document is None:
                 logger.info(
@@ -108,6 +116,55 @@ async def online_pipeline(
             return str(document.id)
     finally:
         flush_opik()
+
+
+def is_changed_conversation(stored: Document, source: OnlineSource) -> bool:
+    return (
+        isinstance(source, ConversationSource)
+        and stored.source_type == SourceType.CONVERSATION
+        and stored.content != source.text
+    )
+
+
+async def delete_changed_conversation(
+    source: ConversationSource, user_id: PydanticObjectId
+) -> None:
+    """Delete the stored version of ``source`` and all that only it produced.
+
+    A rerun after a crash must find what is left to delete. The edges therefore
+    go before the nodes that identify them, and the document goes last. A row
+    that other documents share only loses the document id. ``person:self`` stays,
+    because it stands for the user.
+    """
+
+    stored = await Document.find_one(
+        {"user_id": user_id, "source_uri": source_uri_for(source)}
+    )
+    if stored is None or not is_changed_conversation(stored, source):
+        return
+
+    memory = MemoryEntry.get_pymongo_collection()
+    self_id = build_node_id(user_id, NodeType.PERSON, "self")
+    orphans = {"user_id": user_id, "_id": {"$ne": self_id}, "sources": [stored.id]}
+    orphan_ids = [row["_id"] async for row in memory.find(orphans, {"_id": 1})]
+    await memory.delete_many(
+        {
+            "user_id": user_id,
+            "kind": "edge",
+            "$or": [
+                {"source_node_id": {"$in": orphan_ids}},
+                {"target_node_id": {"$in": orphan_ids}},
+            ],
+        }
+    )
+    await memory.delete_many({**orphans, "_id": {"$in": orphan_ids}})
+    await memory.update_many(
+        {"user_id": user_id, "sources": stored.id}, {"$pull": {"sources": stored.id}}
+    )
+    for audit in (ExtractionRejection, ExtractionDroppedField):
+        await audit.find({"user_id": user_id, "document_id": stored.id}).delete()
+    await Document.find({"user_id": user_id, "_id": stored.id}).delete()
+    logger.info("Deleted the old version of %s: %s", stored.source_uri, stored.id)
 
 
 async def _run_indexing(user_id: PydanticObjectId) -> None:
@@ -166,7 +223,8 @@ class IngestReceipt(BaseModel):
         description=(
             "True when a non-LATENT Document for (user_id, source_uri) already "
             "existed at submit time; nothing was dispatched. A LATENT row is "
-            "NOT a duplicate — the leaf upgrades it in place."
+            "NOT a duplicate — the leaf upgrades it in place. Nor is a "
+            "conversation whose text changed — the worker replaces it."
         )
     )
     document_id: str | None = Field(
@@ -189,16 +247,22 @@ class IngestReceipt(BaseModel):
 
 
 async def find_duplicate(
-    source_uri: str, user_id: PydanticObjectId
+    source: OnlineSource, user_id: PydanticObjectId
 ) -> IngestReceipt | None:
     """Return the receipt of an already ingested source, or ``None``.
 
     A ``LATENT`` document is a placeholder that the ingest upgrades in place, so it
-    is not a duplicate.
+    is not a duplicate. Neither is a conversation whose text changed, because the
+    worker replaces the stored version.
     """
 
+    source_uri = source_uri_for(source)
     existing = await Document.find_one({"user_id": user_id, "source_uri": source_uri})
-    if existing is None or existing.source_type == SourceType.LATENT:
+    if (
+        existing is None
+        or existing.source_type == SourceType.LATENT
+        or is_changed_conversation(existing, source)
+    ):
         return None
     logger.info("Duplicate at submit time: %s", source_uri)
     return IngestReceipt(
@@ -224,8 +288,7 @@ async def dispatch_online_pipeline(
 
     validate_online_source(source)
 
-    source_uri = source_uri_for(source)
-    if duplicate := await find_duplicate(source_uri, user_id):
+    if duplicate := await find_duplicate(source, user_id):
         return duplicate
 
     flow_run = await run_deployment(
@@ -239,7 +302,7 @@ async def dispatch_online_pipeline(
         timeout=0,
     )
     return IngestReceipt(
-        source_uri=source_uri,
+        source_uri=source_uri_for(source),
         duplicate=False,
         document_id=None,
         flow_run_id=str(flow_run.id),

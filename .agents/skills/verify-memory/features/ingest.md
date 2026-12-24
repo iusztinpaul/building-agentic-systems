@@ -7,7 +7,7 @@ Ingest turns a source (a Substack article or feed, a YouTube video or channel fe
 - `ingest-offline` ingests a whole source file in one offline run: data, extraction, indexing.
 - `ingest-online` ingests one source and makes it searchable in the same run.
 - `ingest-mcp` ingests through the MCP tools and answers with a receipt.
-- `ingest-duplicate` answers `duplicate: true` for a source the memory already holds and starts no run.
+- `ingest-duplicate` answers `duplicate: true` for a source the memory already holds and starts no run. A conversation with a known `session_uri` and a changed text replaces the stored version instead.
 - `ingest-idempotent` leaves the row counts unchanged when a phase runs twice.
 
 ## How to get to it (user POV)

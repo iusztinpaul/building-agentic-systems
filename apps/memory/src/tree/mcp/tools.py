@@ -931,8 +931,8 @@ async def ingest_conversation(
 
     Answers an **Ingest receipt** — ``{"source_uri", "duplicate",
     "document_id", "flow_run_id", "status"}``. ``source_uri`` is the memory's
-    natural key for the source. ``duplicate: true`` means it was already in
-    memory at submit time: ``document_id`` names the existing Document,
+    natural key for the source. ``duplicate: true`` means this exact text was
+    already in memory at submit time: ``document_id`` names the existing Document,
     ``flow_run_id`` is null, ``status`` is ``"duplicate"`` and nothing was
     re-ingested — tell the user it is already known. ``duplicate: false`` means
     one ``online-pipeline`` flow run was submitted (``flow_run_id`` set,
@@ -951,9 +951,9 @@ async def ingest_conversation(
         session_uri: Optional caller-supplied stable session identifier
             (e.g. ``"claude-session://abc"``, ``"openai-thread://..."``).
             When provided, becomes the Document's ``source_uri``
-            verbatim — so two callers passing the same ``session_uri``
-            dedupe to a single Document even if the text changes between
-            calls. When omitted, falls back to a content-hash
+            verbatim, and a changed text replaces the version stored under
+            it — so always pass the full conversation, not only the new
+            turns. When omitted, falls back to a content-hash
             ``conversation://`` URI.
         session_started_at: Optional ISO-8601 UTC timestamp marking when
             the session began (e.g. ``"2026-05-17T14:30:00Z"``). Stored
