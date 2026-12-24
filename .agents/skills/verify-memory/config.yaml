@@ -1,8 +1,13 @@
-corpus: .agents/skills/verify-memory/corpus.yaml
+corpora:
+  light:
+    path: .agents/skills/verify-memory/corpus_light.yaml
+    cost_ceiling_usd: 0.1
+  full:
+    path: .agents/skills/verify-memory/corpus_full.yaml
+    cost_ceiling_usd: 1
 database: tree_verify
 user_identifier: verify@tree.local
 opik_project: tree-memory-verify
-cost_ceiling_usd: 1.5
 # Fallback, in USD per 1,000,000 tokens, for an LLM that Opik has no price for yet (https://openrouter.ai/google/gemini-helium). Remove a model once Opik prices it.
 llm_price_per_1m_tokens:
   gemini-helium: { input: 1.5, output: 7.5 }
@@ -56,7 +61,7 @@ scope:
   - paths:
       - .agents/skills/verify-memory/scripts/*.py
       - .agents/skills/verify-memory/config.yaml
-      - .agents/skills/verify-memory/corpus.yaml
+      - .agents/skills/verify-memory/corpus_*.yaml
       - .github/workflows/e2e.yml
     modules: ["*"]
   - paths:

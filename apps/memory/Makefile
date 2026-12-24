@@ -175,18 +175,18 @@ scrape-web: # On-demand scrape of one or more URLs via Bright Data Web Unlocker 
 VERIFY_SKILL := ../../.agents/skills/verify-memory
 VERIFY_ENV_TARGET = --env-target "$(if $(filter prod,$(ENV_TARGET)),prod,local)"
 
-verify: # END-TO-END VERIFIER over the verify-memory skill's pinned corpus in an isolated stack: its own Prefect server, the tree_verify DB, the verify@tree.local user, the tree-memory-verify Opik project. Logs a pass/warn/fail table per module + cost + latency; exit 1 on any fail. MODULES=data,memory,storage,retrieval,mcp,orchestration[,clustering] (default: all but clustering). MEMORY_MODE=rag|graphrag|both (default: memory.mode in YAML). REUSE=yes re-checks tree_verify without dispatching. FROM_DOCUMENTS=yes keeps the stored documents and skips the data phase. HOLD=yes keeps the stack up after the checks, for manual `make memory-<target> VERIFY=yes` checks, until its process is killed (one mode only).
+verify: # END-TO-END VERIFIER over a pinned corpus of the verify-memory skill in an isolated stack: its own Prefect server, the tree_verify DB, the verify@tree.local user, the tree-memory-verify Opik project. Logs a pass/warn/fail table per module + cost + latency; exit 1 on any fail. CORPUS=light|full (default: light, one Substack article; full has every source type and costs more). MODULES=data,memory,storage,retrieval,mcp,orchestration[,clustering] (default: all but clustering). MEMORY_MODE=rag|graphrag|both (default: memory.mode in YAML). REUSE=yes re-checks tree_verify without dispatching. FROM_DOCUMENTS=yes keeps the stored documents and skips the data phase. HOLD=yes keeps the stack up after the checks, for manual `make memory-<target> VERIFY=yes` checks, until its process is killed (one mode only).
 	@modes="$(if $(filter both,$(MEMORY_MODE)),rag graphrag,$(MEMORY_MODE))"; \
 	from_docs="$(if $(filter yes,$(FROM_DOCUMENTS)),--from-documents,)"; status=0; \
 	for m in $${modes:-default}; do \
 		if [ "$$m" = default ]; then mode_env=""; else mode_env="TREE_MEMORY__MODE=$$m"; fi; \
-		env $$mode_env uv run python $(VERIFY_SKILL)/scripts/verify.py $(VERIFY_ENV_TARGET) $(if $(MODULES),--modules "$(MODULES)",) $(if $(filter yes,$(REUSE)),--reuse,) $(if $(filter yes,$(HOLD)),--hold,) $$from_docs || status=1; \
+		env $$mode_env uv run python $(VERIFY_SKILL)/scripts/verify.py $(VERIFY_ENV_TARGET) $(if $(CORPUS),--corpus "$(CORPUS)",) $(if $(MODULES),--modules "$(MODULES)",) $(if $(filter yes,$(REUSE)),--reuse,) $(if $(filter yes,$(HOLD)),--hold,) $$from_docs || status=1; \
 		from_docs="--from-documents"; \
 	done; \
 	exit $$status
 
 verify-doctor: # Can a verify run start here? Runs the verifier's preflight alone (local target, MongoDB, replica set, mongot, no other run, no leftover processes, API keys) and reports what tree_verify holds. Starts nothing, resets nothing; exit 1 on any fail.
-	uv run python $(VERIFY_SKILL)/scripts/verify.py --doctor $(VERIFY_ENV_TARGET)
+	uv run python $(VERIFY_SKILL)/scripts/verify.py --doctor $(VERIFY_ENV_TARGET) $(if $(CORPUS),--corpus "$(CORPUS)",)
 
 verify-cleanup: # Remove what a KILLED verify run left behind: its recorded processes (matched by pid + start time, never by name), its lock and its private PREFECT_HOME. Leaves a live run alone and keeps every report and log under .tree/verify/.
 	uv run python $(VERIFY_SKILL)/scripts/verify.py --cleanup $(VERIFY_ENV_TARGET)

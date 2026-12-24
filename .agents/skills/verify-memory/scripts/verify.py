@@ -8,6 +8,7 @@ before ``tree.config.settings`` loads), then hands off to
 
 Usage:
     make memory-verify
+    make memory-verify CORPUS=full
     make memory-verify MODULES=data,storage
     make memory-verify MEMORY_MODE=both
     make memory-verify REUSE=yes MODULES=retrieval
@@ -31,11 +32,18 @@ from tree.logging import init_logger  # noqa: E402
 
 init_logger()
 
+from memory_verify.config import verify_config  # noqa: E402
 from memory_verify.registry import MODULE_NAMES  # noqa: E402
 from memory_verify.runner import cleanup, doctor, verify  # noqa: E402
 
 
 @click.command()
+@click.option(
+    "--corpus",
+    type=click.Choice(list(verify_config.corpora)),
+    default="light",
+    help="The pinned sources to ingest. `full` covers every source type and costs more.",
+)
 @click.option(
     "--modules",
     default=None,
@@ -70,6 +78,7 @@ from memory_verify.runner import cleanup, doctor, verify  # noqa: E402
 )
 @click.option("--env-target", type=click.Choice(["local", "prod"]), default="local")
 def main(
+    corpus: str,
     modules: str | None,
     reuse: bool,
     from_documents: bool,
@@ -82,10 +91,15 @@ def main(
         asyncio.run(cleanup(env_target=env_target))
         return
     if run_doctor:
-        sys.exit(0 if asyncio.run(doctor(env_target=env_target)).ok else 1)
+        sys.exit(
+            0
+            if asyncio.run(doctor(env_target=env_target, corpus_name=corpus)).ok
+            else 1
+        )
     names = [m.strip() for m in modules.split(",") if m.strip()] if modules else None
     report = asyncio.run(
         verify(
+            corpus_name=corpus,
             module_names=names,
             reuse=reuse,
             from_documents=from_documents,

@@ -13,6 +13,11 @@ on:
         description: "rag, graphrag or both"
         required: false
         default: both
+      corpus:
+        description: "light (one Substack article) or full (every source type, for big changes)"
+        type: choice
+        options: [light, full]
+        default: light
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -111,7 +116,7 @@ jobs:
         if: steps.run.outputs.go == 'true'
         run: |
           set -o pipefail
-          make memory-verify MODULES="${{ steps.run.outputs.modules }}" MEMORY_MODE="${{ steps.run.outputs.mode }}" 2>&1 | tee verify.log
+          make memory-verify CORPUS="${{ inputs.corpus || 'light' }}" MODULES="${{ steps.run.outputs.modules }}" MEMORY_MODE="${{ steps.run.outputs.mode }}" 2>&1 | tee verify.log
 
       - name: Summary
         if: always() && steps.run.outputs.go == 'true'
