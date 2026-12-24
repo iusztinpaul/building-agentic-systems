@@ -2,10 +2,12 @@
 
 Read-only: the tool NAMES per mode, the identity header (ADR-014), a golden
 search, the error envelope (ADR-008) and a graph download link. Mutating: the
-duplicate receipt for an already-ingested corpus file, and a conversation ingest
-that runs the whole online pipeline to COMPLETED.
+duplicate receipt for an already-ingested corpus file, a conversation ingest
+that runs the whole online pipeline to COMPLETED, and a changed text for the same
+session that replaces the stored version.
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -20,12 +22,17 @@ from memory_verify.types import Checks, ModuleSpec, Phase
 from tree.config.sources import LocalFileSource, resolve_local_file
 from tree.mcp.request_user import ACTOR_EMAIL_HEADER
 
-_CONVERSATION = (
-    "User: Let's call the new retry scheme the teal heron protocol.\n\n"
-    "Assistant: Noted — the teal heron protocol retries each shard three times "
-    "with exponential backoff before marking it failed."
-)
-"""A short synthetic session; the phrase "teal heron protocol" makes it findable."""
+_SEARCHABLE_TIMEOUT_S = 60
+
+
+def _conversation(protocol: str) -> str:
+    """Return a short synthetic session about ``protocol``, which makes it findable."""
+
+    return (
+        f"User: Let's call the new retry scheme the {protocol} protocol.\n\n"
+        f"Assistant: Noted — the {protocol} protocol retries each shard three times "
+        "with exponential backoff before marking it failed."
+    )
 
 
 def _client(ctx: VerifyContext, *, with_header: bool = True) -> Client:
@@ -46,6 +53,23 @@ def _json(result: Any) -> Any:
         return json.loads(_text(result))
     except json.JSONDecodeError:
         return None
+
+
+async def _search_finds(client: Client, phrase: str) -> bool:
+    answer = _text(await client.call_tool("search_memory", {"query": phrase}))
+    return phrase.lower() in answer.lower()
+
+
+async def _becomes_searchable(client: Client, phrase: str) -> bool:
+    """Poll the search, because mongot indexes a new row after the run completes."""
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _SEARCHABLE_TIMEOUT_S
+    while not (found := await _search_finds(client, phrase)):
+        if loop.time() > deadline:
+            break
+        await asyncio.sleep(2)
+    return found
 
 
 async def check(ctx: VerifyContext, checks: Checks) -> None:
@@ -131,9 +155,11 @@ async def mutate(ctx: VerifyContext, checks: Checks) -> None:
                 str(receipt)[:160],
             )
 
-        session_uri = f"verify-session://{ctx.started_at:%Y%m%dT%H%M%SZ}-{ctx.mode}"
+        stamp = f"{ctx.started_at:%Y%m%dT%H%M%SZ}"
+        session_uri = f"verify-session://{stamp}-{ctx.mode}"
+        old_phrase, new_phrase = f"teal heron {stamp}", f"amber otter {stamp}"
         args = {
-            "conversation_text": _CONVERSATION,
+            "conversation_text": _conversation(old_phrase),
             "title": "Verify session",
             "session_uri": session_uri,
             "session_started_at": datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -152,6 +178,31 @@ async def mutate(ctx: VerifyContext, checks: Checks) -> None:
             "duplicate receipt (ingest_conversation)",
             second.get("duplicate") is True and second.get("flow_run_id") is None,
             str(second)[:160],
+        )
+        checks.expect(
+            "stored conversation is searchable",
+            await _becomes_searchable(client, old_phrase),
+            old_phrase,
+        )
+
+        changed = {**args, "conversation_text": _conversation(new_phrase)}
+        third = _json(await client.call_tool("ingest_conversation", changed)) or {}
+        if checks.expect(
+            "changed conversation dispatches",
+            third.get("duplicate") is False and bool(third.get("flow_run_id")),
+            str(third)[:160],
+        ):
+            state = await wait_for_final(str(third["flow_run_id"]), timeout_s=1800)
+            checks.expect("replacement run completed", state == "Completed", state)
+        checks.expect(
+            "changed conversation is searchable",
+            await _becomes_searchable(client, new_phrase),
+            new_phrase,
+        )
+        checks.expect(
+            "replaced conversation is gone",
+            not await _search_finds(client, old_phrase),
+            old_phrase,
         )
 
 
