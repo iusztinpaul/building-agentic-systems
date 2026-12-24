@@ -120,8 +120,8 @@ def _short_error(exc: Exception) -> str:
     return f"HTTP {status} {str(message)[:200]}"
 
 
-def gate_metrics(metrics: Metrics, checks: Checks) -> None:
-    """Cost ceiling (fail) and soft latency budgets (warn) from ``verify:``."""
+def gate_metrics(metrics: Metrics, checks: Checks, cost_ceiling_usd: float) -> None:
+    """Cost ceiling (fail) and soft latency budgets (warn)."""
 
     cfg = verify_config
     if metrics.cost_usd is None:
@@ -133,12 +133,11 @@ def gate_metrics(metrics: Metrics, checks: Checks) -> None:
             metrics.cost_note or f"${metrics.cost_usd:.4f}",
             warn=True,
         )
-        if cfg.cost_ceiling_usd is not None:
-            checks.expect(
-                "cost under ceiling",
-                metrics.cost_usd <= cfg.cost_ceiling_usd,
-                f"${metrics.cost_usd:.4f} vs ceiling ${cfg.cost_ceiling_usd:.4f}",
-            )
+        checks.expect(
+            "cost under ceiling",
+            metrics.cost_usd <= cost_ceiling_usd,
+            f"${metrics.cost_usd:.4f} vs ceiling ${cost_ceiling_usd:.4f}",
+        )
         unpriced = sorted(line.model for line in metrics.cost_lines if line.unpriced)
         from_yaml = sorted(
             line.model for line in metrics.cost_lines if line.yaml_priced

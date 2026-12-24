@@ -5,7 +5,7 @@ description: "Drive the real memory app (`apps/memory`: the Prefect pipelines, t
 
 # Verify the memory app
 
-`make memory-verify` ingests the pinned corpus [`corpus.yaml`](corpus.yaml) into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
+`make memory-verify` ingests a pinned [corpus](#pick-the-corpus) into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
 
 Local only: preflight fails on the `prod` env target. One run at a time: a second run is refused while the first holds `tree_verify`. The harness app (`apps/harness`) is not covered.
 
@@ -20,12 +20,13 @@ make memory-verify MODULES=<modules>    # no MODULES = every default module
 | Flag | Use it to |
 | --- | --- |
 | `MEMORY_MODE=rag\|graphrag\|both` | Pick the Memory mode. Default: `memory.mode` in `default.yaml`. Run `both` before a PR that touches extraction, indexing or retrieval. |
+| `CORPUS=light\|full` | Pick the [corpus](#pick-the-corpus). Default: `light`. |
 | `MODULES=data,storage` | Check only those modules. The pipeline runs only the phases they need. `clustering` is opt-in. |
 | `FROM_DOCUMENTS=yes` | Skip the data phase and start from the documents `tree_verify` holds. |
 | `REUSE=yes` | Dispatch nothing and re-check what `tree_verify` holds. Refused when it holds another mode. |
 | `HOLD=yes` | Keep the stack up after the checks, to drive features by hand. |
 
-The run needs no readiness wait: it ends with `RESULT: PASS` (exit 0) or `RESULT: FAIL` (non-zero exit) and tears its stack down. It took 135 s in `rag` and 210 s in `graphrag` on 2026-12-23.
+The run needs no readiness wait: it ends with `RESULT: PASS` (exit 0) or `RESULT: FAIL` (non-zero exit) and tears its stack down. On 2026-12-24 the `light` corpus took 87 s in `rag`. On 2026-12-23 the `full` corpus took 135 s in `rag` and 210 s in `graphrag`.
 
 With `HOLD=yes`, start it in the background and wait for its last line, which is the readiness signal:
 
@@ -34,6 +35,20 @@ HOLD: checks passed; the stack is up for `make memory-<target> VERIFY=yes` (Pref
 ```
 
 `HOLD: checks FAILED` holds the stack too, so you can inspect it.
+
+## Pick the corpus
+
+| Corpus | Holds | Cost ceiling per run |
+| --- | --- | --- |
+| [`light`](corpus_light.yaml), the default | One Substack article | 0.1 USD |
+| [`full`](corpus_full.yaml) | Every source type | 1 USD |
+
+Run `full` only for a big change, as it costs too much to run on every PR. A big change touches how a source other than Substack is ingested, or reworks extraction, indexing or retrieval across documents. The verifier reads the cost after the run, so the ceiling fails an expensive run but does not stop it.
+
+- Good: `make memory-verify CORPUS=full` after a rewrite of the YouTube pipeline, which `light` never runs.
+- Bad: `make memory-verify CORPUS=full` after a fix to one MCP tool.
+
+`REUSE=yes` and `FROM_DOCUMENTS=yes` need the corpus that `tree_verify` holds, so pass the same `CORPUS` again.
 
 ## Doctor
 
@@ -54,7 +69,7 @@ For what it does not check, hold the stack and drive the same commands a user ru
 
 ```bash
 make memory-verify HOLD=yes REUSE=yes    # REUSE=yes when tree_verify already holds this mode
-make memory-search QUERY="RDF triples versus labeled property graphs" VERIFY=yes
+make memory-search QUERY="semantic, episodic and procedural memory for AI agents" VERIFY=yes
 ```
 
 `VERIFY=yes` works on every `make memory-*` target. It points the command at `tree_verify`, the verify user and the held Prefect server. Without a held stack, targets that only read or write MongoDB still work, and targets that dispatch a flow fail at `http://verify-stack-not-held.invalid/api`.
@@ -86,7 +101,7 @@ Rules for a proof:
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 
-Add the `e2e` label to the PR. It runs the same scope in both modes on GitHub (`.github/workflows/e2e.yml`), uploads the run directory as an artifact, and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
+Add the `e2e` label to the PR. It runs the same scope on the `light` corpus in both modes on GitHub (`.github/workflows/e2e.yml`). For `full`, start that workflow by hand with `corpus: full`. The run uploads its run directory as an artifact and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
 
 ## Cleanup
 

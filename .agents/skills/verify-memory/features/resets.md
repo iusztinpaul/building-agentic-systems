@@ -18,7 +18,7 @@ Two destructive commands prepare a database for a change that has no migration. 
 
 Preconditions:
 
-- The [baseline](./README.md#baseline-preconditions), with the stack held: the rebuild steps dispatch flows.
+- The [baseline](./README.md#baseline-preconditions), with the stack held: the rebuild steps dispatch flows. The counts below are from the `full` corpus.
 
 - **Embedding dry run.** Run `make memory-reset-embeddings VERIFY=yes`. It prints `Embedding reset: user=<id> database=tree_verify rows=97 (children=97) dry_run=True` and `Nothing written.`, and exits non-zero.
 - **Embedding reset.** Run `make memory-reset-embeddings CONFIRM=yes VERIFY=yes`. It prints the same row count with `dry_run=False` and exits 0. A search now logs a `text search:` line and no `vector search:` line.

@@ -110,6 +110,8 @@ async def check(ctx: VerifyContext, checks: Checks) -> None:
 
 async def mutate(ctx: VerifyContext, checks: Checks) -> None:
     files = [e for e in ctx.corpus if isinstance(e, LocalFileSource)]
+    if not files:
+        checks.skip("duplicate receipt (ingest_file)", "no local file in the corpus")
     async with _client(ctx) as client:
         if files:
             path = resolve_local_file(files[0].uri)

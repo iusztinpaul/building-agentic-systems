@@ -46,15 +46,20 @@ class VerifyScopeRule(BaseModel):
     modules: list[str]
 
 
+class VerifyCorpus(BaseModel):
+    path: str
+    cost_ceiling_usd: float = Field(gt=0)
+
+
 class VerifyConfig(BaseModel):
     """``make memory-verify`` — the end-to-end property verifier.
 
-    * ``corpus`` — the pinned source file it ingests.
+    * ``corpora`` — the pinned source files it can ingest, by name. The
+      ``cost_ceiling_usd`` of each is the ONE metric that fails a run (a runaway
+      loop or a wrong model is a bug).
     * ``database`` / ``user_identifier`` / ``opik_project`` — its isolation:
       its own MongoDB database, tenant and Opik project, so a run never reads
       or writes the operator's memory or mixes into real cost dashboards.
-    * ``cost_ceiling_usd`` — the ONE metric that fails a run (a runaway loop or
-      a wrong model is a bug). ``None`` reports cost without gating it.
     * ``latency_budgets_s`` / ``query_p50_budget_ms`` — soft budgets: over
       budget is a ``warn``, never a ``fail``. ``None`` = report only.
     * ``query_repeats`` — runs per golden query; the median is reported.
@@ -70,11 +75,10 @@ class VerifyConfig(BaseModel):
       labeled-PR E2E workflow use to pick ``MODULES`` from a diff.
     """
 
-    corpus: str = ".agents/skills/verify-memory/corpus.yaml"
+    corpora: dict[str, VerifyCorpus] = Field(default_factory=dict)
     database: str = "tree_verify"
     user_identifier: str = "verify@tree.local"
     opik_project: str = "tree-memory-verify"
-    cost_ceiling_usd: float | None = Field(default=None, gt=0)
     latency_budgets_s: dict[str, float] = Field(default_factory=dict)
     query_p50_budget_ms: float | None = Field(default=None, gt=0)
     query_repeats: int = Field(default=3, ge=1)

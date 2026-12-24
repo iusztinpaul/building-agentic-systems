@@ -11,9 +11,9 @@ A lock whose process is gone is stale and never blocks: the next run takes it
 over. Liveness is only checkable on the same host, so a lock from another host
 counts as held.
 
-The same collection records which memory mode the stored rows were built in, so
-``REUSE=yes`` in the other mode is refused instead of checking ``graphrag`` rows
-against ``rag`` expectations.
+The same collection records the memory mode and the corpus that the stored rows
+were built from, so ``REUSE=yes`` with another one is refused instead of checking
+``graphrag`` rows against ``rag`` expectations.
 """
 
 import os
@@ -127,11 +127,13 @@ async def release_stale(db: Any) -> RunLock | None:
     return lock
 
 
-async def record_stored_mode(db: Any, mode: str) -> None:
-    """Note the memory mode of the rows the run is about to build."""
+async def record_stored(db: Any, *, mode: str, corpus: str) -> None:
+    """Note the memory mode and the corpus of the rows the run is about to build."""
 
     await db[LOCK_COLLECTION].replace_one(
-        {"_id": _STORED_ID}, {"_id": _STORED_ID, "mode": mode}, upsert=True
+        {"_id": _STORED_ID},
+        {"_id": _STORED_ID, "mode": mode, "corpus": corpus},
+        upsert=True,
     )
 
 
@@ -140,3 +142,10 @@ async def stored_mode(db: Any) -> str | None:
 
     row = await db[LOCK_COLLECTION].find_one({"_id": _STORED_ID})
     return row["mode"] if row else None
+
+
+async def stored_corpus(db: Any) -> str | None:
+    """The corpus of the stored documents; ``None`` before any run that notes it."""
+
+    row = await db[LOCK_COLLECTION].find_one({"_id": _STORED_ID})
+    return row.get("corpus") if row else None

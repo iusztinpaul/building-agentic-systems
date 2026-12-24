@@ -63,6 +63,18 @@ def _record(flow: str, state: str, seconds: int = 10) -> FlowRunRecord:
     )
 
 
+class TestCorpora:
+    def test_the_first_golden_query_is_answered_by_every_corpus(self) -> None:
+        """The ``mcp`` module and the graph query search it whatever the corpus."""
+
+        from memory_verify.config import verify_config
+        from tree.config.sources import load_sources
+
+        first = verify_config.golden_queries[0].expect_uri
+        for corpus in verify_config.corpora.values():
+            assert first in {entry.uri for entry in load_sources([corpus.path])}
+
+
 class TestModuleSelection:
     def test_default_set_excludes_opt_in_clustering(self) -> None:
         names = [spec.name for spec in select_modules(None)]
@@ -237,7 +249,6 @@ class TestCost:
     ) -> None:
         from memory_verify.config import verify_config
 
-        monkeypatch.setattr(verify_config, "cost_ceiling_usd", 0.01)
         monkeypatch.setattr(verify_config, "latency_budgets_s", {"data": 10.0})
         metrics = Metrics(
             cost_usd=0.5,
@@ -246,7 +257,7 @@ class TestCost:
         )
         checks = Checks()
 
-        gate_metrics(metrics, checks)
+        gate_metrics(metrics, checks, cost_ceiling_usd=0.01)
 
         status = {r.name: r.status for r in checks.results}
         assert status["cost under ceiling"] == Status.FAIL
@@ -263,7 +274,7 @@ class TestCost:
         )
         checks = Checks()
 
-        gate_metrics(metrics, checks)
+        gate_metrics(metrics, checks, cost_ceiling_usd=1.0)
 
         priced = next(r for r in checks.results if r.name == "every model priced")
         assert priced.status == Status.WARN
@@ -279,7 +290,7 @@ class TestCost:
         )
         checks = Checks()
 
-        gate_metrics(metrics, checks)
+        gate_metrics(metrics, checks, cost_ceiling_usd=1.0)
 
         assert {r.name: r.status for r in checks.results}[
             "every model priced"
@@ -288,7 +299,7 @@ class TestCost:
     def test_report_names_an_unpriced_model_instead_of_zero_dollars(self) -> None:
         report = RunReport(
             mode="graphrag",
-            corpus=".agents/skills/verify-memory/corpus.yaml",
+            corpus="light",
             database="tree_verify",
             started_at=datetime(2026, 12, 23, tzinfo=UTC),
             metrics=Metrics(
@@ -310,7 +321,7 @@ class TestCost:
     def test_report_marks_a_cost_that_came_from_the_yaml_price(self) -> None:
         report = RunReport(
             mode="graphrag",
-            corpus=".agents/skills/verify-memory/corpus.yaml",
+            corpus="light",
             database="tree_verify",
             started_at=datetime(2026, 12, 23, tzinfo=UTC),
             metrics=Metrics(
@@ -335,7 +346,9 @@ class TestCost:
     def test_no_cost_data_is_a_warning_not_a_failure(self) -> None:
         checks = Checks()
 
-        gate_metrics(Metrics(cost_note="OPIK_API_KEY not set"), checks)
+        gate_metrics(
+            Metrics(cost_note="OPIK_API_KEY not set"), checks, cost_ceiling_usd=1.0
+        )
 
         assert [r.status for r in checks.results] == [Status.WARN]
 
@@ -360,7 +373,7 @@ class TestReport:
     def test_ok_only_without_failures_and_problems_are_listed(self) -> None:
         report = RunReport(
             mode="rag",
-            corpus=".agents/skills/verify-memory/corpus.yaml",
+            corpus="light",
             database="tree_verify",
             started_at=_T0,
             finished_at=_T0 + timedelta(seconds=61),
@@ -401,11 +414,11 @@ class TestBootstrap:
 class TestStoredSourceUri:
     def test_local_file_keys_on_the_resolved_absolute_path(self) -> None:
         uri = stored_source_uri(
-            LocalFileSource(uri=".agents/skills/verify-memory/corpus.yaml")
+            LocalFileSource(uri=".agents/skills/verify-memory/corpus_light.yaml")
         )
 
         assert uri.startswith("file:///")
-        assert uri.endswith("/.agents/skills/verify-memory/corpus.yaml")
+        assert uri.endswith("/.agents/skills/verify-memory/corpus_light.yaml")
 
     def test_urls_use_the_pipelines_own_derivation(self) -> None:
         entry = WebSource(uri="https://www.anthropic.com/engineering/x")
@@ -841,16 +854,18 @@ class TestRunLock:
         assert holder.host == "elsewhere"
 
 
-class TestStoredMode:
-    async def test_the_mode_of_the_stored_rows_is_remembered(
+class TestStoredRows:
+    async def test_the_mode_and_the_corpus_of_the_stored_rows_are_remembered(
         self, lock_db: dict[str, _LockCollection]
     ) -> None:
         assert await runlock.stored_mode(lock_db) is None
+        assert await runlock.stored_corpus(lock_db) is None
 
-        await runlock.record_stored_mode(lock_db, "rag")
-        await runlock.record_stored_mode(lock_db, "graphrag")
+        await runlock.record_stored(lock_db, mode="rag", corpus="full")
+        await runlock.record_stored(lock_db, mode="graphrag", corpus="light")
 
         assert await runlock.stored_mode(lock_db) == "graphrag"
+        assert await runlock.stored_corpus(lock_db) == "light"
 
 
 def _run_dir(root: Path, name: str) -> Path:
@@ -963,7 +978,7 @@ class TestDoctorOutput:
         checks.expect("no other verify run", False, "pid 7 holds tree_verify")
         report = RunReport(
             mode="rag",
-            corpus=".agents/skills/verify-memory/corpus.yaml",
+            corpus="light",
             database="tree_verify",
             started_at=_T0,
             modules=[ModuleReport(module="preflight", results=checks.results)],

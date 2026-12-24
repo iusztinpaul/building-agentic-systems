@@ -1,6 +1,6 @@
 """One verify run: preflight → lock → reset → stack → ONE offline run → checks → report.
 
-The verifier tests the code in the working tree against the pinned corpus, in
+The verifier tests the code in the working tree against a pinned corpus, in
 isolation (``memory_verify.bootstrap`` + ``memory_verify.stack``), and always tears
 its processes down, whatever fails — ``SIGTERM`` included.
 
@@ -105,9 +105,11 @@ async def _run_step(
     report.results.extend(checks.results)
 
 
-async def _preflight(env_target: str) -> tuple[Checks, object, list[SourceEntry]]:
+async def _preflight(
+    env_target: str, corpus_name: str
+) -> tuple[Checks, object, list[SourceEntry]]:
     cfg = verify_config
-    corpus = load_sources([cfg.corpus])
+    corpus = load_sources([cfg.corpora[corpus_name].path])
     client = await init_mongodb(
         settings.mongo.mongo_uri.get_secret_value(), cfg.database
     )
@@ -116,37 +118,38 @@ async def _preflight(env_target: str) -> tuple[Checks, object, list[SourceEntry]
     return checks, client, corpus
 
 
-def _new_report() -> RunReport:
+def _new_report(corpus_name: str) -> RunReport:
     cfg = verify_config
     return RunReport(
         mode=app_config.memory.mode,
-        corpus=cfg.corpus,
+        corpus=corpus_name,
         database=cfg.database,
         commit=working_tree_id(),
         started_at=datetime.now(tz=UTC),
     )
 
 
-async def doctor(*, env_target: str) -> RunReport:
+async def doctor(*, env_target: str, corpus_name: str) -> RunReport:
     """Run the preflight alone and log every check: starts nothing, resets nothing.
 
     Adds what the verifier's database holds, so a ``REUSE=yes`` or ``VERIFY=yes``
     check knows whether there is anything to read.
     """
 
-    report = _new_report()
-    checks, client, _corpus = await _preflight(env_target)
+    report = _new_report(corpus_name)
+    checks, client, _corpus = await _preflight(env_target, corpus_name)
     if not checks.failed:
         db = client[report.database]  # type: ignore[index]
         documents = await db["documents"].count_documents({})
         rows = await db["memory"].count_documents({})
         stored = await runlock.stored_mode(db)
+        stored_corpus = await runlock.stored_corpus(db)
         usable = bool(documents and rows and stored)
         checks.add(
             "stored data",
             Status.PASS if usable else Status.SKIP,
             f"{documents} documents, {rows} memory rows in {report.database}, "
-            f"built in {stored or 'no'} mode"
+            f"built in {stored or 'no'} mode from the {stored_corpus or 'unknown'} corpus"
             + ("" if usable else " — run make memory-verify first"),
         )
     report.modules.append(ModuleReport(module="preflight", results=checks.results))
@@ -218,6 +221,7 @@ async def _hold(ctx: VerifyContext, api_url: str, *, checks_ok: bool) -> None:
 
 async def verify(
     *,
+    corpus_name: str,
     module_names: list[str] | None,
     reuse: bool,
     from_documents: bool,
@@ -226,13 +230,13 @@ async def verify(
 ) -> RunReport:
     cfg = verify_config
     mode = app_config.memory.mode
-    report = _new_report()
+    report = _new_report(corpus_name)
     started = report.started_at
     run_dir: Path = VERIFY_ROOT / f"{started:%Y%m%dT%H%M%SZ}-{mode}"
     run_dir.mkdir(parents=True, exist_ok=True)
 
     modules = select_modules(module_names)
-    pre, client, corpus = await _preflight(env_target)
+    pre, client, corpus = await _preflight(env_target, corpus_name)
     db = client[cfg.database]  # type: ignore[index]
     if reuse and not pre.failed:
         stored = await runlock.stored_mode(db)
@@ -242,6 +246,15 @@ async def verify(
             f"{cfg.database} holds {stored} rows: REUSE=yes needs MEMORY_MODE={stored}"
             if stored
             else f"{cfg.database} holds no run: run make memory-verify without REUSE",
+        )
+    if (reuse or from_documents) and not pre.failed:
+        stored_corpus = await runlock.stored_corpus(db)
+        pre.expect(
+            "stored corpus",
+            stored_corpus in (None, corpus_name),
+            f"{cfg.database} holds the {stored_corpus or 'unknown'} corpus, "
+            f"asked for {corpus_name}: pass CORPUS={stored_corpus}, or drop REUSE "
+            "and FROM_DOCUMENTS to ingest again",
         )
     if not pre.failed:
         holder = await runlock.acquire(db, run_dir)
@@ -266,7 +279,7 @@ async def verify(
 
     await read_cost(ctx.metrics, started)
     gates = Checks()
-    gate_metrics(ctx.metrics, gates)
+    gate_metrics(ctx.metrics, gates, cfg.corpora[corpus_name].cost_ceiling_usd)
     report.modules.append(ModuleReport(module="metrics", results=gates.results))
     report.metrics = ctx.metrics
     report.finished_at = report.finished_at or datetime.now(tz=UTC)
@@ -290,7 +303,11 @@ async def _run(
     mode = report.mode
     if not reuse:
         await _reset(client, keep_documents=from_documents)
-        await runlock.record_stored_mode(client[cfg.database], mode)  # type: ignore[index]
+        await runlock.record_stored(
+            client[cfg.database],  # type: ignore[index]
+            mode=mode,
+            corpus=report.corpus,
+        )
     user = await _ensure_user()
     assert user.id is not None
     ctx = VerifyContext(
@@ -331,7 +348,7 @@ async def _run(
             to_run = phases - reused
             if to_run:
                 _state, _since, records = await run_offline(
-                    ctx.user_id, cfg.corpus, to_run
+                    ctx.user_id, cfg.corpora[report.corpus].path, to_run
                 )
                 ctx.phases |= phase_runs(records, to_run)
             ctx.metrics.phase_latency_s = {

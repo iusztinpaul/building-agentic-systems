@@ -21,9 +21,9 @@ Preconditions:
 - The [baseline](./README.md#baseline-preconditions). The embedding map also needs a clustering run: start the stack with `MODULES=…,clustering`, or run `make memory-run-clustering-pipeline VERIFY=yes` while it is held.
 - Node with Playwright and its Chromium, for the render check. Claude Code cloud sessions have both.
 
-- **Structure graph.** Write the graph for one query. Run `make memory-visualize-structure QUERY="RDF triples versus labeled property graphs" OUTPUT=<run>/manual/structure.html VERIFY=yes`. It logs `Wrote self-contained graph HTML (2 of 2 documents shown by default, 7 nodes, 5 edges)`.
-- **Embedding map.** Write the map with cluster hulls. Run `make memory-visualize-embeddings HULLS=true OUTPUT=<run>/manual/embeddings.html VERIFY=yes`. It logs `Embedding map: 96 of 96 chunks (all 7 documents) in 3 clusters (+0 noise)`.
-- **Render.** Open each page in headless Chromium. Run `node .agents/skills/verify-memory/scripts/render.js <run>/manual/structure.html <run>/manual/structure.png`, then the same for `embeddings`. Each prints one JSON line with `"ok":true` and the header text in `counts`, such as `2 of 2 documents · 7 nodes · 5 edges`, and exits 0.
+- **Structure graph.** Write the graph for one query. Run `make memory-visualize-structure QUERY="semantic, episodic and procedural memory for AI agents" OUTPUT=<run>/manual/structure.html VERIFY=yes`. It logs `Wrote self-contained graph HTML (1 of 1 documents shown by default, 27 nodes, 26 edges)`.
+- **Embedding map.** Write the map with cluster hulls. Run `make memory-visualize-embeddings HULLS=true OUTPUT=<run>/manual/embeddings.html VERIFY=yes`. It logs `Embedding map: 25 of 25 chunks (all 2 documents) in 0 clusters (+25 noise)` for a clustering run you started by hand. To see clusters, start the stack with `MODULES=…,clustering`, which lowers the minimum cluster size, or with `CORPUS=full`.
+- **Render.** Open each page in headless Chromium. Run `node .agents/skills/verify-memory/scripts/render.js <run>/manual/structure.html <run>/manual/structure.png`, then the same for `embeddings`. Each prints one JSON line with `"ok":true` and the header text in `counts`, such as `1 of 1 documents · 27 nodes · 26 edges`, and exits 0.
 - **Look.** Read the two PNG files. The structure graph shows document nodes linked to chunk nodes by `part_of` edges. The map shows one colored group per cluster, each inside its hull, and a legend with the cluster sizes.
 - **MCP twin.** Covered by `mcp: graph download resolves` in [MCP server](./mcp-server.md).
 
