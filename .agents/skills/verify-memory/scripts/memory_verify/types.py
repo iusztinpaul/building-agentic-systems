@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -166,7 +166,8 @@ class ModuleSpec(BaseModel):
 
 
 class Scope(BaseModel):
-    """The modules a change needs, and which rule decided each changed file."""
+    """The modules and the Memory mode a change needs, and why."""
 
     modules: list[str] = Field(default_factory=list)
+    memory_mode: Literal["rag", "both"] = "rag"
     reasons: dict[str, list[str]] = Field(default_factory=dict)

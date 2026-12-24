@@ -97,3 +97,10 @@ scope:
     modules: [memory, storage, retrieval]
   - paths: ["apps/memory/*"]
     modules: ["*"]
+graphrag_paths:
+  - apps/memory/src/tree/memory/graph/*
+  - apps/memory/src/tree/memory/pipeline.py
+  - apps/memory/src/tree/entities/ontology*
+  - apps/memory/src/tree/mcp/graph_tools.py
+  - apps/memory/src/tree/mcp/deep_search.py
+  - apps/memory/src/tree/models/gemini.py

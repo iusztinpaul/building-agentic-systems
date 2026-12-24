@@ -12,7 +12,7 @@ on:
       memory_mode:
         description: "rag, graphrag or both"
         required: false
-        default: both
+        default: rag
       corpus:
         description: "light (one Substack article) or full (every source type, for big changes)"
         type: choice
@@ -81,7 +81,7 @@ jobs:
             echo "go=true" >> "$GITHUB_OUTPUT"
           elif [ -n "${{ steps.scope.outputs.modules }}" ]; then
             echo "modules=${{ steps.scope.outputs.modules }}" >> "$GITHUB_OUTPUT"
-            echo "mode=both" >> "$GITHUB_OUTPUT"
+            echo "mode=${{ steps.scope.outputs.memory_mode }}" >> "$GITHUB_OUTPUT"
             echo "go=true" >> "$GITHUB_OUTPUT"
           else
             echo "go=false" >> "$GITHUB_OUTPUT"

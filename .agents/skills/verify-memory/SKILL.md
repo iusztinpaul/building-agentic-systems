@@ -13,13 +13,13 @@ Local only: preflight fails on the `prod` env target. One run at a time: a secon
 
 ```bash
 make local-start-infra                  # MongoDB + mongot; skip when `make memory-verify-doctor` passes
-make memory-verify-scope                # last line: the modules your diff needs (BASE=origin/main)
-make memory-verify MODULES=<modules>    # no MODULES = every default module
+make memory-verify-scope                # last line: the MODULES and MEMORY_MODE your diff needs (BASE=origin/main)
+make memory-verify MODULES=<modules> MEMORY_MODE=<mode>    # no MODULES = every default module
 ```
 
 | Flag | Use it to |
 | --- | --- |
-| `MEMORY_MODE=rag\|graphrag\|both` | Pick the Memory mode. Default: `memory.mode` in `default.yaml`. Run `both` before a PR that touches extraction, indexing or retrieval. |
+| `MEMORY_MODE=rag\|graphrag\|both` | Pick the Memory mode. Default: `memory.mode` in `default.yaml`. Run `both` only when `make memory-verify-scope` says so, which is when the diff touches the `graphrag_paths` of [`config.yaml`](config.yaml), as the LLM extraction is almost the whole cost. |
 | `CORPUS=light\|full` | Pick the [corpus](#pick-the-corpus). Default: `light`. |
 | `MODULES=data,storage` | Check only those modules. The pipeline runs only the phases they need. `clustering` is opt-in. |
 | `FROM_DOCUMENTS=yes` | Skip the data phase and start from the documents `tree_verify` holds. |
@@ -79,7 +79,7 @@ make memory-search QUERY="semantic, episodic and procedural memory for AI agents
 
 [`features/README.md`](features/README.md) maps each user-facing feature to its commands and the output that proves it. Read the file of each feature your change touches.
 
-When you add a module or move code, update `scope` in [`config.yaml`](config.yaml) in the same commit, so the scope keeps matching the diff.
+When you add a module or move code, update `scope` and `graphrag_paths` in [`config.yaml`](config.yaml) in the same commit, so the scope keeps matching the diff.
 
 ## Evidence
 
@@ -101,7 +101,7 @@ Rules for a proof:
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 
-Add the `e2e` label to the PR. It runs the same scope on the `light` corpus in both modes on GitHub (`.github/workflows/e2e.yml`). For `full`, start that workflow by hand with `corpus: full`. The run uploads its run directory as an artifact and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
+Add the `e2e` label to the PR. It runs the scope of `make memory-verify-scope`, Memory mode included, on the `light` corpus on GitHub (`.github/workflows/e2e.yml`). For `full`, start that workflow by hand with `corpus: full`. The run uploads its run directory as an artifact and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
 
 ## Cleanup
 
@@ -129,7 +129,7 @@ Every helper but one is a make target. The targets run this skill's `scripts/ver
 
 | Command | Does |
 | --- | --- |
-| `make memory-verify-scope [BASE=origin/main]` | Prints the modules each changed file needs. |
+| `make memory-verify-scope [BASE=origin/main]` | Prints the modules each changed file needs and the Memory mode of the diff. |
 | `make memory-verify-doctor` | Read-only readiness check. |
 | `make memory-verify [flags]` | The run. Flags: see [Launch](#launch). |
 | `make memory-<target> VERIFY=yes` | Any memory command against `tree_verify`. |

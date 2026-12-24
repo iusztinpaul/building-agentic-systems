@@ -1,4 +1,4 @@
-"""Pick the ``memory-verify`` modules a change needs from the files it touches.
+"""Pick the ``memory-verify`` modules and Memory mode a change needs from its files.
 
 The labeled-PR E2E workflow and ``make memory-verify-scope`` run the same
 ordered path rules (``scope`` in the skill's ``config.yaml``), so a memory-only
@@ -32,7 +32,8 @@ def resolve_scope(
 
     ``*`` expands to every default module. ``orchestration`` joins any
     non-empty scope: it costs no pipeline phase and checks every run the
-    others make. Modules come back in run order.
+    others make. Modules come back in run order. A file that matches
+    ``graphrag_paths`` turns the Memory mode from ``rag`` into ``both``.
 
     Raises:
         ValueError: a rule names a module the registry does not know.
@@ -56,8 +57,15 @@ def resolve_scope(
         wanted |= set(names)
     if wanted:
         wanted.add("orchestration")
+    touches_graphrag = any(
+        fnmatchcase(path, pattern)
+        for path in reasons
+        for pattern in verify_config.graphrag_paths
+    )
     return Scope(
-        modules=[name for name in MODULE_NAMES if name in wanted], reasons=reasons
+        modules=[name for name in MODULE_NAMES if name in wanted],
+        memory_mode="both" if touches_graphrag else "rag",
+        reasons=reasons,
     )
 
 

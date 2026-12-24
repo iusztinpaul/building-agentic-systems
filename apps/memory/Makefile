@@ -191,7 +191,7 @@ verify-doctor: # Can a verify run start here? Runs the verifier's preflight alon
 verify-cleanup: # Remove what a KILLED verify run left behind: its recorded processes (matched by pid + start time, never by name), its lock and its private PREFECT_HOME. Leaves a live run alone and keeps every report and log under .tree/verify/.
 	uv run python $(VERIFY_SKILL)/scripts/verify.py --cleanup $(VERIFY_ENV_TARGET)
 
-verify-scope: # Print the memory-verify modules a change needs, from the files changed since BASE (default: origin/main). The labeled-PR E2E workflow uses the same mapping (scope in the skill's config.yaml).
+verify-scope: # Print the memory-verify MODULES and MEMORY_MODE a change needs, from the files changed since BASE (default: origin/main). The labeled-PR E2E workflow uses the same mapping (scope and graphrag_paths in the skill's config.yaml).
 	uv run python $(VERIFY_SKILL)/scripts/verify_scope.py --base "$(or $(BASE),origin/main)"
 
 serve-mcp: # Serve the MCP server. Optional TRANSPORT=stdio|http|sse|streamable-http.

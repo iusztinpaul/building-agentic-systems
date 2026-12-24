@@ -73,6 +73,10 @@ class VerifyConfig(BaseModel):
       model Opik already prices, which leaves two prices to keep in step.
     * ``scope`` — the ordered path rules ``make memory-verify-scope`` and the
       labeled-PR E2E workflow use to pick ``MODULES`` from a diff.
+    * ``graphrag_paths`` — the globs of the code that only ``graphrag`` runs. A
+      diff that matches one is verified in both modes and any other diff in
+      ``rag``, because the LLM extraction is almost the whole cost of a run.
+      Good: ``memory/graph/*``. Bad: ``memory/rag/*``, which ``rag`` covers.
     """
 
     corpora: dict[str, VerifyCorpus] = Field(default_factory=dict)
@@ -88,6 +92,7 @@ class VerifyConfig(BaseModel):
     min_document_chars: int = Field(default=200, ge=1)
     mcp_tools: dict[str, list[str]] = Field(default_factory=dict)
     scope: list[VerifyScopeRule] = Field(default_factory=list)
+    graphrag_paths: list[str] = Field(default_factory=list)
     llm_price_per_1m_tokens: dict[str, LLMPrice] = Field(default_factory=dict)
 
     def llm_cost_for(

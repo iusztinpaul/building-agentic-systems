@@ -1,10 +1,11 @@
 """
-``make memory-verify-scope`` — the ``memory-verify`` modules a change needs.
+``make memory-verify-scope`` — the ``memory-verify`` modules and Memory mode a change needs.
 
 Glue only: reads the changed files (commits since BASE plus uncommitted work), maps them with
 :func:`memory_verify.scope.resolve_scope` and logs the result. ``--github-output``
-also appends ``modules=<csv>`` to that file, which is how the labeled-PR E2E
-workflow passes the scope on; an empty value means nothing to verify.
+also appends ``modules=<csv>`` and ``memory_mode=<rag|both>`` to that file, which is
+how the labeled-PR E2E workflow passes the scope on. An empty ``modules`` means
+nothing to verify.
 
 Usage:
     make memory-verify-scope
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
     "--github-output",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help="Append `modules=<csv>` to this file ($GITHUB_OUTPUT).",
+    help="Append `modules=<csv>` and `memory_mode=<mode>` to this file ($GITHUB_OUTPUT).",
 )
 def main(base: str, github_output: Path | None) -> None:
     paths = changed_paths(base)
@@ -41,10 +42,16 @@ def main(base: str, github_output: Path | None) -> None:
         modules = scope.reasons.get(path)
         logger.info("%s -> %s", path, ",".join(modules) if modules else "(none)")
     csv = ",".join(scope.modules)
-    logger.info("Scope vs %s: %s", base, csv or "nothing to verify")
+    logger.info(
+        "Scope vs %s: %s",
+        base,
+        f"MODULES={csv} MEMORY_MODE={scope.memory_mode}"
+        if csv
+        else "nothing to verify",
+    )
     if github_output is not None:
         with github_output.open("a", encoding="utf-8") as out:
-            out.write(f"modules={csv}\n")
+            out.write(f"modules={csv}\nmemory_mode={scope.memory_mode}\n")
 
 
 if __name__ == "__main__":

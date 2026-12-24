@@ -670,6 +670,38 @@ class TestScope:
 
         assert scope.modules == ["data", "memory", "clustering", "orchestration"]
 
+    @pytest.mark.parametrize(
+        ("paths", "memory_mode"),
+        [
+            (["apps/memory/src/tree/memory/graph/extraction.py"], "both"),
+            (["apps/memory/src/tree/memory/graph/review/core.py"], "both"),
+            (["apps/memory/src/tree/memory/pipeline.py"], "both"),
+            (
+                [
+                    "apps/memory/src/tree/memory/rag/search.py",
+                    "apps/memory/src/tree/entities/ontology_tree_extensions.py",
+                ],
+                "both",
+            ),
+            (["apps/memory/src/tree/memory/rag/search.py"], "rag"),
+            (["apps/memory/src/tree/memory/visualize/graph.py"], "rag"),
+            (["apps/memory/tests/unit/memory/graph/test_extraction.py"], "rag"),
+            (["apps/memory/pyproject.toml"], "rag"),
+        ],
+    )
+    def test_only_graphrag_code_adds_the_graphrag_mode(
+        self, paths: list[str], memory_mode: str
+    ) -> None:
+        from memory_verify.scope import resolve_scope
+
+        assert resolve_scope(paths).memory_mode == memory_mode
+
+    def test_every_graphrag_path_matches_a_file(self) -> None:
+        from memory_verify.config import REPO_ROOT, verify_config
+
+        for pattern in verify_config.graphrag_paths:
+            assert list(REPO_ROOT.glob(pattern)), pattern
+
     def test_unknown_module_in_a_rule_is_rejected(self) -> None:
         from memory_verify.config import VerifyScopeRule
         from memory_verify.scope import resolve_scope
