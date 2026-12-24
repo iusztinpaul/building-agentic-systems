@@ -33,7 +33,7 @@ class GoldenQuery(BaseModel):
 
 
 class VerifyScopeRule(BaseModel):
-    """One path → modules mapping that picks what a labeled-PR E2E run checks.
+    """One path → modules mapping that picks what a run must check.
 
     ``paths`` are ``fnmatch`` globs on repo-relative paths (``*`` crosses
     ``/``). Rules are tried in order and the FIRST match decides a file's
@@ -71,8 +71,8 @@ class VerifyConfig(BaseModel):
     * ``llm_price_per_1m_tokens`` — a fallback for an LLM Opik has no price for.
       Opik's own cost always wins. Good: a model released last week. Bad: a
       model Opik already prices, which leaves two prices to keep in step.
-    * ``scope`` — the ordered path rules ``make memory-verify-scope`` and the
-      labeled-PR E2E workflow use to pick ``MODULES`` from a diff.
+    * ``scope`` — the ordered path rules ``make memory-verify-scope`` uses to
+      pick ``MODULES`` from a diff.
     * ``graphrag_paths`` — the globs of the code that only ``graphrag`` runs. A
       diff that matches one is verified in both modes and any other diff in
       ``rag``, because the LLM extraction is almost the whole cost of a run.

@@ -2,10 +2,7 @@
 ``make memory-verify-scope`` — what ``memory-verify`` must run for a change.
 
 Glue only: reads the changed files (commits since BASE plus uncommitted work), maps them with
-:func:`memory_verify.scope.resolve_scope` and logs the result. ``--github-output``
-also appends ``modules=<csv>``, ``corpus=<light|full>`` and ``memory_mode=<rag|both>``
-to that file, which is how the labeled-PR E2E workflow passes the scope on. An empty ``modules`` means
-nothing to verify.
+:func:`memory_verify.scope.resolve_scope` and logs the result.
 
 Usage:
     make memory-verify-scope
@@ -13,7 +10,6 @@ Usage:
 """
 
 import logging
-from pathlib import Path
 
 import click
 
@@ -29,13 +25,7 @@ logger = logging.getLogger(__name__)
 @click.option(
     "--base", default="origin/main", help="Git ref the change is diffed against."
 )
-@click.option(
-    "--github-output",
-    type=click.Path(dir_okay=False, path_type=Path),
-    default=None,
-    help="Append `modules`, `corpus` and `memory_mode` to this file ($GITHUB_OUTPUT).",
-)
-def main(base: str, github_output: Path | None) -> None:
+def main(base: str) -> None:
     paths = changed_paths(base)
     scope = resolve_scope(paths)
     for path in paths:
@@ -49,11 +39,6 @@ def main(base: str, github_output: Path | None) -> None:
         if csv
         else "nothing to verify",
     )
-    if github_output is not None:
-        with github_output.open("a", encoding="utf-8") as out:
-            out.write(
-                f"modules={csv}\ncorpus={scope.corpus}\nmemory_mode={scope.memory_mode}\n"
-            )
 
 
 if __name__ == "__main__":

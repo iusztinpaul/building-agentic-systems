@@ -62,7 +62,6 @@ scope:
       - .agents/skills/verify-memory/scripts/*.py
       - .agents/skills/verify-memory/config.yaml
       - .agents/skills/verify-memory/corpus_*.yaml
-      - .github/workflows/e2e.yml
     modules: ["*"]
   - paths:
       ["*.md", "apps/memory/tests/*", ".agents/skills/verify-memory/tests/*"]

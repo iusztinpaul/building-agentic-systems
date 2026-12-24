@@ -38,14 +38,14 @@ HOLD: checks passed; the stack is up for `make memory-<target> VERIFY=yes` (Pref
 
 ## Pick the corpus and the Memory mode
 
-Always run `light` + `rag`, here and in CI, as a bigger run costs more and proves nothing about most changes. Switch only for these reasons, each one alone:
+Always run `light` + `rag`, as a bigger run costs more and proves nothing about most changes. Switch only for these reasons, each one alone:
 
 | Switch to | When | Cost ceiling per run |
 | --- | --- | --- |
 | [`CORPUS=full`](corpus_full.yaml), every source type | You change the data pipelines or how we extract data from a source, or you need a bigger corpus to test on | 1 USD, against 0.1 USD for [`light`](corpus_light.yaml), one Substack article |
 | `MEMORY_MODE=both`, which adds `graphrag` | You change the graphrag extraction, or you need to evaluate the graphrag logic | The LLM extraction is almost the whole cost of a run |
 
-`make memory-verify-scope` and CI switch by themselves when the diff touches the `full_corpus_paths` or the `graphrag_paths` of [`config.yaml`](config.yaml). For the reasons that a diff cannot show, a bigger corpus or an evaluation, pass the flag yourself and name the reason in the PR. A run over its ceiling still passes, with a WARN that you copy into the PR.
+`make memory-verify-scope` prints the switch when the diff touches the `full_corpus_paths` or the `graphrag_paths` of [`config.yaml`](config.yaml). For the reasons that a diff cannot show, a bigger corpus or an evaluation, pass the flag yourself and name the reason in the PR. A run over its ceiling still passes, with a WARN that you copy into the PR.
 
 - Good: `CORPUS=full` after a change to the YouTube pipeline, which `light` never runs. `MEMORY_MODE=both` after a change to the extraction prompt.
 - Bad: `CORPUS=full MEMORY_MODE=both` after a fix to the YouTube pipeline, which has no graphrag code. `CORPUS=full` after a fix to one MCP tool.
@@ -103,7 +103,7 @@ Rules for a proof:
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 
-Add the `e2e` label to the PR. It runs the flags of `make memory-verify-scope` on GitHub (`.github/workflows/e2e.yml`). To pick others, start that workflow by hand. The run uploads its run directory as an artifact and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
+No GitHub workflow runs this skill, as CI runs only the free checks. Put the proof in the PR: its last run must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
 
 ## Cleanup
 

@@ -1,8 +1,7 @@
 """Pick the ``memory-verify`` modules, corpus and Memory mode a change needs.
 
-The labeled-PR E2E workflow and ``make memory-verify-scope`` run the same
-ordered path rules (``scope`` in the skill's ``config.yaml``), so a memory-only
-change checks only the memory silo plus what consumes it.
+``make memory-verify-scope`` runs the ordered path rules (``scope`` in the
+skill's ``config.yaml``), so a memory-only change checks only the memory silo plus what consumes it.
 """
 
 import subprocess
