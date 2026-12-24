@@ -62,7 +62,6 @@ scope:
       - .agents/skills/verify-memory/scripts/*.py
       - .agents/skills/verify-memory/config.yaml
       - .agents/skills/verify-memory/corpus_*.yaml
-      - .github/workflows/e2e.yml
     modules: ["*"]
   - paths:
       ["*.md", "apps/memory/tests/*", ".agents/skills/verify-memory/tests/*"]
@@ -97,3 +96,14 @@ scope:
     modules: [memory, storage, retrieval]
   - paths: ["apps/memory/*"]
     modules: ["*"]
+graphrag_paths:
+  - apps/memory/src/tree/memory/graph/*
+  - apps/memory/src/tree/memory/pipeline.py
+  - apps/memory/src/tree/entities/ontology*
+  - apps/memory/src/tree/mcp/graph_tools.py
+  - apps/memory/src/tree/mcp/deep_search.py
+  - apps/memory/src/tree/models/gemini.py
+full_corpus_paths:
+  - apps/memory/src/tree/data/*
+  - apps/memory/src/tree/config/sources.py
+  - .agents/skills/verify-memory/corpus_full.yaml

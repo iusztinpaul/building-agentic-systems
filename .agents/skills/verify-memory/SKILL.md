@@ -5,7 +5,7 @@ description: "Drive the real memory app (`apps/memory`: the Prefect pipelines, t
 
 # Verify the memory app
 
-`make memory-verify` ingests a pinned [corpus](#pick-the-corpus) into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
+`make memory-verify` ingests a pinned [corpus](#pick-the-corpus-and-the-memory-mode) into its own database `tree_verify` (user `verify@tree.local`, Opik project `tree-memory-verify`) through a Prefect server, a serve process and an MCP server it starts on free ports and stops itself. It never touches the `tree` database, your serve process or the Docker worker, and it runs the working tree's code.
 
 Local only: preflight fails on the `prod` env target. One run at a time: a second run is refused while the first holds `tree_verify`. The harness app (`apps/harness`) is not covered.
 
@@ -13,14 +13,14 @@ Local only: preflight fails on the `prod` env target. One run at a time: a secon
 
 ```bash
 make local-start-infra                  # MongoDB + mongot; skip when `make memory-verify-doctor` passes
-make memory-verify-scope                # last line: the modules your diff needs (BASE=origin/main)
-make memory-verify MODULES=<modules>    # no MODULES = every default module
+make memory-verify-scope                # last line: the flags your diff needs (BASE=origin/main)
+make memory-verify <flags>              # no flags = every default module on light + rag
 ```
 
 | Flag | Use it to |
 | --- | --- |
-| `MEMORY_MODE=rag\|graphrag\|both` | Pick the Memory mode. Default: `memory.mode` in `default.yaml`. Run `both` before a PR that touches extraction, indexing or retrieval. |
-| `CORPUS=light\|full` | Pick the [corpus](#pick-the-corpus). Default: `light`. |
+| `MEMORY_MODE=rag\|graphrag\|both` | Pick the [Memory mode](#pick-the-corpus-and-the-memory-mode). Default: `rag`. |
+| `CORPUS=light\|full` | Pick the [corpus](#pick-the-corpus-and-the-memory-mode). Default: `light`. |
 | `MODULES=data,storage` | Check only those modules. The pipeline runs only the phases they need. `clustering` is opt-in. |
 | `FROM_DOCUMENTS=yes` | Skip the data phase and start from the documents `tree_verify` holds. |
 | `REUSE=yes` | Dispatch nothing and re-check what `tree_verify` holds. Refused when it holds another mode. |
@@ -36,17 +36,19 @@ HOLD: checks passed; the stack is up for `make memory-<target> VERIFY=yes` (Pref
 
 `HOLD: checks FAILED` holds the stack too, so you can inspect it.
 
-## Pick the corpus
+## Pick the corpus and the Memory mode
 
-| Corpus | Holds | Cost ceiling per run |
+Always run `light` + `rag`, as a bigger run costs more and proves nothing about most changes. Switch only for these reasons, each one alone:
+
+| Switch to | When | Cost ceiling per run |
 | --- | --- | --- |
-| [`light`](corpus_light.yaml), the default | One Substack article | 0.1 USD |
-| [`full`](corpus_full.yaml) | Every source type | 1 USD |
+| [`CORPUS=full`](corpus_full.yaml), every source type | You change the data pipelines or how we extract data from a source, or you need a bigger corpus to test on | 1 USD, against 0.1 USD for [`light`](corpus_light.yaml), one Substack article |
+| `MEMORY_MODE=both`, which adds `graphrag` | You change the graphrag extraction, or you need to evaluate the graphrag logic | The LLM extraction is almost the whole cost of a run |
 
-Run `full` only for a big change, as it costs too much to run on every PR. A big change touches how a source other than Substack is ingested, or reworks extraction, indexing or retrieval across documents. A run over its ceiling still passes, with a WARN that you copy into the PR.
+`make memory-verify-scope` prints the switch when the diff touches the `full_corpus_paths` or the `graphrag_paths` of [`config.yaml`](config.yaml). For the reasons that a diff cannot show, a bigger corpus or an evaluation, pass the flag yourself and name the reason in the PR. A run over its ceiling still passes, with a WARN that you copy into the PR.
 
-- Good: `make memory-verify CORPUS=full` after a rewrite of the YouTube pipeline, which `light` never runs.
-- Bad: `make memory-verify CORPUS=full` after a fix to one MCP tool.
+- Good: `CORPUS=full` after a change to the YouTube pipeline, which `light` never runs. `MEMORY_MODE=both` after a change to the extraction prompt.
+- Bad: `CORPUS=full MEMORY_MODE=both` after a fix to the YouTube pipeline, which has no graphrag code. `CORPUS=full` after a fix to one MCP tool.
 
 `REUSE=yes` and `FROM_DOCUMENTS=yes` need the corpus that `tree_verify` holds, so pass the same `CORPUS` again.
 
@@ -79,7 +81,7 @@ make memory-search QUERY="semantic, episodic and procedural memory for AI agents
 
 [`features/README.md`](features/README.md) maps each user-facing feature to its commands and the output that proves it. Read the file of each feature your change touches.
 
-When you add a module or move code, update `scope` in [`config.yaml`](config.yaml) in the same commit, so the scope keeps matching the diff.
+When you add a module or move code, update `scope`, `graphrag_paths` and `full_corpus_paths` in [`config.yaml`](config.yaml) in the same commit, so the scope keeps matching the diff.
 
 ## Evidence
 
@@ -101,7 +103,7 @@ Rules for a proof:
 - **Never weaken a check to pass.** A FAIL the code did not cause is still reported with its cause. Good: "`data: ingested` FAIL, `ProxyError: 403` in `serve.log`: this sandbox blocks the host." Bad: removing the source from the corpus.
 - **A dry run proves the dry run.** `CONFIRM=yes` and a real deploy stay unverified until you run them.
 
-Add the `e2e` label to the PR. It runs the same scope on the `light` corpus in both modes on GitHub (`.github/workflows/e2e.yml`). For `full`, start that workflow by hand with `corpus: full`. The run uploads its run directory as an artifact and must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
+No GitHub workflow runs this skill, as CI runs only the free checks. Put the proof in the PR: its last run must end `RESULT: PASS` before the merge. Bad: merging on a FAIL you called flaky.
 
 ## Cleanup
 
@@ -129,7 +131,7 @@ Every helper but one is a make target. The targets run this skill's `scripts/ver
 
 | Command | Does |
 | --- | --- |
-| `make memory-verify-scope [BASE=origin/main]` | Prints the modules each changed file needs. |
+| `make memory-verify-scope [BASE=origin/main]` | Prints the modules each changed file needs, and the corpus and Memory mode of the diff. |
 | `make memory-verify-doctor` | Read-only readiness check. |
 | `make memory-verify [flags]` | The run. Flags: see [Launch](#launch). |
 | `make memory-<target> VERIFY=yes` | Any memory command against `tree_verify`. |

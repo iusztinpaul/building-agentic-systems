@@ -1,11 +1,11 @@
-"""Pick the ``memory-verify`` modules a change needs from the files it touches.
+"""Pick the ``memory-verify`` modules, corpus and Memory mode a change needs.
 
-The labeled-PR E2E workflow and ``make memory-verify-scope`` run the same
-ordered path rules (``scope`` in the skill's ``config.yaml``), so a memory-only
-change checks only the memory silo plus what consumes it.
+``make memory-verify-scope`` runs the ordered path rules (``scope`` in the
+skill's ``config.yaml``), so a memory-only change checks only the memory silo plus what consumes it.
 """
 
 import subprocess
+from collections.abc import Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -25,6 +25,10 @@ def rule_for(path: str, rules: list[VerifyScopeRule]) -> VerifyScopeRule | None:
     return None
 
 
+def _any_match(paths: Iterable[str], patterns: list[str]) -> bool:
+    return any(fnmatchcase(path, pattern) for path in paths for pattern in patterns)
+
+
 def resolve_scope(
     paths: list[str], rules: list[VerifyScopeRule] | None = None
 ) -> Scope:
@@ -32,7 +36,10 @@ def resolve_scope(
 
     ``*`` expands to every default module. ``orchestration`` joins any
     non-empty scope: it costs no pipeline phase and checks every run the
-    others make. Modules come back in run order.
+    others make. Modules come back in run order. A file that matches
+    ``graphrag_paths`` turns the Memory mode from ``rag`` into ``both``, and one
+    that matches ``full_corpus_paths`` turns the corpus from ``light`` into
+    ``full``.
 
     Raises:
         ValueError: a rule names a module the registry does not know.
@@ -56,8 +63,13 @@ def resolve_scope(
         wanted |= set(names)
     if wanted:
         wanted.add("orchestration")
+    touches_graphrag = _any_match(reasons, verify_config.graphrag_paths)
+    needs_full = _any_match(reasons, verify_config.full_corpus_paths)
     return Scope(
-        modules=[name for name in MODULE_NAMES if name in wanted], reasons=reasons
+        modules=[name for name in MODULE_NAMES if name in wanted],
+        corpus="full" if needs_full else "light",
+        memory_mode="both" if touches_graphrag else "rag",
+        reasons=reasons,
     )
 
 
