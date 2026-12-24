@@ -55,8 +55,8 @@ class VerifyConfig(BaseModel):
     """``make memory-verify`` — the end-to-end property verifier.
 
     * ``corpora`` — the pinned source files it can ingest, by name. The
-      ``cost_ceiling_usd`` of each is the ONE metric that fails a run (a runaway
-      loop or a wrong model is a bug).
+      ``cost_ceiling_usd`` of each is a ``warn``, as the money is already spent
+      when the cost is read.
     * ``database`` / ``user_identifier`` / ``opik_project`` — its isolation:
       its own MongoDB database, tenant and Opik project, so a run never reads
       or writes the operator's memory or mixes into real cost dashboards.

@@ -244,7 +244,7 @@ class TestCost:
         assert line.unpriced
         assert not line.yaml_priced
 
-    def test_ceiling_fails_and_budgets_only_warn(
+    def test_a_cost_or_a_latency_over_its_limit_only_warns(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from memory_verify.config import verify_config
@@ -260,7 +260,7 @@ class TestCost:
         gate_metrics(metrics, checks, cost_ceiling_usd=0.01)
 
         status = {r.name: r.status for r in checks.results}
-        assert status["cost under ceiling"] == Status.FAIL
+        assert status["cost under ceiling"] == Status.WARN
         assert status["data latency"] == Status.WARN
         assert status["every model priced"] == Status.PASS
 
