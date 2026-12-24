@@ -2,7 +2,7 @@ corpus: .agents/skills/verify-memory/corpus.yaml
 database: tree_verify
 user_identifier: verify@tree.local
 opik_project: tree-memory-verify
-cost_ceiling_usd: 1.5
+cost_ceiling_usd: 0.5
 # Fallback, in USD per 1,000,000 tokens, for an LLM that Opik has no price for yet (https://openrouter.ai/google/gemini-helium). Remove a model once Opik prices it.
 llm_price_per_1m_tokens:
   gemini-helium: { input: 1.5, output: 7.5 }
