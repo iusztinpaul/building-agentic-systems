@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this book or its accompanying code, please cite it as follows."
-title: "Agent Engineering, to be published by Manning"
+title: "Agent Engineering: Patterns for Operational Success, to be published by Manning"
 abstract: "This book provides a step-by-step guide to building Tree, a personal assistant rooted in a knowledge-graph memory, from data ingestion and memory to a custom agent harness."
 authors:
   - family-names: "Iusztin"
@@ -8,7 +8,7 @@ authors:
   - family-names: "Labonne"
     given-names: "Maxime"
 license: "Apache-2.0"
-repository-code: "https://github.com/iusztinpaul/building-agentic-systems"
+repository-code: "https://github.com/iusztinpaul/learn-agent-engineering"
 keywords:
   - AI agents
   - agent engineering
