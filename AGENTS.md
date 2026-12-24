@@ -2,7 +2,7 @@
 
 Your personal assistant rooted in your memory.
 
-Code used to support the "Agent Engineering" book written by Paul Iusztin and Maxime Labonne published by Manning.
+Code used to support the "Agent Engineering: Patterns for Operational Success" book written by Paul Iusztin and Maxime Labonne published by Manning.
 
 # Key principles you will respect all over your work
 

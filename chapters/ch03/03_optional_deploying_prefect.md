@@ -43,7 +43,7 @@ git remote get-url origin
 Expected output:
 
 ```text
-https://github.com/<your-username>/building-agentic-systems.git
+https://github.com/<your-username>/learn-agent-engineering.git
 ```
 
 If it prints the book's repository instead, run `gh repo fork --remote`, which makes your fork the `origin`.
@@ -90,7 +90,7 @@ Saved Secret block tree-github-pat (GitHub PAT)
 Seeded 14 runtime config store(s).
 Created prefect:managed work pool 'tree-managed'.
 Upserted limit 'embedding-requests' (2000 RPM).
-Deploying the code of https://github.com/<your-username>/building-agentic-systems.git @ main
+Deploying the code of https://github.com/<your-username>/learn-agent-engineering.git @ main
 Deployed data-etl-worker to tree-managed
 Deployed online-pipeline to tree-managed
 Deployed offline-pipeline to tree-managed
@@ -181,7 +181,7 @@ Databases: tree, admin, local
 [cd.yml](../../.github/workflows/cd.yml) deploys each push to `main` after CI passes. To turn it on, enable the workflows from your fork's **Actions** tab, as GitHub disables them on new forks. Then, point `gh` to your fork:
 
 ```bash
-gh repo set-default <your-username>/building-agentic-systems
+gh repo set-default <your-username>/learn-agent-engineering
 ```
 
 Add the Prefect Cloud credentials as repository secrets. Each command asks for the value and confirms that the secret is set:

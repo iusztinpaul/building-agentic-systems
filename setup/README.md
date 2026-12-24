@@ -15,13 +15,13 @@ Open a terminal and run these commands one at a time.
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/iusztinpaul/building-agentic-systems.git
+git clone https://github.com/iusztinpaul/learn-agent-engineering.git
 ```
 
 Enter its folder. Run the commands of every guide from here:
 
 ```bash
-cd building-agentic-systems
+cd learn-agent-engineering
 ```
 
 ### 2. Create your configuration file

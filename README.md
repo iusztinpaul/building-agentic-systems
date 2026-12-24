@@ -1,12 +1,12 @@
 # Agent Engineering
 
-[![CI](https://img.shields.io/github/actions/workflow/status/iusztinpaul/building-agentic-systems/ci.yml?branch=main&label=ci)](https://github.com/iusztinpaul/building-agentic-systems/actions)
+[![CI](https://img.shields.io/github/actions/workflow/status/iusztinpaul/learn-agent-engineering/ci.yml?branch=main&label=ci)](https://github.com/iusztinpaul/learn-agent-engineering/actions)
 [![Linux](https://img.shields.io/badge/Linux-supported-brightgreen)](setup/01_installing_the_tools.md#linux-ubuntu-or-debian)
 [![macOS](https://img.shields.io/badge/macOS-supported-brightgreen)](setup/01_installing_the_tools.md#macos)
 [![Windows (WSL2)](https://img.shields.io/badge/Windows_(WSL2)-supported-brightgreen)](setup/01_installing_the_tools.md#windows)
-[![License](https://img.shields.io/github/license/iusztinpaul/building-agentic-systems)](LICENSE)
+[![License](https://img.shields.io/github/license/iusztinpaul/learn-agent-engineering)](LICENSE)
 
-This is the official code repository for the book *Agent Engineering* by Paul Iusztin and Maxime Labonne (Manning). It contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory.
+This is the official code repository for the book *Agent Engineering: Patterns for Operational Success* by Paul Iusztin and Maxime Labonne (Manning). It contains the code for building **Tree**, a personal assistant rooted in a knowledge-graph memory.
 
 [Learn with your agent](#learn-with-your-agent) · [Table of contents](#table-of-contents) · [Prerequisites](#prerequisites) · [Hardware requirements](#hardware-requirements) · [Costs](#costs) · [Repo layout](#repo-layout) · [Questions](#questions-feedback-and-contributing) · [Citation](#citation)
 
@@ -116,7 +116,7 @@ To set up your key and its rate limit, see [Setting up the memory pipeline](chap
 ## Repo layout
 
 ```text
-building-agentic-systems/
+learn-agent-engineering/
 ├── apps/
 │   ├── harness/   The agent, in TypeScript
 │   └── memory/    The data pipelines, the memory, and the MCP server, in Python
@@ -133,8 +133,8 @@ building-agentic-systems/
 
 We welcome feedback on the book and the code:
 
-- **Questions, ideas, and feedback:** post them in [GitHub Discussions](https://github.com/iusztinpaul/building-agentic-systems/discussions) or on the Manning forum (the link will be added here when the book gets its page).
-- **Bugs in the code or the guides:** open a [GitHub issue](https://github.com/iusztinpaul/building-agentic-systems/issues/new/choose).
+- **Questions, ideas, and feedback:** post them in [GitHub Discussions](https://github.com/iusztinpaul/learn-agent-engineering/discussions) or on the Manning forum (the link will be added here when the book gets its page).
+- **Bugs in the code or the guides:** open a [GitHub issue](https://github.com/iusztinpaul/learn-agent-engineering/issues/new/choose).
 
 As this repository holds the code of a printed book, we can't accept contributions that extend the code of the chapters. They would make it drift from what readers see on the page. Fixes are welcome, and [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to send one.
 
@@ -145,12 +145,12 @@ If you find the book or the code useful for your work, please cite it. The year,
 ```bibtex
 @book{agent-engineering,
   author    = {Paul Iusztin and Maxime Labonne},
-  title     = {Agent Engineering},
+  title     = {Agent Engineering: Patterns for Operational Success},
   publisher = {Manning},
   year      = {TBD},
   isbn      = {TBD},
   url       = {TBD},
-  github    = {https://github.com/iusztinpaul/building-agentic-systems}
+  github    = {https://github.com/iusztinpaul/learn-agent-engineering}
 }
 ```
 

@@ -57,19 +57,19 @@ jobs:
 
       - name: Clone the code in the Linux home folder
         run: |
-          git clone https://github.com/${{ github.repository }}.git ~/building-agentic-systems
-          cd ~/building-agentic-systems
+          git clone https://github.com/${{ github.repository }}.git ~/learn-agent-engineering
+          cd ~/learn-agent-engineering
           git fetch origin ${{ github.sha }}
           git checkout ${{ github.sha }}
 
       - name: Run the base setup and the Chapter 2 pipeline
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          bash ~/building-agentic-systems/scripts/test_base_setup.sh
+          bash ~/learn-agent-engineering/scripts/test_base_setup.sh
 
       - name: Show the container logs
         if: failure()
         run: |
-          cd ~/building-agentic-systems
+          cd ~/learn-agent-engineering
           docker compose --profile local ps -a
           docker compose --profile local logs --tail 100

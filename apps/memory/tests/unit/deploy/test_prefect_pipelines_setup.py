@@ -29,7 +29,7 @@ _spec.loader.exec_module(_setup)
 
 
 def test_managed_runs_install_the_package_from_the_clone() -> None:
-    url = "https://github.com/reader/building-agentic-systems.git"
+    url = "https://github.com/reader/learn-agent-engineering.git"
     repo = orchestrator._GitRepoWithPipInstall(url=url, branch="main")
 
     clone, install = repo.to_pull_step()
