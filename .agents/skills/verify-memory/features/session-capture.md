@@ -5,7 +5,7 @@ When a Claude Code session ends, a `SessionEnd` hook sends its transcript to the
 ## Sub-features
 
 - `capture-ingest` stores the ended session as one document and makes it searchable.
-- `capture-duplicate` answers `duplicate=True` for a session the memory already holds.
+- `capture-duplicate` answers `duplicate=True` for a session the memory already holds with the same text. A changed text replaces the stored version.
 - `capture-safe` exits 0 on every failure, within Claude Code's 60 s hook budget.
 
 ## How to get to it (user POV)

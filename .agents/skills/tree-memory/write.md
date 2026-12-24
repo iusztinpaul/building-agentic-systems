@@ -4,7 +4,7 @@ Report the receipt of each ingest as it is. It carries no counts.
 
 ## Write → Write
 
-1. **Ingest directly, without searching first.** Each ingest tool deduplicates on `source_uri`.
+1. **Ingest directly, without searching first.** Each ingest tool deduplicates on `source_uri`. The exception is `ingest_conversation` with a known `session_uri` and a changed text, which replaces the stored version.
    - Good: `ingest_url(url)` → `duplicate: true` → "Already in memory as `<source_uri>`."
    - Bad: `search_memory(<page title>)` first, then `ingest_url` anyway.
 2. **For many sources, make one ingest call per source, in parallel,** so every source gets its own receipt.

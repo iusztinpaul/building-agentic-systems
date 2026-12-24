@@ -3,13 +3,12 @@
 import functools
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime
 from typing import Annotated, Literal, Union
 from urllib.parse import urlparse
 
 from beanie import PydanticObjectId
 from prefect import tags
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from tree.config.sources import (
     SubstackArticleSource,
@@ -161,11 +160,17 @@ class FileSource(BaseModel):
 
 
 class ConversationSource(BaseModel):
+    """A conversation, which replaces the stored version of its ``session_uri``.
+
+    The replace deletes the stored version before the leaf pipeline runs, so an
+    input that the leaf would reject must fail here.
+    """
+
     type: Literal["conversation"] = "conversation"
-    text: str = Field(min_length=1)
+    text: str = Field(pattern=r"\S")
     title: str | None = None
     session_uri: str | None = None
-    session_started_at: datetime | None = None
+    session_started_at: AwareDatetime | None = None
 
 
 OnlineSource = Annotated[
