@@ -2,8 +2,6 @@
 
 ![The part of the system Chapter 3 covers, highlighted on the architecture diagram](../../assets/chapters/ch03.png)
 
-*Highlighted: what this chapter covers. Faded: the rest of the system.*
-
 ## Quick start
 
 Run the offline pipeline as a backfill over the full source set, then ingest one URL on demand. It assumes the local stack and the user from [Base setup](../../setup/README.md), and the Bright Data keys from [Offline batch processing](01_offline_pipeline.md#running-the-backfill).

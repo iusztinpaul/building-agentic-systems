@@ -2,8 +2,6 @@
 
 ![The part of the system Chapter 1 covers, highlighted on the architecture diagram](../../assets/chapters/ch01.png)
 
-*Highlighted: what this chapter covers. Faded: the rest of the system.*
-
 There is no code in this chapter.
 
 ## Getting the most out of this book

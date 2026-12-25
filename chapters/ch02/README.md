@@ -2,8 +2,6 @@
 
 ![The part of the system Chapter 2 covers, highlighted on the architecture diagram](../../assets/chapters/ch02.png)
 
-*Highlighted: what this chapter covers. Faded: the rest of the system.*
-
 ## Quick start
 
 Ingest ten Substack articles into MongoDB, with no API keys. It assumes you went through [Base setup](../../setup/README.md). If you stopped the local stack since, run `make local-start`.
